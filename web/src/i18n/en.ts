@@ -277,7 +277,7 @@ export const en = {
     "superAgentForm.dailyReport.at": "Time of day",
     "superAgentForm.dailyReport.timezone": "Time zone",
     "superAgentForm.dailyReport.to": "Send to",
-    "superAgentForm.dailyReport.toHelp": "A Feishu group (chat:<id>), a person (person:<login>), an agent (agent:<id>) or a GitHub issue (github:<owner/repo>#<number>). Empty keeps the report in the activity.",
+    "superAgentForm.dailyReport.toHelp": "A Feishu group, or a direct chat where you have written to the agent (chat:<id>), a person (person:<login>), an agent (agent:<id>) or a GitHub issue (github:<owner/repo>#<number>). Empty keeps the report in the activity.",
     "superAgentForm.dailyReport.always": "Send one even on a day with nothing to report",
     "superAgentForm.dailyReport.runNow": "Write report now",
     "superAgentForm.dailyReport.started": "Requested. The report appears in the activity, and is sent once the agent has written it.",
