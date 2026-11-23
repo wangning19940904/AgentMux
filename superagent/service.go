@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -108,6 +109,9 @@ type Options struct {
 	// Progress shows the state of the work a Feishu request started, in its
 	// thread; nil shows nothing. See progress.go.
 	Progress ChatProgress
+	// Cards posts a daily report as a card where its place can show one;
+	// nil sends every report as text. See reports.go.
+	Cards ChatCards
 	// RuntimeAvailable reports whether an agent framework can run on this machine.
 	RuntimeAvailable func(string) bool
 	// DetectTools finds what workers on this machine can use besides code,
@@ -167,6 +171,12 @@ type Service struct {
 	// see daily_report.go.
 	reportsMu      sync.Mutex
 	reportsScanned time.Time
+	// reportStoreMu makes each change to an agent's kept reports one step.
+	// cards posts a report as a card, and consoleURL is where the Console
+	// is opened, for the link in a report; see reports.go.
+	reportStoreMu sync.Mutex
+	cards         ChatCards
+	consoleURL    atomic.Pointer[string]
 	// reactions are the marks on messages the router is working on, by
 	// reactionKey; see reactions.go.
 	reactor   ChatReactor
@@ -276,7 +286,8 @@ func New(options Options) *Service {
 		turnStarts: map[string]time.Time{}, suspects: map[string]time.Time{},
 		reactor: options.Reactions, reactions: map[string]reactionMark{},
 		progress: options.Progress, progressWatch: map[string]uint64{}, progressWake: make(chan struct{}, 1),
-		mail: options.Mail, github: options.GitHub, docs: options.Docs, documents: map[string][]documentRef{}, channelHasAgent: options.ChannelHasAgent,
+		cards: options.Cards,
+		mail:  options.Mail, github: options.GitHub, docs: options.Docs, documents: map[string][]documentRef{}, channelHasAgent: options.ChannelHasAgent,
 		runtimeAvailable: options.RuntimeAvailable, detectTools: options.DetectTools, mcp: options.MCP, state: options.StateDir,
 		directory: options.Directory, scopes: options.Scopes, healthRecords: options.Health,
 		machineUIDs:  options.MachineUIDs,
@@ -593,7 +604,7 @@ func (s *Service) routerFailed(ctx context.Context, agent core.SuperAgent, trigg
 		s.relayDailyFacts(ctx, agent, trigger)
 		return
 	}
-	if trigger.Kind == core.SuperAgentTriggerTimer || trigger.Kind == core.SuperAgentTriggerSupervision || trigger.Kind == core.SuperAgentTriggerPlan {
+	if trigger.Kind == core.SuperAgentTriggerTimer || trigger.Kind == core.SuperAgentTriggerSupervision || trigger.Kind == core.SuperAgentTriggerPlan || trigger.Kind == core.SuperAgentTriggerReportFeedback {
 		// Nobody is waiting for an answer to a follow-up or a supervision
 		// signal, and either is for the router, not for a worker or a person.
 		s.finishTrigger(ctx, trigger, core.SuperAgentDispositionFailed, "router failed: "+cause.Error(), trigger.TicketID)
@@ -659,8 +670,25 @@ func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger 
 		}
 		return ticket.Status, nil
 	}
-	if trigger.Kind == core.SuperAgentTriggerDailyReport && len(decision.Actions) > 0 {
-		return errors.New("a daily report event takes no actions: answer with the report only")
+	reports := 0
+	for _, action := range decision.Actions {
+		if action.Action == actionReport {
+			reports++
+		}
+	}
+	switch trigger.Kind {
+	case core.SuperAgentTriggerDailyReport:
+		if reports != len(decision.Actions) || reports > 1 {
+			return errors.New("a daily report event takes one report action and no other: no Tickets, posts, follow-ups or reviews")
+		}
+		return nil
+	case core.SuperAgentTriggerReportFeedback:
+		if len(decision.Actions) > 0 {
+			return errors.New("this event takes no actions: change your memory files and leave your reply empty")
+		}
+	}
+	if reports > 0 {
+		return errors.New("a report action only answers a daily report event")
 	}
 	for index, action := range decision.Actions {
 		switch action.Action {
@@ -788,6 +816,10 @@ func (s *Service) checkWorker(agent core.SuperAgent, workerID string) error {
 // significant thing that happened. A failure past preflight is rare, such as a Ticket stopped in the
 // meantime; it is recorded and the rest still runs.
 func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core.SuperAgentTrigger, decision routerDecision) {
+	if trigger.Kind == core.SuperAgentTriggerDailyReport {
+		s.applyReport(ctx, agent, trigger, decision)
+		return
+	}
 	refs := map[string]string{}
 	resolve := func(id string) string {
 		id = strings.TrimSpace(id)

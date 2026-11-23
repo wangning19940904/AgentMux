@@ -38,7 +38,12 @@ func (s *Service) InterceptMessage(ctx context.Context, msg *core.Message) (bool
 	if msg.ChatID != "" {
 		s.noteChatActivity(chatKey(msg.ChannelID, msg.ChatID), s.now())
 	}
-	if msg.Callback != nil || strings.HasPrefix(strings.TrimSpace(msg.Text), "/") {
+	if msg.Callback != nil {
+		// A press on a daily report's card is the agent's; every other
+		// callback stays with the channel.
+		return s.handleReportCard(ctx, msg), nil
+	}
+	if strings.HasPrefix(strings.TrimSpace(msg.Text), "/") {
 		return false, nil
 	}
 	claimed := false

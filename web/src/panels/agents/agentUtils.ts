@@ -357,3 +357,13 @@ export function approvalModesForRuntime(runtimeID: string) {
 export function approvalModeLabelKey(mode: string) {
   return `approval.${mode}`;
 }
+
+// linkedAgent reads a link to one agent's work, #agents?agent=<id>&report=<id>,
+// as a daily report's card carries. It is null for any other address.
+export function linkedAgent(hash: string): { agent: string; report: string } | null {
+  const [page, query = ""] = hash.replace(/^#\/?/, "").split("?", 2);
+  if (page !== "agents") return null;
+  const params = new URLSearchParams(query);
+  const agent = params.get("agent") ?? "";
+  return agent ? { agent, report: params.get("report") ?? "" } : null;
+}

@@ -41,6 +41,10 @@ type DatabaseConfig struct {
 // ServerConfig configures the HTTP/WS management server.
 type ServerConfig struct {
 	Addr string `toml:"addr"`
+	// ConsoleURL is the address people open the Console at, for the links
+	// AgentMux puts in what it sends to chats, such as a daily report's.
+	// Empty means this machine's own address, http://127.0.0.1:<port>.
+	ConsoleURL string `toml:"console_url"`
 }
 
 // BridgeConfig configures the external bridge protocol. Token is required when
@@ -315,6 +319,12 @@ func (c *Config) validateHub() error {
 	for _, addr := range c.Hub.PassiveAddrs {
 		if host, _, err := net.SplitHostPort(strings.TrimSpace(addr)); err != nil || host == "" {
 			return fmt.Errorf("hub.passive_addrs entry %q must be host:port", addr)
+		}
+	}
+	if c.Server.ConsoleURL != "" {
+		parsed, err := url.Parse(c.Server.ConsoleURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return fmt.Errorf("server.console_url %q must look like https://host:port", c.Server.ConsoleURL)
 		}
 	}
 	if c.Hub.PublicURL != "" {

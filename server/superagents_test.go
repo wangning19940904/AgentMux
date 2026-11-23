@@ -39,6 +39,8 @@ func TestSuperAgentRoutesRequireRuntime(t *testing.T) {
 		{http.MethodPost, "/api/v1/super-agents/tickets/retry"},
 		{http.MethodPost, "/api/v1/super-agents/timers/cancel"},
 		{http.MethodPost, "/api/v1/super-agents/daily-report/run"},
+		{http.MethodGet, "/api/v1/super-agents/reports?agent_id=x"},
+		{http.MethodPost, "/api/v1/super-agents/reports/lesson"},
 		{http.MethodGet, "/api/v1/super-agents/feishu/chats?channel_id=c"},
 		{http.MethodGet, "/api/v1/super-agents/feishu/members?channel_id=c"},
 		{http.MethodPost, "/api/v1/super-agents/feishu/users?channel_id=c"},

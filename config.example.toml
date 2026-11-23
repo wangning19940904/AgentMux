@@ -7,6 +7,9 @@ display_mode = "normal"  # quiet | compact | normal | full
 
 [server]
 addr = "127.0.0.1:8765"
+# Where people open the Console, for the links AgentMux puts in what it sends
+# to chats, such as a daily report's. Empty means http://127.0.0.1:<port>.
+# console_url = "https://agentmux.example.com"
 
 [bridge]
 enabled = false

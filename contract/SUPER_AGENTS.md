@@ -154,7 +154,7 @@ works. The 24-hour limit is what bounds such a chain.
 
 ## Daily reports
 
-An agent can write a short report of its day. The agent record's `daily_report`
+An agent can write a report of its day. The agent record's `daily_report`
 says when and where:
 
 ```json
@@ -173,21 +173,63 @@ says when and where:
   `github:<owner/repo>#<number>`. It is resolved when the report is sent; a place
   that cannot be reached is named in the report, which stays in the activity.
   Without `to`, the report stays in the activity only.
-- **What.** AgentMux gathers the facts from its own records: Tickets finished,
-  failed, stopped and still open; people's events by outcome and the events that
-  failed; work sent back for rework and blocking independent reviews; files the
-  brain changed in its `memory/`; what needs a person (failed Tickets, Tickets
-  waiting on a person's decision, stalled or orphaned Tickets, plans waiting for
-  approval, asks waiting for an answer, replies that could not be delivered); the
-  follow-ups due in the next 24 hours; and frameworks that are failing or at a
-  usage limit. It stores them as an event of kind `daily_report` on the thread
-  `report:daily`, so the brain sees its earlier reports there. The brain writes
-  the report in four sections: tasks, rules and lessons, what needs a person, and
-  anything else important. Its answer is the report.
+- **What.** AgentMux gathers the facts from its own records: every Ticket that
+  finished, failed, stopped or is still open, with its outcome; people's events by
+  outcome and the events that failed; what allowed senders said on each thread and
+  what the agent answered; work sent back for rework and blocking independent
+  reviews; the files the brain changed in its `memory/`, as they are now; the
+  lessons of earlier reports that people confirmed or rejected; what needs a
+  person (failed Tickets, Tickets waiting on a person's decision, stalled or
+  orphaned Tickets, plans waiting for approval, asks waiting for an answer,
+  replies that could not be delivered, lessons nobody has decided for up to a
+  week); the follow-ups due in the next 24 hours; and frameworks that are failing
+  or at a usage limit. It stores them as an event of kind `daily_report` on the
+  thread `report:daily`, so the brain sees its earlier reports there.
+- **The report's parts.** The brain answers with one `report` action:
+
+  ```json
+  {"action": "report",
+   "summary": "…",
+   "tasks": [{"title": "…", "status": "done|in_progress|waiting|failed|stopped", "detail": "…", "next": "…", "ticket_ids": ["tkt_…"]}],
+   "lessons": [{"kind": "rule|procedure|preference|fact|lesson", "title": "…", "detail": "…", "source": "…", "file": "memory/….md"}],
+   "needs_attention": [{"title": "…", "who": "…", "detail": "…", "action": "…", "ticket_ids": []}],
+   "other": ["…"]}
+  ```
+
+  `tasks` lists every piece of work of the time and where it stands; a Ticket of
+  the time that no task names is added from AgentMux's records. A lesson is
+  written in full, every step of a procedure and the reason for a rule, so that
+  someone who was not there can act on it. `file` names the memory file of a
+  lesson the brain has already saved; a lesson without one is in nobody's memory
+  yet. `needs_attention` says who must act, the background and exactly what to
+  do. An answer without a `report` action is kept and sent as plain text.
+- **Kept reports.** AgentMux keeps an agent's last 60 reports in its settings,
+  and the Console shows them under the agent's **Reports**: every task with its
+  state, each lesson, and what needs a person with the Tickets and plans it names.
+- **As a card.** A report with parts goes to a Feishu chat as a card: the tasks
+  with their states, each lesson with its text and its buttons, what needs
+  attention, and a link to the report in the Console
+  (`<console>/#agents?agent=<id>&report=<id>`). `<console>` is `[server]
+  console_url`, or this machine's own address, `http://127.0.0.1:<port>`, when
+  that is empty. Elsewhere, and when the chat refuses the card, the report is
+  sent as text with the same parts and the link.
+- **Lessons are decided by people**, once each, on the card or in the Console.
+  Confirming a lesson that is not in memory writes it to
+  `memory/lesson-<date>-<name>.md` with a line in `memory/MEMORY.md`. Rejecting
+  one leaves it out; rejecting one the brain had already saved (the buttons read
+  Keep and Remove) raises an event of kind `report_feedback` on the report
+  thread that tells the brain to take it out of its memory. On a card, only an
+  allowed sender of one of the agent's Feishu message sources on that channel can
+  press; a card that went out through a bound channel shows no buttons, and its
+  lessons are decided in the Console. Later report events name the lessons people
+  decided, so the brain does not bring them up again.
 - **Quiet days** are skipped unless `always` is true.
-- **No actions.** A report event takes none; an answer with an action block is
-  refused and the router asked again.
-- **When the router fails** after its retries, the facts are sent as they are.
+- **No other actions.** A report event takes one `report` action and nothing
+  else, and a `report_feedback` event takes none; an answer with any other action
+  is refused and the router asked again. A `report` action anywhere else is
+  refused too.
+- **When the router fails** after its retries, the facts are sent as they are,
+  and kept as the report.
 - **Later.** When the nightly memory pass exists, the rules it learned are one more
   fact, and the report time should come after it.
 
@@ -1059,6 +1101,8 @@ These routes are for Console administrators and are closed to member accounts.
 | `POST /api/v1/super-agents/tickets/stop`, `/retry` | Stop or retry a Ticket |
 | `POST /api/v1/super-agents/timers/cancel` | Cancel a follow-up by `id`; `409` when it already fired or was cancelled |
 | `POST /api/v1/super-agents/daily-report/run` | Write the agent's [daily report](#daily-reports) now (`{id}`), covering the time since its last report, even on a quiet day; `409` when the agent is disabled |
+| `GET /api/v1/super-agents/reports?agent_id=` | The agent's kept [daily reports](#daily-reports), newest first (`{reports}`): each with its `summary`, `tasks`, `lessons`, `needs_attention`, `other`, its `text`, `pending` while the brain writes it, and where it was sent |
+| `POST /api/v1/super-agents/reports/lesson` | `{agent_id, report_id, lesson_id, verdict}` with `verdict` `confirm` or `reject`: decide a lesson of a report and return the report; `404` for a report or lesson that is not kept, `409` when the lesson was already decided |
 | `GET /api/v1/super-agents/plans?agent_id=` | Beta. The agent's plans, newest first, and its remembered approvals (`{plans, trust}`) |
 | `POST /api/v1/super-agents/plans/approve` | Beta. `{agent_id, plan_id, remember}`: start a pending plan's Tickets; `remember` keeps the requester's approval up to its tier; `400` with the reason when they cannot start now, `409` when the plan is no longer pending |
 | `POST /api/v1/super-agents/plans/decline` | Beta. `{agent_id, plan_id, note}`: decline a pending plan and tell the brain |

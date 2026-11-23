@@ -30,6 +30,7 @@ func (s *Server) SetSuperAgents(service *superagent.Service, directory superagen
 	}
 	if service != nil {
 		service.SetDispatchHost(s.dispatchHost())
+		service.SetConsoleURL(s.consoleURL())
 	}
 }
 
@@ -98,6 +99,7 @@ func (s *Server) registerSuperAgentRoutes() {
 	})
 	s.mux.HandleFunc("POST /api/v1/super-agents/setup", s.handleSuperAgentSetup)
 	s.registerSuperAgentPlanRoutes()
+	s.registerSuperAgentReportRoutes()
 	s.mux.HandleFunc("POST /api/v1/super-agents/trigger", s.handleSuperAgentTrigger)
 	s.mux.HandleFunc("POST /api/v1/super-agents/tickets/stop", s.handleSuperAgentTicketAction(func(r *http.Request, id string) error {
 		return s.superAgents.StopTicket(r.Context(), id)

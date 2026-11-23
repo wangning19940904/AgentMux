@@ -1880,6 +1880,42 @@
 .agent-work-layout .orchestration-detail > header { flex-wrap: wrap; }
 .super-agent-view-toggle button { min-height: 28px; padding: 0 10px; }
 
+/* An agent's daily reports: tasks, lessons to confirm or reject, and what
+   waits for a person. */
+.super-agent-reports { display: grid; gap: 12px; min-width: 0; }
+.super-agent-reports-bar { justify-content: space-between; }
+.super-agent-reports-bar select { min-width: 200px; }
+.super-agent-report { display: grid; gap: 16px; min-width: 0; }
+.super-agent-report > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.super-agent-report h4 { margin: 0 0 2px; }
+.super-agent-report section { display: grid; gap: 8px; min-width: 0; }
+.super-agent-report h5 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-md); }
+.super-agent-report section > p { margin: 0; font-size: var(--fs-sm); }
+.super-agent-report-summary { margin: 0; white-space: pre-wrap; }
+.super-agent-report-tasks { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.super-agent-report-tasks li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; align-items: start; }
+.super-agent-report-tasks p { margin: 2px 0 0; font-size: var(--fs-sm); white-space: pre-wrap; }
+.super-agent-report-cards { display: grid; gap: 8px; min-width: 0; }
+.super-agent-report-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  min-width: 0;
+  background: var(--fill-2);
+  border-radius: 8px;
+}
+.super-agent-report-item > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.super-agent-report-item.lesson-rejected { opacity: 0.65; }
+.super-agent-report-item.attention { border-left: 3px solid var(--amber); }
+.super-agent-report-prose { min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.super-agent-report-prose > :first-child { margin-top: 0; }
+.super-agent-report-prose > :last-child { margin-bottom: 0; }
+.super-agent-report-prose ol, .super-agent-report-prose ul { padding-left: 20px; }
+.super-agent-report-action { display: grid; gap: 2px; font-size: var(--fs-sm); }
+.super-agent-report-tickets { margin-top: 4px; font-size: var(--fs-sm); }
+.super-agent-report-tickets summary { cursor: pointer; color: var(--muted); }
+.super-agent-report-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--fs-sm); }
+
 .super-agent-chat {
   display: grid;
   grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);

@@ -86,7 +86,7 @@ func TestDailyReportIsWrittenFromTheDayAndSent(t *testing.T) {
 	if len(prompts) != 1 {
 		t.Fatalf("report prompts = %d", len(prompts))
 	}
-	for _, want := range []string{"Rules and lessons", "Needs a person", "Tickets done (1)", `\"Fix it\" done`, "Messages and events from people: 1 (accepted 1)"} {
+	for _, want := range []string{`\"action\":\"report\"`, "needs_attention", "Tickets done (1)", `\"Fix it\" done at 11-03 00:00`, "Messages and events from people: 1 (accepted 1)", "alice said: please fix the build"} {
 		if !strings.Contains(prompts[0], want) {
 			t.Fatalf("the report event lacks %q:\n%s", want, prompts[0])
 		}

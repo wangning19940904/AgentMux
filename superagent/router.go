@@ -79,6 +79,14 @@ type routerAction struct {
 	// Tickets are a plan's proposed Tickets, each with an accept's fields.
 	Tickets []routerAction `json:"tickets,omitempty"`
 
+	// Summary, Tasks, Lessons, NeedsAttention and Other are the parts of a
+	// report, the answer to a daily report event; see reports.go.
+	Summary        string                           `json:"summary,omitempty"`
+	Tasks          []core.SuperAgentReportTask      `json:"tasks,omitempty"`
+	Lessons        []core.SuperAgentReportLesson    `json:"lessons,omitempty"`
+	NeedsAttention []core.SuperAgentReportAttention `json:"needs_attention,omitempty"`
+	Other          looseStrings                     `json:"other,omitempty"`
+
 	// placed is where preflight decided an accept runs.
 	placed *placement
 	// approved marks an accept of an approved plan, which needs no plan.
@@ -204,7 +212,7 @@ func routerTurnClass(trigger core.SuperAgentTrigger) core.TurnClass {
 	switch trigger.Kind {
 	case core.SuperAgentTriggerTicketUpdate:
 		return core.TurnTicket
-	case core.SuperAgentTriggerTimer, core.SuperAgentTriggerSupervision:
+	case core.SuperAgentTriggerTimer, core.SuperAgentTriggerSupervision, core.SuperAgentTriggerReportFeedback:
 		return core.TurnScheduled
 	}
 	if trigger.SourceKind == core.SuperAgentSourceMailbox {
@@ -377,6 +385,10 @@ func validateDecision(decision routerDecision) error {
 			}
 		case actionPlan:
 			if err := checkPlanShape(action); err != nil {
+				return err
+			}
+		case actionReport:
+			if err := checkReport(action); err != nil {
 				return err
 			}
 		default:
