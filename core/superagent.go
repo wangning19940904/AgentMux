@@ -126,6 +126,22 @@ type SuperAgentProgress struct {
 	// Final is set once the status shows the work ended. A Ticket that runs
 	// again opens it again.
 	Final bool `json:"final,omitempty"`
+	// Notes are the latest things the agent said about the request while its
+	// work was still under way, oldest first. They are shown in the status
+	// message instead of being sent. NotePending is set until the message
+	// shows the newest one.
+	Notes       []SuperAgentProgressNote `json:"notes,omitempty"`
+	NotePending bool                     `json:"note_pending,omitempty"`
+	// Moved counts how often the status moved to a new message because the
+	// old one could not be edited any more.
+	Moved int `json:"moved,omitempty"`
+}
+
+// SuperAgentProgressNote is one thing the agent said about a request whose
+// work was still under way.
+type SuperAgentProgressNote struct {
+	At   time.Time `json:"at"`
+	Text string    `json:"text"`
 }
 
 // SuperAgentTimerFollowUp is a one-off wake-up the router set for itself.
@@ -445,12 +461,17 @@ type SuperAgentRepliedMessage struct {
 // ConversationID is stable, so retries and follow-ups continue the same native
 // session on the same worker, whether that worker is local or remote.
 type SuperAgentTicket struct {
-	ID             string           `json:"id"`
-	SuperAgentID   string           `json:"super_agent_id"`
-	SourceID       string           `json:"source_id"`
-	SourceKind     string           `json:"source_kind"`
-	ThreadKey      string           `json:"thread_key"`
-	TriggerID      string           `json:"trigger_id"`
+	ID           string `json:"id"`
+	SuperAgentID string `json:"super_agent_id"`
+	SourceID     string `json:"source_id"`
+	SourceKind   string `json:"source_kind"`
+	ThreadKey    string `json:"thread_key"`
+	TriggerID    string `json:"trigger_id"`
+	// RequestID is the event whose work the Ticket belongs to: its own
+	// Trigger, or for work started from another Ticket's news, that Ticket's
+	// request. Empty on Tickets from before requests were recorded, which
+	// belong to their Trigger.
+	RequestID      string           `json:"request_id,omitempty"`
 	Title          string           `json:"title"`
 	Actor          string           `json:"actor,omitempty"`
 	Worker         SuperAgentWorker `json:"worker"`
@@ -460,6 +481,10 @@ type SuperAgentTicket struct {
 	Output         string           `json:"output,omitempty"`
 	Error          string           `json:"error,omitempty"`
 	ReplyError     string           `json:"reply_error,omitempty"`
+	// Unreported is set from the end of a turn until the brain has taken its
+	// report, so the request does not look finished while the brain may still
+	// start more work for it.
+	Unreported bool `json:"unreported,omitempty"`
 	// StopReason says why the Ticket was stopped and on whose word.
 	StopReason string          `json:"stop_reason,omitempty"`
 	Reply      json.RawMessage `json:"reply,omitempty"`

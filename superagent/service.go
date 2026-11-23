@@ -174,8 +174,10 @@ type Service struct {
 	// progress shows requests' work in their threads. progressWatch holds
 	// the requests to look at, each with the sequence number of its latest
 	// watch, so a pass does not drop one watched again meanwhile.
-	progress      ChatProgress
-	progressMu    sync.Mutex
+	progress   ChatProgress
+	progressMu sync.Mutex
+	// progressEdit makes each change to a request's progress one step.
+	progressEdit  sync.Mutex
 	progressWatch map[string]uint64
 	progressSeq   uint64
 	progressWake  chan struct{}
@@ -809,6 +811,12 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 	}
 	replied := false
 	class := triggerDelivery(trigger)
+	// quiet is the request whose status message shows the reply instead,
+	// while its work is still under way; see progress.go.
+	quiet := ""
+	if reply != "" && !slices.ContainsFunc(decision.Actions, func(action routerAction) bool { return action.Action == actionNotify }) {
+		quiet = s.statusRequest(ctx, trigger)
+	}
 	sendReply := func() {
 		if replied {
 			return
@@ -874,7 +882,11 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 				ticketIDs = append(ticketIDs, id)
 			}
 		case actionPost:
-			sendReply()
+			// A reply that may stay in the status message is decided on once
+			// every action is carried out.
+			if quiet == "" {
+				sendReply()
+			}
 			var target destination
 			if target, err = s.resolveDestination(ctx, agent, resolve(action.To), refs); err == nil {
 				var note string
@@ -946,6 +958,10 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 		if s.openProgress(ctx, agent, &trigger, header, started) {
 			replied = true
 		}
+	}
+	if quiet != "" && !replied && s.requestOpen(ctx, agent.ID, trigger.ThreadKey, quiet, trigger.SubjectTicketID) && s.noteProgress(ctx, quiet, reply) {
+		replied = true
+		reasons = append(reasons, "reply shown in the request's status message, not sent: its work is still under way")
 	}
 	sendReply()
 	// What AgentMux itself must tell the thread, such as a ticket that needs
@@ -1021,7 +1037,7 @@ func (s *Service) accept(ctx context.Context, agent core.SuperAgent, trigger cor
 	}
 	ticket := core.SuperAgentTicket{
 		ID: id, SuperAgentID: agent.ID, SourceID: trigger.SourceID, SourceKind: trigger.SourceKind,
-		ThreadKey: trigger.ThreadKey, TriggerID: trigger.ID, Title: title, Actor: trigger.Actor,
+		ThreadKey: trigger.ThreadKey, TriggerID: trigger.ID, RequestID: s.requestFor(ctx, trigger), Title: title, Actor: trigger.Actor,
 		Worker: worker, ConversationID: "superagent-" + id, Status: core.SuperAgentTicketQueued,
 		Inputs:    []string{workerAssignment(agent, trigger, action, background)},
 		Reply:     trigger.Reply,
@@ -1039,6 +1055,10 @@ func (s *Service) accept(ctx context.Context, agent core.SuperAgent, trigger cor
 		return "", err
 	}
 	s.recordTicket(ctx, ticket)
+	// Work started from another Ticket's news shows in its request's status.
+	if ticket.RequestID != trigger.ID {
+		s.watchProgress(ticket.RequestID)
+	}
 	s.notify()
 	return id, nil
 }
@@ -1165,6 +1185,9 @@ func (s *Service) finishTrigger(ctx context.Context, trigger core.SuperAgentTrig
 	if err := s.store.UpdateSuperAgentTrigger(ctx, trigger); err != nil && ctx.Err() == nil {
 		s.log.Error("update super agent trigger", "id", trigger.ID, "err", err)
 	}
+	if trigger.Kind == core.SuperAgentTriggerTicketUpdate {
+		s.reported(ctx, trigger.SubjectTicketID)
+	}
 	s.notify()
 }
 
@@ -1188,7 +1211,7 @@ func (s *Service) mutateTicket(ctx context.Context, id string, mutate func(*core
 		return err
 	}
 	s.recordTicket(ctx, *ticket)
-	s.watchProgress(ticket.TriggerID)
+	s.watchProgress(requestOf(*ticket))
 	s.notify()
 	return nil
 }
@@ -1445,6 +1468,7 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 			current.FinishedAt = now
 			finished = now
 			reply = fmt.Sprintf("I could not finish “%s”: %s", current.Title, runErr.Error())
+			current.Unreported = true
 			return nil
 		}
 		current.Inputs = slices.Clone(current.Inputs[min(delivered, len(current.Inputs)):])
@@ -1460,6 +1484,8 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 		current.FinishedAt = now
 		finished = now
 		reply = answer
+		// The brain is told of a turn that reported something.
+		current.Unreported = strings.TrimSpace(answer) != ""
 		return nil
 	})
 	if mutateErr != nil {
@@ -1498,6 +1524,7 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 	} else if ctx.Err() == nil {
 		s.log.Error("wake super agent router", "ticket", ticketID, "err", wakeErr)
 	}
+	s.reported(ctx, ticketID)
 	if _, replyErr := s.deliver(ctx, agent, ticket.SourceID, replyTo, reply, ticketReportDelivery(saved)); replyErr != nil {
 		_ = s.mutateTicket(ctx, ticketID, func(current *core.SuperAgentTicket) error {
 			current.ReplyError = replyErr.Error()
@@ -1552,7 +1579,7 @@ func (s *Service) stopTicket(ctx context.Context, id, reason string) error {
 	// result.md is what a router reads for the state of the work, so it
 	// ends by saying the work stopped.
 	s.appendTicketLog(*ticket, ticketResultFile, "STOPPED: "+reason)
-	s.watchProgress(ticket.TriggerID)
+	s.watchProgress(requestOf(*ticket))
 	if cancel := s.running[ticket.SuperAgentID+"|"+id]; cancel != nil {
 		s.stopping[id] = true
 		cancel()

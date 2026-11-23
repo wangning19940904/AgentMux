@@ -1879,6 +1879,9 @@ export interface SuperAgentTicket {
   source_kind?: string;
   thread_key?: string;
   trigger_id?: string;
+  // The event whose work the ticket belongs to: its own trigger, or the
+  // request of the ticket whose news started it.
+  request_id?: string;
   reply?: { channel_id?: string; chat_id?: string; message_id?: string } & Record<string, unknown>;
   title: string;
   actor?: string;
@@ -1888,6 +1891,8 @@ export interface SuperAgentTicket {
   output?: string;
   error?: string;
   reply_error?: string;
+  // Set from the end of a turn until the brain has taken its report.
+  unreported?: boolean;
   // What the brain said done means, and how long it expected a turn to take.
   done_when?: string[];
   expect_minutes?: number;

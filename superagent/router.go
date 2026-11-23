@@ -28,6 +28,10 @@ const (
 	// actionReview is the brain's verdict on a Ticket on the event's thread;
 	// see review.go.
 	actionReview = "review"
+	// actionNotify sends the reply as a message even while the request's
+	// work goes on, when it would otherwise only show in the status message;
+	// see progress.go.
+	actionNotify = "notify"
 )
 
 const recoveryNote = "AgentMux restarted while you were working on this ticket. Check the current state of your work, then continue."
@@ -379,8 +383,9 @@ func validateDecision(decision routerDecision) error {
 			if err := checkPlanShape(action); err != nil {
 				return err
 			}
+		case actionNotify:
 		default:
-			return fmt.Errorf("unknown action %q; use accept, attach, stop, link, post, follow_up, cancel_timer, review or plan", action.Action)
+			return fmt.Errorf("unknown action %q; use accept, attach, stop, link, post, follow_up, cancel_timer, review, plan or notify", action.Action)
 		}
 	}
 	return nil

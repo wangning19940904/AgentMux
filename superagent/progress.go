@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -17,7 +19,14 @@ import (
 // said the work was taken on, is a status message AgentMux edits in place: as
 // plain text or as a card, as the agent's Progress setting says. Edits come
 // from what AgentMux already records about the Tickets, so no model is asked.
-// The worker's report still arrives as a new reply, which notifies.
+//
+// A request is the person's message and all the work it led to: the Tickets
+// accepted on it and the ones the brain started later from their news. While
+// any of that is still under way, what the brain says about a finished turn
+// is shown in the status message as its latest lines instead of being sent,
+// so a request that takes thirty turns notifies people once, with the report
+// on the whole of it, and not thirty times. The brain sends a message in
+// between with a notify action.
 //
 // The state lives on the request's Trigger, so it survives a restart. A loop
 // keeps every open request's reaction and message up to date.
@@ -50,7 +59,20 @@ const (
 	textRefreshes = 15
 	// maxProgressFailures refused edits in a row freeze the message.
 	maxProgressFailures = 3
+	// A request with more Tickets than maxProgressLines shows their counts
+	// and only the ones still open.
+	maxProgressLines = 6
+	// The status message keeps the latest maxProgressNotes things the brain
+	// said, each cut to maxNoteRunes.
+	maxProgressNotes = 3
+	maxNoteRunes     = 240
+	// reportGrace is how long a finished turn can wait for the brain before
+	// the request stops counting it as under way.
+	reportGrace = 30 * time.Minute
 )
+
+// movedNote is the last edit of a text status message that ran out of edits.
+const movedNote = "⏩ 这条状态消息已达编辑次数上限，最新状态见本话题下方的新消息。"
 
 // progressReactions are the Feishu emoji types for each phase; a stopped
 // request has none.
@@ -124,7 +146,7 @@ func (s *Service) openProgress(ctx context.Context, agent core.SuperAgent, trigg
 	}
 	progress.Header = truncateRunes(strings.TrimSpace(reply), maxChatReplyRunes-1000)
 	phase, status := s.describeProgress(ctx, tickets)
-	text := progressText(progress.Header, status)
+	text := progressText(progress.Header, status, "")
 	id, err := s.progress.PostChatStatus(ctx, target.ChannelID, target.ChatID, target.MessageID, text, style == core.SuperAgentProgressCard)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -138,11 +160,132 @@ func (s *Service) openProgress(ctx context.Context, agent core.SuperAgent, trigg
 	return progress.Header != ""
 }
 
-func progressText(header, status string) string {
-	if header == "" {
-		return status
+// progressText is a status message: the agent's reply it opened with, the
+// state of the work and the latest things the agent said about it.
+func progressText(header, status, notes string) string {
+	return joinAnswer([]string{header, status, notes})
+}
+
+// requestOf is the request a Ticket's work belongs to.
+func requestOf(ticket core.SuperAgentTicket) string {
+	return firstNonEmpty(ticket.RequestID, ticket.TriggerID)
+}
+
+// requestFor is the request that work accepted on an event belongs to: the
+// event itself, or for AgentMux's own news about a Ticket on this thread,
+// that Ticket's request.
+func (s *Service) requestFor(ctx context.Context, trigger core.SuperAgentTrigger) string {
+	if id := firstNonEmpty(trigger.SubjectTicketID, trigger.TicketID); trigger.Kind != "" && id != "" {
+		if ticket, err := s.store.GetSuperAgentTicket(ctx, id); err == nil && ticket != nil && ticket.SuperAgentID == trigger.SuperAgentID && ticket.ThreadKey == trigger.ThreadKey {
+			return requestOf(*ticket)
+		}
 	}
-	return header + "\n\n" + status
+	return trigger.ID
+}
+
+// awaitsBrain reports whether a Ticket's finished turn is still to be taken
+// by the brain, which may start more work for the request.
+func awaitsBrain(ticket core.SuperAgentTicket, now time.Time) bool {
+	if !ticket.Unreported || ticket.FinishedAt.IsZero() || now.Sub(ticket.FinishedAt) >= reportGrace {
+		return false
+	}
+	return ticket.Status == core.SuperAgentTicketReady || ticket.Status == core.SuperAgentTicketFailed
+}
+
+// showsNotes reports whether a request has a status message that can take a
+// line from the brain. A text message out of edits hands over to a new one.
+func showsNotes(progress *core.SuperAgentProgress) bool {
+	return progress != nil && progress.MessageID != "" && !progress.Frozen
+}
+
+// statusRequest is the request an event from AgentMux about a Ticket belongs
+// to, when that request has a status message that can show what the brain
+// says about the event. It is "" for any other event.
+func (s *Service) statusRequest(ctx context.Context, trigger core.SuperAgentTrigger) string {
+	if trigger.Kind != core.SuperAgentTriggerTicketUpdate && trigger.Kind != core.SuperAgentTriggerSupervision {
+		return ""
+	}
+	request := s.requestFor(ctx, trigger)
+	if request == trigger.ID {
+		return ""
+	}
+	root, err := s.store.GetSuperAgentTrigger(ctx, request)
+	if err != nil || root == nil || root.ThreadKey != trigger.ThreadKey || !showsNotes(root.Progress) {
+		return ""
+	}
+	return request
+}
+
+// requestOpen reports whether a request still has work under way: a Ticket
+// queued or running, or one whose finished turn the brain has yet to take.
+// except is the Ticket whose news the brain is answering now.
+func (s *Service) requestOpen(ctx context.Context, agentID, threadKey, request, except string) bool {
+	tickets, err := s.store.ListSuperAgentThreadTickets(ctx, agentID, threadKey)
+	if err != nil {
+		return false
+	}
+	now := s.now().UTC()
+	for _, ticket := range tickets {
+		if requestOf(ticket) != request {
+			continue
+		}
+		switch ticket.Status {
+		case core.SuperAgentTicketQueued, core.SuperAgentTicketRunning:
+			return true
+		}
+		if ticket.ID != except && awaitsBrain(ticket, now) {
+			return true
+		}
+	}
+	return false
+}
+
+var atMention = regexp.MustCompile(`<at\b[^>]*>([^<]*)</at>`)
+
+// noteProgress shows what the brain said about a request in its status
+// message instead of sending it. It reports false when the request has no
+// status message that can still show it, so the caller sends it.
+func (s *Service) noteProgress(ctx context.Context, request, text string) bool {
+	s.progressEdit.Lock()
+	defer s.progressEdit.Unlock()
+	trigger, err := s.store.GetSuperAgentTrigger(ctx, request)
+	if err != nil || trigger == nil || !showsNotes(trigger.Progress) {
+		return false
+	}
+	// A status message notifies nobody, so a mention in it is only a name.
+	text = oneLine(atMention.ReplaceAllString(text, "@$1"), maxNoteRunes)
+	if text == "" {
+		return false
+	}
+	progress := trigger.Progress
+	notes := append(slices.Clone(progress.Notes), core.SuperAgentProgressNote{At: s.now().UTC(), Text: text})
+	if len(notes) > maxProgressNotes {
+		notes = notes[len(notes)-maxProgressNotes:]
+	}
+	progress.Notes, progress.NotePending, progress.Final = notes, true, false
+	if err := s.store.UpdateSuperAgentTrigger(ctx, *trigger); err != nil {
+		s.log.Warn("record super agent progress note", "trigger", request, "err", err)
+		return false
+	}
+	s.watchProgress(request)
+	return true
+}
+
+// noteLines are a status message's latest lines from the brain.
+func noteLines(notes []core.SuperAgentProgressNote, now time.Time) string {
+	if len(notes) == 0 {
+		return ""
+	}
+	lines := []string{"最新进展"}
+	for _, note := range notes {
+		at := note.At.In(now.Location())
+		layout := "15:04"
+		if at.YearDay() != now.YearDay() || at.Year() != now.Year() {
+			layout = "01-02 15:04"
+		}
+		lines = append(lines, "• "+at.Format(layout)+" "+note.Text)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // watchProgress has the progress loop look at a request's Trigger soon.
@@ -168,7 +311,7 @@ func (s *Service) runProgress(ctx context.Context) {
 	}
 	if open, err := s.store.ListSuperAgentTicketsByStatus(ctx, core.SuperAgentTicketQueued, core.SuperAgentTicketRunning); err == nil {
 		for _, ticket := range open {
-			s.watchProgress(ticket.TriggerID)
+			s.watchProgress(requestOf(ticket))
 		}
 	} else if ctx.Err() == nil {
 		s.log.Warn("list open super agent tickets for progress", "err", err)
@@ -217,6 +360,10 @@ func (s *Service) progressPass(ctx context.Context) {
 // syncProgress brings one request's reaction and message up to date and
 // reports whether there is nothing left to watch.
 func (s *Service) syncProgress(ctx context.Context, triggerID string) (bool, error) {
+	// One change at a time to a request's progress, which noteProgress also
+	// writes.
+	s.progressEdit.Lock()
+	defer s.progressEdit.Unlock()
 	trigger, err := s.store.GetSuperAgentTrigger(ctx, triggerID)
 	if err != nil {
 		return false, err
@@ -229,9 +376,11 @@ func (s *Service) syncProgress(ctx context.Context, triggerID string) (bool, err
 		return false, err
 	}
 	var tickets []core.SuperAgentTicket
+	var ids []string
 	for _, ticket := range all {
-		if ticket.TriggerID == trigger.ID {
+		if requestOf(ticket) == trigger.ID {
 			tickets = append(tickets, ticket)
+			ids = append(ids, ticket.ID)
 		}
 	}
 	if len(tickets) == 0 {
@@ -241,11 +390,14 @@ func (s *Service) syncProgress(ctx context.Context, triggerID string) (bool, err
 	before := *progress
 	phase, status := s.describeProgress(ctx, tickets)
 	s.syncReaction(ctx, progress, phase)
-	upToDate := s.syncMessage(ctx, progress, phase, progressText(progress.Header, status))
+	upToDate, moved := s.syncMessage(ctx, progress, phase, status, noteLines(progress.Notes, s.now()))
+	if moved != "" {
+		s.rememberSent(ctx, trigger.SuperAgentID, moved, progress.Shown, sentAbout{Thread: trigger.ThreadKey, Tickets: compactIDs(ids...)})
+	}
 	progress.Phase = phase
 	ended := phase == phaseDone || phase == phaseFailed || phase == phaseStopped
 	progress.Final = ended && upToDate
-	if *progress != before {
+	if !reflect.DeepEqual(*progress, before) {
 		if err := s.store.UpdateSuperAgentTrigger(ctx, *trigger); err != nil {
 			return false, err
 		}
@@ -271,61 +423,143 @@ func (s *Service) syncReaction(ctx context.Context, progress *core.SuperAgentPro
 }
 
 // syncMessage edits the status message when it is due and reports whether
-// it shows the latest status, or never will.
-func (s *Service) syncMessage(ctx context.Context, progress *core.SuperAgentProgress, phase, text string) bool {
-	if progress.MessageID == "" || progress.Frozen || text == progress.Shown {
-		return true
+// it shows the latest status, or never will. A text message that runs out of
+// edits while the work goes on hands over to a new one, whose id is returned.
+func (s *Service) syncMessage(ctx context.Context, progress *core.SuperAgentProgress, phase, status, notes string) (bool, string) {
+	text := progressText(progress.Header, status, notes)
+	if progress.MessageID == "" || progress.Frozen {
+		return true, ""
+	}
+	if text == progress.Shown {
+		progress.NotePending = false
+		return true, ""
 	}
 	card := progress.Style == core.SuperAgentProgressCard
 	now := s.now().UTC()
-	changed := phase != progress.Phase
+	ended := phase == phaseDone || phase == phaseFailed || phase == phaseStopped
+	// A change of phase and a new line from the brain are shown at once;
+	// anything else waits for the next refresh.
+	changed := phase != progress.Phase || progress.NotePending
 	switch {
+	case !card && progress.Edits >= textEditLimit-1 && changed && !ended:
+		return s.moveStatus(ctx, progress, status, notes)
 	case !card && progress.Edits >= textEditLimit:
-		return true
+		return true, ""
 	case changed:
 	case card && now.Sub(progress.ShownAt) < cardRefresh:
-		return false
-	case !card && (progress.Edits >= textRefreshes || now.Sub(progress.ShownAt) < textRefreshInterval(progress.Edits)):
-		return false
+		return false, ""
+	case !card && (progress.Moved > 0 || progress.Edits >= textRefreshes || now.Sub(progress.ShownAt) < textRefreshInterval(progress.Edits)):
+		// A message the status moved to keeps its edits for changes.
+		return false, ""
 	}
-	ended := phase == phaseDone || phase == phaseFailed || phase == phaseStopped
 	err := s.progress.UpdateChatStatus(ctx, progress.ChannelID, progress.MessageID, text, card, ended, phase == phaseFailed)
 	if err != nil {
-		progress.Failures++
-		if progress.Failures >= maxProgressFailures {
-			progress.Frozen = true
-			s.log.Warn("super agent stops editing its progress message", "message", progress.MessageID, "err", err)
-			return true
-		}
-		return false
+		return s.editRefused(progress, err), ""
 	}
-	progress.Shown, progress.ShownAt, progress.Failures = text, now, 0
+	progress.Shown, progress.ShownAt, progress.Failures, progress.NotePending = text, now, 0, false
 	if !card {
 		progress.Edits++
 	}
+	return true, ""
+}
+
+// editRefused counts a refused edit or post and reports whether the message
+// is given up on.
+func (s *Service) editRefused(progress *core.SuperAgentProgress, err error) bool {
+	progress.Failures++
+	if progress.Failures < maxProgressFailures {
+		return false
+	}
+	progress.Frozen = true
+	s.log.Warn("super agent stops editing its progress message", "message", progress.MessageID, "err", err)
 	return true
 }
 
+// moveStatus continues a text status in a new message under the request,
+// and spends the old message's last edit, when it has one, on saying so.
+func (s *Service) moveStatus(ctx context.Context, progress *core.SuperAgentProgress, status, notes string) (bool, string) {
+	text := progressText("", status, notes)
+	id, err := s.progress.PostChatStatus(ctx, progress.ChannelID, progress.ChatID, progress.RequestID, text, false)
+	if err != nil {
+		return s.editRefused(progress, err), ""
+	}
+	if progress.Edits < textEditLimit {
+		if err := s.progress.UpdateChatStatus(ctx, progress.ChannelID, progress.MessageID, progressText(progress.Header, movedNote, ""), false, false, false); err != nil && ctx.Err() == nil {
+			s.log.Debug("super agent could not mark its old progress message", "message", progress.MessageID, "err", err)
+		}
+	}
+	progress.MessageID, progress.Header, progress.Edits, progress.Moved = id, "", 0, progress.Moved+1
+	progress.Shown, progress.ShownAt, progress.Failures, progress.NotePending = text, s.now().UTC(), 0, false
+	return true, id
+}
+
 // describeProgress is the phase of a request's Tickets and the status lines
-// its message shows: one line, or one per Ticket when it started several.
+// its message shows: one line, one per Ticket when there are a few, or their
+// counts and the ones still open when there are many.
 func (s *Service) describeProgress(ctx context.Context, tickets []core.SuperAgentTicket) (string, string) {
 	now := s.now().UTC()
+	var newest time.Time
+	for _, ticket := range tickets {
+		if ticket.CreatedAt.After(newest) {
+			newest = ticket.CreatedAt
+		}
+	}
+	many := len(tickets) > maxProgressLines
 	var lines []string
-	live, stalled, failed, stopped := false, false, false, 0
+	var running, queued, checking, done, unfinished, stopped int
+	live, stalled, failed := false, false, false
 	for _, ticket := range tickets {
 		line := s.ticketStatusLine(ctx, ticket, now)
 		if len(tickets) > 1 {
 			line = "• " + truncateRunes(ticket.Title, 40) + "：" + line
 		}
-		lines = append(lines, line)
-		switch ticket.Status {
-		case core.SuperAgentTicketQueued, core.SuperAgentTicketRunning:
+		open := true
+		switch {
+		case ticket.Status == core.SuperAgentTicketQueued || ticket.Status == core.SuperAgentTicketRunning:
 			live = true
 			stalled = stalled || openSignal(ticket, core.SuperAgentSignalStalled)
-		case core.SuperAgentTicketFailed:
-			failed = true
-		case core.SuperAgentTicketStopped:
+			if ticket.Status == core.SuperAgentTicketRunning {
+				running++
+			} else {
+				queued++
+			}
+		case awaitsBrain(ticket, now):
+			live = true
+			checking++
+		case ticket.Status == core.SuperAgentTicketFailed:
+			unfinished++
+			// Work the brain started after a failure took its place.
+			replaced := newest.After(ticket.FinishedAt) && !ticket.FinishedAt.IsZero()
+			failed = failed || !replaced
+			open = !replaced
+		case ticket.Status == core.SuperAgentTicketStopped:
 			stopped++
+			open = false
+		default:
+			done++
+			open = false
+		}
+		if !many || open {
+			lines = append(lines, line)
+		}
+	}
+	if many {
+		hidden := 0
+		if len(lines) > maxProgressLines {
+			hidden, lines = len(lines)-maxProgressLines, lines[:maxProgressLines]
+		}
+		summary := []string{fmt.Sprintf("共 %d 项", len(tickets))}
+		for _, count := range []struct {
+			label string
+			n     int
+		}{{"⏳ 进行中", running}, {"🕒 排队", queued}, {"🔎 核对中", checking}, {"✅ 已完成", done}, {"❌ 未完成", unfinished}, {"⏹ 已停止", stopped}} {
+			if count.n > 0 {
+				summary = append(summary, fmt.Sprintf("%s %d", count.label, count.n))
+			}
+		}
+		lines = append([]string{strings.Join(summary, " · ")}, lines...)
+		if hidden > 0 {
+			lines = append(lines, fmt.Sprintf("… 另有 %d 项未结束", hidden))
 		}
 	}
 	phase := phaseDone
@@ -369,6 +603,9 @@ func (s *Service) ticketStatusLine(ctx context.Context, ticket core.SuperAgentTi
 		}
 		return strings.Join(parts, " · ")
 	case core.SuperAgentTicketReady:
+		if awaitsBrain(ticket, now) {
+			return "🔎 已交付，正在核对 · 用时 " + durationText(ticket.StartedAt, ticket.FinishedAt)
+		}
 		return "✅ 已完成 · 用时 " + durationText(ticket.StartedAt, ticket.FinishedAt)
 	case core.SuperAgentTicketFailed:
 		return "❌ 未完成 · 用时 " + durationText(ticket.StartedAt, ticket.FinishedAt)
@@ -443,4 +680,26 @@ func toolKind(name string) string {
 	default:
 		return "使用工具"
 	}
+}
+
+// reported records that the brain took a Ticket's finished turn, or that
+// people were told of it without the brain, and has the request's status
+// looked at again.
+func (s *Service) reported(ctx context.Context, ticketID string) {
+	if ticketID == "" {
+		return
+	}
+	request := ""
+	err := s.quietlyMutateTicket(ctx, ticketID, func(ticket *core.SuperAgentTicket) bool {
+		request = requestOf(*ticket)
+		if !ticket.Unreported {
+			return false
+		}
+		ticket.Unreported = false
+		return true
+	})
+	if err != nil && ctx.Err() == nil {
+		s.log.Warn("mark super agent ticket reported", "ticket", ticketID, "err", err)
+	}
+	s.watchProgress(request)
 }
