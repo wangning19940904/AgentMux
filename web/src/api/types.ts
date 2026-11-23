@@ -1947,6 +1947,64 @@ export interface SuperAgentPlanItem {
   placed_worker_id?: string;
 }
 
+// One daily report of an agent: the brain's account of a day in parts, and
+// what people decided about its lessons.
+export interface SuperAgentReport {
+  id: string;
+  super_agent_id: string;
+  trigger_id?: string;
+  title: string;
+  from: string;
+  to: string;
+  zone?: string;
+  created_at: string;
+  // Set until the brain has written the report; only recorded tasks are there.
+  pending?: boolean;
+  summary?: string;
+  tasks?: SuperAgentReportTask[];
+  lessons?: SuperAgentReportLesson[];
+  needs_attention?: SuperAgentReportAttention[];
+  other?: string[];
+  // The report as plain text; the whole report when it has no parts.
+  text?: string;
+  // The brain could not write the report: text is what AgentMux recorded.
+  facts?: boolean;
+  sent_to?: string;
+  send_error?: string;
+  card?: { channel_id: string; chat_id: string; message_id: string };
+}
+
+export interface SuperAgentReportTask {
+  title: string;
+  status: "done" | "in_progress" | "waiting" | "failed" | "stopped";
+  detail?: string;
+  next?: string;
+  ticket_ids?: string[];
+  // Added by AgentMux from its records because the brain left the Ticket out.
+  recorded?: boolean;
+}
+
+export interface SuperAgentReportLesson {
+  id: string;
+  kind?: "rule" | "procedure" | "preference" | "fact" | "lesson";
+  title: string;
+  detail?: string;
+  source?: string;
+  file?: string;
+  // proposed: in nobody's memory yet; saved: already in the brain's memory.
+  status: "proposed" | "saved" | "confirmed" | "rejected";
+  decided_by?: string;
+  decided_at?: string;
+}
+
+export interface SuperAgentReportAttention {
+  title: string;
+  who?: string;
+  detail?: string;
+  action?: string;
+  ticket_ids?: string[];
+}
+
 // A requester's remembered approval: their work up to tier starts without a plan.
 export interface SuperAgentTrust {
   requester: string;

@@ -160,6 +160,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		Replies:          &superagent.Replies{Chats: engine},
 		Reactions:        engine,
 		Progress:         engine,
+		Cards:            engine,
 		Mail:             &superagent.IMAPClient{},
 		GitHub:           &superagent.GitHubClient{},
 		Docs:             feishuAPI,

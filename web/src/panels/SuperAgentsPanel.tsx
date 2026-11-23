@@ -1,5 +1,5 @@
 import { SlidingSelection } from "../components/SlidingSelection";
-import { Bot, ListChecks, MessagesSquare, Play, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Bot, FileText, ListChecks, MessagesSquare, Play, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
@@ -17,15 +17,17 @@ import { PlanCard, TicketCard, timerStatusClass, triggerStatusClass } from "./su
 import type { CardContext } from "./superAgentCards";
 import { timerTitle } from "./workModel";
 import { SuperAgentChat } from "./SuperAgentChat";
+import { SuperAgentReports } from "./SuperAgentReports";
 
-type WorkView = "chat" | "form";
+type WorkView = "chat" | "form" | "reports";
 const workViewKey = "agentmux.agentWork.view";
 
 // The Agents page remembers whether each viewer reads an agent's history as
 // a chat or as the form; storage may be unavailable, and chat is the default.
 function savedWorkView(): WorkView {
   try {
-    return window.localStorage.getItem(workViewKey) === "form" ? "form" : "chat";
+    const saved = window.localStorage.getItem(workViewKey);
+    return saved === "form" || saved === "reports" ? saved : "chat";
   } catch {
     return "chat";
   }
@@ -49,9 +51,12 @@ export type SuperAgentsPanelProps = {
   onChanged?: () => void;
   // avatar is the agent's portrait for its messages in the chat view.
   avatar?: ReactNode;
+  // reportID opens one of the agent's daily reports, as a link from a chat
+  // does.
+  reportID?: string;
 };
 
-export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandled, agentID, onChanged, avatar }: SuperAgentsPanelProps = {}) {
+export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandled, agentID, onChanged, avatar, reportID }: SuperAgentsPanelProps = {}) {
   const { t, language } = useI18n();
   const embedded = Boolean(agentID);
   // Activity, Tickets and the form all talk to one machine, so with all
@@ -66,7 +71,11 @@ export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandl
   const handledCreate = useRef(false);
   // An agent opened from the Agents page reads as a chat by default; the
   // full page keeps the form it has always shown.
-  const [view, setView] = useState<WorkView>(() => agentID ? savedWorkView() : "form");
+  const [view, setView] = useState<WorkView>(() => reportID ? "reports" : agentID ? savedWorkView() : "form");
+  // A link to a report shows it, whatever view was open.
+  useEffect(() => {
+    if (reportID) setView("reports");
+  }, [reportID]);
   const chooseView = (next: WorkView) => {
     setView(next);
     if (embedded) saveWorkView(next);
@@ -155,6 +164,9 @@ export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandl
                       <button type="button" role="tab" aria-selected={view === "form"} className={view === "form" ? "active" : ""} onClick={() => chooseView("form")}>
                         <ListChecks size={14} /><span>{t("superAgents.view.form")}</span>
                       </button>
+                      <button type="button" role="tab" aria-selected={view === "reports"} className={view === "reports" ? "active" : ""} onClick={() => chooseView("reports")}>
+                        <FileText size={14} /><span>{t("superAgents.view.reports")}</span>
+                      </button>
                     </SlidingSelection>
                     <button className="ghost-action" onClick={() => setDraft(structuredClone(selected))}>{embedded ? t("agents.work.edit") : t("common.edit")}</button>
                     {!embedded && <button className="ghost-action danger-action" disabled={Boolean(busy)} onClick={async () => {
@@ -170,6 +182,14 @@ export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandl
                     declineNotes={declineNotes}
                     onDeclineNote={(planID, value) => setDeclineNotes((current) => ({ ...current, [planID]: value }))}
                     avatar={avatar}
+                  />
+                ) : view === "reports" ? (
+                  <SuperAgentReports
+                    agent={selected}
+                    context={cardContext}
+                    reportID={reportID}
+                    declineNotes={declineNotes}
+                    onDeclineNote={(planID, value) => setDeclineNotes((current) => ({ ...current, [planID]: value }))}
                   />
                 ) : <>
                 <h4>{t("superAgents.workers")}</h4>

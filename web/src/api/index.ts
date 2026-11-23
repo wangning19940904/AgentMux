@@ -33,6 +33,7 @@ import type {
   SuperAgentWork,
   MachineWork,
   SuperAgentPlan,
+  SuperAgentReport,
   SuperAgentRouter,
   SuperAgentPromptPart,
   SuperAgentRouterList,
@@ -1114,6 +1115,11 @@ export const api = {
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/approve", { agent_id: agentID, plan_id: planID, remember }),
   declineSuperAgentPlan: (agentID: string, planID: string, note = "") =>
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/decline", { agent_id: agentID, plan_id: planID, note }),
+  // An agent's kept daily reports, newest first, on the machine that keeps it.
+  superAgentReports: (agentID: string) =>
+    getChecked<{ reports: SuperAgentReport[] }>(`/api/v1/super-agents/reports?agent_id=${encodeURIComponent(agentID)}`).then((response) => response.reports ?? []),
+  decideSuperAgentReportLesson: (agentID: string, reportID: string, lessonID: string, verdict: "confirm" | "reject") =>
+    postChecked<SuperAgentReport>("/api/v1/super-agents/reports/lesson", { agent_id: agentID, report_id: reportID, lesson_id: lessonID, verdict }),
   revokeSuperAgentTrust: (agentID: string, requester: string) =>
     del<{ ok: boolean }>(`/api/v1/super-agents/trust?agent_id=${encodeURIComponent(agentID)}&requester=${encodeURIComponent(requester)}`),
   superAgentGitHubSetup: () => getChecked<SuperAgentGitHubSetup>("/api/v1/super-agents/github/setup"),

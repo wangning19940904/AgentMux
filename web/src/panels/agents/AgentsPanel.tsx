@@ -25,6 +25,7 @@ import {
   unifiedAgentFor,
   workPolicy,
   type DrawerMode,
+  linkedAgent,
 } from "./agentUtils";
 import { AgentForm } from "./AgentForm";
 import { ChannelLogoGroup } from "./ChannelLogo";
@@ -68,6 +69,8 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
   ]);
   // The open chat, as the agent's machine and id (targetKey).
   const [workAgentKey, setWorkAgentKey] = useState("");
+  // The report a link opened the chat at, if any.
+  const [workReportID, setWorkReportID] = useState("");
   // Every agent created here is a Super Agent; the Agent form only edits
   // agents made before that.
   const [superDraft, setSuperDraft] = useState<SuperAgent | null>(null);
@@ -187,7 +190,29 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
   function closeWork() {
     setMachineOverride(null);
     setWorkAgentKey("");
+    setWorkReportID("");
+    // A link that opened this agent has done its work.
+    if (linkedAgent(window.location.hash)) window.history.replaceState(null, "", "#agents");
   }
+
+  // A link such as #agents?agent=<id>&report=<id>, as a daily report carries,
+  // opens that agent's work on whichever machine keeps it, at that report.
+  const openedLink = useRef("");
+  useEffect(() => {
+    const follow = () => {
+      const link = linkedAgent(window.location.hash);
+      if (!link || openedLink.current === window.location.hash) return;
+      const agent = unifiedItems.find((item) => item.id === link.agent);
+      if (!agent) return;
+      openedLink.current = window.location.hash;
+      openAgent(agent, "work");
+      setWorkReportID(link.report);
+    };
+    follow();
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+    // openAgent only sets state; the agents are what the link waits for.
+  }, [unified.data]);
 
   function closeSuperDraft() {
     setMachineOverride(null);
@@ -500,6 +525,7 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
                 <AgentWork
                   agentID={workAgent.id}
                   avatar={workAgentAvatar}
+                  reportID={workReportID || undefined}
                   onChanged={() => void Promise.all([unified.reload(), agents.reload(), channels.reload()])}
                 />
               </Suspense>
