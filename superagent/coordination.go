@@ -32,6 +32,9 @@ const (
 	// router is shown.
 	maxStoppedTickets = 20
 	ticketListLimit   = 200
+	// spokenChatLookback is how many recent events are searched for a person
+	// writing to the agent in a Feishu chat outside its groups.
+	spokenChatLookback = 2000
 	// maxReportRunes bounds the worker report quoted in a ticket update. The
 	// router reads result.md for the rest.
 	maxReportRunes   = 6000
@@ -297,6 +300,42 @@ func firstTime(times ...time.Time) time.Time {
 	return time.Time{}
 }
 
+// spokenFeishuChat finds a Feishu chat outside the agent's groups where a
+// person has written to the agent, such as a direct chat with its bot, so the
+// agent can write there again. Only recent events count: spokenChatLookback
+// of them.
+func (s *Service) spokenFeishuChat(ctx context.Context, agent core.SuperAgent, chatID string) (destination, bool) {
+	if chatID == "" {
+		return destination{}, false
+	}
+	sources := map[string]string{}
+	for _, source := range agent.Sources {
+		if source.Enabled && source.Kind == core.SuperAgentSourceFeishuMessage {
+			if channelID := strings.TrimSpace(source.Config["channel_id"]); channelID != "" {
+				sources[source.ID] = channelID
+			}
+		}
+	}
+	if len(sources) == 0 {
+		return destination{}, false
+	}
+	triggers, err := s.store.ListSuperAgentTriggers(ctx, agent.ID, spokenChatLookback)
+	if err != nil {
+		return destination{}, false
+	}
+	for _, trigger := range triggers {
+		channelID, ok := sources[trigger.SourceID]
+		if !ok || trigger.Actor == "" || trigger.Actor == "agentmux" {
+			continue
+		}
+		if strings.HasPrefix(trigger.ThreadKey, "feishu:"+channelID+":"+chatID+":") {
+			reply, _ := json.Marshal(feishuReply{ChannelID: channelID, ChatID: chatID})
+			return destination{sourceID: trigger.SourceID, reply: reply}, true
+		}
+	}
+	return destination{}, false
+}
+
 func newestFirst(tickets []core.SuperAgentTicket) []core.SuperAgentTicket {
 	sorted := slices.Clone(tickets)
 	slices.SortStableFunc(sorted, func(a, b core.SuperAgentTicket) int { return b.CreatedAt.Compare(a.CreatedAt) })
@@ -490,7 +529,10 @@ func (s *Service) resolveDestination(ctx context.Context, agent core.SuperAgent,
 				return destination{sourceID: source.ID, reply: reply}, nil
 			}
 		}
-		return destination{}, fmt.Errorf("cannot post to %q: it is not one of this Super Agent's Feishu groups", to)
+		if found, ok := s.spokenFeishuChat(ctx, agent, chatID); ok {
+			return found, nil
+		}
+		return destination{}, fmt.Errorf("cannot post to %q: it is not one of this Super Agent's Feishu groups, nor a chat where someone has written to it", to)
 	case strings.HasPrefix(to, core.MailPartyAgent+":") || strings.HasPrefix(to, core.MailPartyPerson+":"):
 		return s.mailDestination(ctx, agent, to)
 	case strings.HasPrefix(to, "github:"):

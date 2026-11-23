@@ -279,7 +279,7 @@ export const zh: Record<keyof typeof en, string> = {
     "superAgentForm.dailyReport.at": "时间",
     "superAgentForm.dailyReport.timezone": "时区",
     "superAgentForm.dailyReport.to": "发送到",
-    "superAgentForm.dailyReport.toHelp": "飞书群（chat:<id>）、个人（person:<login>）、智能体（agent:<id>）或 GitHub Issue（github:<owner/repo>#<number>）。留空则只保留在动态里。",
+    "superAgentForm.dailyReport.toHelp": "飞书群或你给智能体发过消息的单聊（chat:<id>）、个人（person:<login>）、智能体（agent:<id>）或 GitHub Issue（github:<owner/repo>#<number>）。留空则只保留在动态里。",
     "superAgentForm.dailyReport.always": "没有可报告的内容时也发送",
     "superAgentForm.dailyReport.runNow": "立即写报告",
     "superAgentForm.dailyReport.started": "已请求。报告会出现在动态里，智能体写好后发送。",

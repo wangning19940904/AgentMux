@@ -274,3 +274,38 @@ func TestLastReportDue(t *testing.T) {
 		t.Fatalf("default due = %s", due)
 	}
 }
+
+func TestDailyReportReachesADirectChatSomeoneWroteIn(t *testing.T) {
+	h := newHarness(t)
+	h.service.directory = directoryStub{}
+	h = refeishu(t, h, "")
+	h.reportRouter(func(string) (string, error) { return "Today: all quiet.", nil })
+	if _, err := h.service.InterceptMessage(context.Background(), &core.Message{ID: "d1", SourceMessageID: "d1", ChannelID: "ch1", ChatID: "oc_dm", UserID: "ou_alice", Text: "hi", ChatType: "p2p"}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+
+	h.enableReport(core.SuperAgentDailyReport{Enabled: true, At: "09:00", Timezone: "UTC", To: "chat:oc_dm"})
+	if err := h.service.RunDailyReport(context.Background(), h.agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if sent := h.replies.sentTo(`{"channel_id":"ch1","chat_id":"oc_dm"}`); len(sent) == 0 || sent[len(sent)-1] != "Today: all quiet." {
+		t.Fatalf("direct chat = %q (all: %v %v)", sent, h.replies.sent(), h.replies.targets)
+	}
+
+	// A chat nobody has written to the agent in stays out of reach.
+	h.enableReport(core.SuperAgentDailyReport{Enabled: true, At: "09:00", Timezone: "UTC", To: "chat:oc_stranger"})
+	if err := h.service.RunDailyReport(context.Background(), h.agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	events := h.reportEvents()
+	last := events[len(events)-1]
+	if len(last.Reply) != 0 || !strings.Contains(last.Text, "could not be sent to chat:oc_stranger") {
+		t.Fatalf("unknown chat: reply %s, text:\n%s", last.Reply, last.Text)
+	}
+	if got := h.replies.sentTo(`{"channel_id":"ch1","chat_id":"oc_stranger"}`); len(got) != 0 {
+		t.Fatalf("sent to a stranger: %q", got)
+	}
+}

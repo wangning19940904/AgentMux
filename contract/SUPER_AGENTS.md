@@ -167,7 +167,9 @@ says when and where:
   sent late, but not more than 6 hours late; the next report then covers the time.
   Turning the report on after today's time starts with tomorrow's.
 - **Where.** `to` is a place as a post names it: `chat:<id>` for a Feishu group,
-  `person:<login>` or `agent:<id>` for a direct message, or
+  or for another Feishu chat where a person has written to the agent, such as a
+  direct chat with its bot; `person:<login>` or `agent:<id>` for an AgentMux
+  direct message; or
   `github:<owner/repo>#<number>`. It is resolved when the report is sent; a place
   that cannot be reached is named in the report, which stays in the activity.
   Without `to`, the report stays in the activity only.
