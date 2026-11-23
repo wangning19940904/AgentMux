@@ -213,6 +213,9 @@ func (s *Service) routerView(ctx context.Context, agent core.SuperAgent, trigger
 		}
 		view.Notes = append(view.Notes, note+", not other work in the same chat.")
 	}
+	if s.statusRequest(ctx, trigger) != "" {
+		view.Notes = append(view.Notes, statusNote)
+	}
 	now := s.now()
 	view.Now = now.Format(time.RFC3339) + " (" + now.Weekday().String() + ")"
 	shown := 0

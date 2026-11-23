@@ -29,7 +29,7 @@ paths, and whether a person asked in that turn:
 | The brain's reply to a person's message (Feishu mention or DM, bound channel, email to the agent, mailbox, Console) | `apply` → reply | No |
 | A reply on a thread to a message that did not address the agent (GitHub comment without a mention, Feishu message without a mention on a Ticket's thread) | `apply` → reply | Yes |
 | A reply to a Feishu document edit (`notify_chat_id`) | `apply` → reply | Yes |
-| The brain's report when a Ticket's worker finishes a turn (`ticket_update`) | `apply` → reply | Yes |
+| The brain's report when a Ticket's worker finishes a turn (`ticket_update`) | `apply` → reply | Yes, when it is sent: see "Reports while a request is open" |
 | The worker's own report when the brain cannot be woken or fails (`relayReport`, the fallback in `runTicket`) | [coordination.go](../../superagent/coordination.go), service.go | Yes |
 | A follow-up the brain set for itself fires (`timer`) | `apply` → reply | Yes |
 | A supervision signal in `act` mode (`supervision`) | `apply` → reply | Yes |
@@ -54,6 +54,31 @@ from a message. `triggerDelivery` in
 A GitHub comment that mentions the agent or assigns it, and an email to its
 mailbox, are a person asking, so their replies are direct. The Ticket report that
 follows hours later is not.
+
+### Reports while a request is open
+
+A request is a person's message and all the work it led to: the Tickets
+accepted on it, and the ones the brain started later from their news (each
+Ticket records it as `request_id`). When the request has a status message in
+its Feishu thread ([superagent/progress.go](../../superagent/progress.go)),
+the brain's reply to a `ticket_update` or `supervision` event is not sent
+while any of the request's Tickets is queued, running or waiting for the brain
+to take its report. It is shown as one of the status message's latest lines,
+which notifies nobody, and the Trigger's reason says so. The reply is sent as
+a message when:
+
+- nothing of the request is left under way, so it is the report on the whole
+  request;
+- the brain adds a `notify` action, for news someone must act on now;
+- the request has no status message (progress off or reaction only, a source
+  other than a Feishu message, or a message Feishu stopped accepting edits
+  for).
+
+AgentMux's own notices, such as a Ticket that needs a decision, are always
+sent. The status message shows every Ticket of the request; past six it shows
+their counts and the ones still open. A text status message can be edited 20
+times, so when it runs out while work goes on, the status continues in a new
+message under the same request. A card has no such limit.
 
 Out of scope: the channel engine's cron schedules (`core/scheduler.go`), which
 run a prompt as a chat turn at a time the operator chose, and channel Agents
