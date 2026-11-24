@@ -226,7 +226,9 @@ function LessonCard({ lesson, busy, time, decide }: {
           <span className={`status-badge status-${lessonStatusClass(lesson.status)}`}>{t(`superAgents.reports.lesson.${lesson.status}`)}</span>
         </span>
       </header>
+      {lesson.when && <p className="super-agent-report-fact"><strong>{t("superAgents.reports.when")}</strong> {lesson.when}</p>}
       {lesson.detail && <Prose text={lesson.detail} />}
+      {lesson.why && <p className="super-agent-report-fact"><strong>{t("superAgents.reports.why")}</strong> {lesson.why}</p>}
       {lesson.source && <small className="muted">{t("superAgents.reports.source", { source: lesson.source })}</small>}
       {open ? (
         <>

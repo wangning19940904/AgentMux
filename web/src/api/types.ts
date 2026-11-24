@@ -1992,8 +1992,11 @@ export interface SuperAgentReportTask {
 export interface SuperAgentReportLesson {
   id: string;
   kind?: "rule" | "procedure" | "preference" | "fact" | "lesson";
+  // The rule itself in a sentence; when it applies, what to do, and why.
   title: string;
+  when?: string;
   detail?: string;
+  why?: string;
   source?: string;
   file?: string;
   // proposed: in nobody's memory yet; saved: already in the brain's memory.

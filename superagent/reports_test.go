@@ -47,6 +47,9 @@ func cardText(card core.ChatCard) string {
 	b.WriteString(card.Title + "\n")
 	for _, section := range card.Sections {
 		b.WriteString(section.Markdown + "\n")
+		for _, stat := range section.Stats {
+			b.WriteString("{" + stat.Value + " " + stat.Label + "}\n")
+		}
 		for _, button := range section.Buttons {
 			b.WriteString("[" + button.Label + "]\n")
 		}
@@ -67,7 +70,7 @@ func reportAnswer(parts string) string {
 	return "Report attached.\n\n" + actionOpen + "\n" + `{"action":"report",` + parts + "}\n" + actionClose
 }
 
-const ddlLesson = `{"kind":"procedure","title":"Multi-region DDL tickets","detail":"1. Open one ticket per region.\n2. US-TTP needs a parent and a child ticket; NoC approves the child.\n3. Check every 6 hours, then run the DDL and verify the schema.","source":"Wang Ning, 11-03"}`
+const ddlLesson = `{"kind":"procedure","title":"Multi-region DDL tickets","when":"A schema change must reach every region.","detail":"1. Open one ticket per region.\n2. US-TTP needs a parent and a child ticket; NoC approves the child.\n3. Check every 6 hours, then run the DDL and verify the schema.","why":"One ticket cannot span regions.","source":"Wang Ning, 11-03"}`
 
 func (h *harness) reports() []core.SuperAgentReport {
 	return h.service.Reports(context.Background(), h.agent.ID)
@@ -118,7 +121,8 @@ func TestDailyReportIsKeptInPartsWithEveryTicket(t *testing.T) {
 		!report.Tasks[1].Recorded || report.Tasks[1].Title != "Fix it" || report.Tasks[1].Status != core.SuperAgentReportTaskDone || len(report.Tasks[1].TicketIDs) != 1 {
 		t.Fatalf("tasks = %+v", report.Tasks)
 	}
-	if len(report.Lessons) != 1 || report.Lessons[0].ID != "l1" || report.Lessons[0].Status != core.SuperAgentLessonProposed || !strings.Contains(report.Lessons[0].Detail, "2. US-TTP needs a parent") {
+	if len(report.Lessons) != 1 || report.Lessons[0].ID != "l1" || report.Lessons[0].Status != core.SuperAgentLessonProposed || !strings.Contains(report.Lessons[0].Detail, "2. US-TTP needs a parent") ||
+		report.Lessons[0].When != "A schema change must reach every region." || report.Lessons[0].Why != "One ticket cannot span regions." {
 		t.Fatalf("lessons = %+v", report.Lessons)
 	}
 	if len(report.NeedsAttention) != 1 || report.NeedsAttention[0].Action != "Approve ticket 6212554." || len(report.Other) != 1 {
@@ -126,9 +130,16 @@ func TestDailyReportIsKeptInPartsWithEveryTicket(t *testing.T) {
 	}
 	sent := h.replies.sentTo(reportTarget)
 	last := sent[len(sent)-1]
-	for _, want := range []string{"Daily report · 2026-11-03", "Tasks · 2 (✅ 2 done)", "✅ Fix it", "1. [procedure] Multi-region DDL tickets", "3. Check every 6 hours", "Needs attention · 1", "What to do: Approve ticket 6212554."} {
+	for _, want := range []string{"Daily report · 2026-11-03", "The build is fixed.", "Needs you · 1\n1. Approve the US-TTP child ticket — NoC\n   Approve ticket 6212554.",
+		"Tasks · 2 (2 done)", "✅ Fix it", "Memory and lessons · 1 (1 to decide)\n1. Multi-region DDL tickets"} {
 		if !strings.Contains(last, want) {
 			t.Fatalf("the report text lacks %q:\n%s", want, last)
+		}
+	}
+	// The text is the short report: the details stay in the Console.
+	for _, kept := range []string{"3. Check every 6 hours", "Waiting since Monday", "Told him Friday", "Nothing else."} {
+		if strings.Contains(last, kept) {
+			t.Fatalf("the report text carries a detail, %q:\n%s", kept, last)
 		}
 	}
 	if events := h.reportEvents(); events[0].Disposition != core.SuperAgentDispositionAnswered || events[0].Answer != last {
@@ -174,14 +185,24 @@ func TestDailyReportGoesToAChatAsACardWithButtons(t *testing.T) {
 	text := cardText(card)
 	report := h.reports()[0]
 	link := "http://127.0.0.1:8765/#agents?agent=" + h.agent.ID + "&report=" + report.ID
-	for _, want := range []string{"工作日报 · sa", "**任务 · 2**  ✅ 1 已完成 · ⏳ 1 等待中", "✅ **五个区域建表** — 19 列均已核验", "下一步: 每 6 小时复查",
-		"**记忆与经验 · 2**", "2. US-TTP needs a parent", "尚未写入记忆", "已在记忆中：memory/reports.md", "[确认]", "[拒绝]", "[保留]", "[移除]",
-		"**需要关注 · 1**", "**需要做的:** 审批 6212554", "](" + link + ")"} {
+	for _, want := range []string{"工作日报 · sa", "今天完成了建表。\n{1 已完成}\n{1 等待中}",
+		"**需要你处理 · 1**\n**1. NoC 审批子单**  <font color='grey'>NoC</font>\n审批 6212554",
+		"**任务 · 2**\n⏳ US-TTP 工单  <font color='grey'>每 6 小时复查</font>\n✅ 五个区域建表\n",
+		"**记忆与经验 · 2**  <font color='grey'>2 项待确认</font>",
+		"**Multi-region DDL tickets**  <font color='grey'>流程</font>\n<font color='grey'>适用：A schema change must reach every region.</font>\n[确认]\n[拒绝]",
+		"**Reports go out at nine**  <font color='grey'>规则</font>\n<font color='grey'>Send before stand-up.</font>\n<font color='grey'>已在记忆中：memory/reports.md</font>\n[保留]\n[移除]",
+		"[在 AgentMux 中查看完整日报 →](" + link + ")"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("the card lacks %q:\n%s", want, text)
 		}
 	}
-	if card.Tone != core.ChatCardToneAttention || card.Tag != "2026-11-03" {
+	// The card is the short report: the details stay in the Console.
+	for _, kept := range []string{"19 列均已核验", "2. US-TTP needs a parent", "等待审批", "One ticket cannot span regions"} {
+		if strings.Contains(text, kept) {
+			t.Fatalf("the card carries a detail, %q:\n%s", kept, text)
+		}
+	}
+	if card.Tone != core.ChatCardToneAttention || card.Tag != "2026-11-03" || card.Subtitle != "11-02 09:00 → 11-03 09:00" {
 		t.Fatalf("card = %+v", card)
 	}
 	if report.Card == nil || report.Card.MessageID != "om_card_1" || len(h.replies.sent()) != 0 {
@@ -211,14 +232,17 @@ func TestDailyReportGoesToAChatAsACardWithButtons(t *testing.T) {
 	}
 	home, _ := h.service.homeDir(h.agent.ID)
 	saved, err := os.ReadFile(filepath.Join(home, lesson.File))
-	if err != nil || !strings.Contains(string(saved), "# Multi-region DDL tickets") || !strings.Contains(string(saved), "3. Check every 6 hours") || !strings.Contains(string(saved), "confirmed by ou_alice") {
+	// The file reads as the rule: when, what to do, why, then where it came from.
+	want := "# Multi-region DDL tickets\n\nWhen: A schema change must reach every region.\n\n1. Open one ticket per region.\n2. US-TTP needs a parent and a child ticket; NoC approves the child.\n3. Check every 6 hours, then run the DDL and verify the schema.\n\nWhy: One ticket cannot span regions.\n\nKind: procedure. Source: Wang Ning, 11-03. Confirmed by ou_alice on 2026-11-03, from the daily report of 2026-11-03.\n"
+	if err != nil || string(saved) != want {
 		t.Fatalf("memory file = %q, %v", saved, err)
 	}
 	index, _ := os.ReadFile(filepath.Join(home, memoryDirName, memoryIndexFile))
-	if !strings.Contains(string(index), "- [Multi-region DDL tickets](lesson-20261103-multi-region-ddl-tickets.md)") {
+	if !strings.Contains(string(index), "- [Multi-region DDL tickets](lesson-20261103-multi-region-ddl-tickets.md) — procedure; when: A schema change must reach every region.\n") {
 		t.Fatalf("index = %q", index)
 	}
-	if len(cards.updated) != 1 || len(cardButtons(cards.updated[0])) != 2 || !strings.Contains(cardText(cards.updated[0]), "✅ 已确认 ou_alice · 已保存为 memory/lesson-20261103-multi-region-ddl-tickets.md") {
+	if len(cards.updated) != 1 || len(cardButtons(cards.updated[0])) != 2 || !strings.Contains(cardText(cards.updated[0]), "✅ Multi-region DDL tickets  <font color='grey'>已确认 ou_alice</font>\n") ||
+		!strings.Contains(cardText(cards.updated[0]), "<font color='grey'>1 项待确认</font>") {
 		t.Fatalf("updated card = %s", cardText(cards.updated[len(cards.updated)-1]))
 	}
 	// A lesson is decided once.
@@ -276,7 +300,7 @@ func TestDailyReportFallsBackToTextWhenTheCardIsRefused(t *testing.T) {
 	h.advance(9*time.Hour + 30*time.Second)
 	h.settle()
 	sent := h.replies.sentTo(`{"channel_id":"ch1","chat_id":"oc_team"}`)
-	if len(sent) != 1 || !strings.Contains(sent[0], "All quiet.") || !strings.Contains(sent[0], "Not in memory yet") {
+	if len(sent) != 1 || !strings.Contains(sent[0], "All quiet.") || !strings.Contains(sent[0], "Memory and lessons · 1 (1 to decide)\n1. Multi-region DDL tickets") {
 		t.Fatalf("sent = %q", sent)
 	}
 	if report := h.reports()[0]; report.Card != nil || report.SendError != "" {
@@ -405,7 +429,44 @@ func TestDecideReportLessonRefusesWhatIsNotThere(t *testing.T) {
 
 func TestReportTextIsEnglishForAnEnglishReport(t *testing.T) {
 	report := core.SuperAgentReport{Title: "Daily report 2026-11-03", Summary: "Shipped the fix.", Lessons: []core.SuperAgentReportLesson{{ID: "l1", Title: "Ask 王宁 first", Status: core.SuperAgentLessonProposed}}}
-	if text := reportText(report, "http://c/#x"); !strings.Contains(text, "Memory and lessons · 1") || !strings.Contains(text, "Open the full report in AgentMux: http://c/#x") {
+	if text := reportText(report, "http://c/#x"); !strings.Contains(text, "Memory and lessons · 1") || !strings.Contains(text, "Confirm or reject in AgentMux.\n\nFull report in AgentMux: http://c/#x") {
 		t.Fatalf("text = %s", text)
+	}
+}
+
+func TestReportCardNamesAFewOfMany(t *testing.T) {
+	h := newHarness(t)
+	report := core.SuperAgentReport{ID: "rpt", SuperAgentID: h.agent.ID, Title: "Daily report 2026-11-03", Summary: strings.Repeat("Long. ", 200)}
+	for index := range 12 {
+		report.Tasks = append(report.Tasks,
+			core.SuperAgentReportTask{Title: fmt.Sprintf("Done %d", index), Status: core.SuperAgentReportTaskDone, Detail: "evidence", Next: "never shown"},
+			core.SuperAgentReportTask{Title: fmt.Sprintf("Waiting %d", index), Status: core.SuperAgentReportTaskWaiting})
+		report.Lessons = append(report.Lessons, core.SuperAgentReportLesson{ID: fmt.Sprintf("l%d", index+1), Title: fmt.Sprintf("Lesson %d", index), Status: core.SuperAgentLessonProposed})
+		report.NeedsAttention = append(report.NeedsAttention, core.SuperAgentReportAttention{Title: fmt.Sprintf("Ask %d", index), Detail: "Background only."})
+	}
+	report.Tasks = append(report.Tasks, core.SuperAgentReportTask{Title: "Broken build", Status: core.SuperAgentReportTaskFailed})
+	card := h.service.reportCard(h.agent, report)
+	text := cardText(card)
+	for _, want := range []string{
+		"{12 done}\n{12 waiting}\n{1 failed}",
+		// What went wrong leads the tasks, and what is done comes last.
+		"**Tasks · 25**\n❌ Broken build\n⏳ Waiting 0\n", "⏳ Waiting 6\n✅ Done 0\n", "✅ Done 4\n<font color='grey'>12 more in AgentMux</font>",
+		"**Needs you · 12**\n**1. Ask 0**\nBackground only.\n", "**5. Ask 4**\nBackground only.\n<font color='grey'>7 more in AgentMux</font>",
+		"**Lesson 4**  <font color='grey'>lesson</font>\n<font color='grey'>7 more in AgentMux</font>",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the card lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Waiting 7") || strings.Contains(text, "never shown") || strings.Contains(text, "evidence") {
+		t.Fatalf("the card names too much:\n%s", text)
+	}
+	// Without a chat source to press through there are no buttons, and a
+	// long summary is cut.
+	if len(cardButtons(card)) != 0 || len([]rune(card.Sections[0].Markdown)) > cardSummary+1 {
+		t.Fatalf("buttons = %d, summary = %d runes", len(cardButtons(card)), len([]rune(card.Sections[0].Markdown)))
+	}
+	if lines := strings.Count(text, "\n"); lines > 45 {
+		t.Fatalf("the card has %d lines:\n%s", lines, text)
 	}
 }
