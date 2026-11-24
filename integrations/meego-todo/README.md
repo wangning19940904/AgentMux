@@ -22,8 +22,13 @@ Each new to-do becomes one request to a Super Agent's
   Tickets for it.
 - A node that is rolled back and reaches you again is announced again. A to-do
   is forgotten only after three polls in a row without it.
-- If the list cannot be read, nothing changes. After five failed polls in a
-  row the agent is told once, so it can tell you to sign in again.
+- Meego's server times out, drops the connection or rate-limits now and then,
+  and one poll reads several pages, so a page that fails is read again after
+  5 s and then 10 s. A missing or expired sign-in is not retried.
+- If the list still cannot be read, nothing changes. After five failed polls
+  in a row the agent is told once: to sign in again if the sign-in is gone,
+  otherwise that Meego is failing and nobody needs to log in. When reading
+  works again after such a report, the agent is told that too.
 - It needs no Meego admin rights and no address Meego can reach. The cost is
   the polling delay.
 
@@ -46,7 +51,8 @@ Each new to-do becomes one request to a Super Agent's
 
    Optional keys: `actor` (`meego`), `site` (`https://meego.larkoffice.com`),
    `state` (`state.json` beside the config), `announce_assigned` (false),
-   `max_events_per_run` (10 work items), `report_failures_after` (5).
+   `max_events_per_run` (10 work items), `report_failures_after` (5),
+   `page_attempts` (3), `retry_delay_seconds` (5).
 4. Check what it would do, then let it take the baseline:
 
    ```sh
