@@ -32,6 +32,19 @@ PAGE_SIZE = 50
 # one short read cannot make an old to-do look new again.
 FORGET_AFTER = 3
 SCOPES = ("in_progress", "not_started")
+# bytedcli's code for a sign-in that is missing or expired. Every other failure
+# seen so far (RPCRequestTimeout, EOF, 429, MEEGLE_AUTH_STATUS_UNAVAILABLE) is
+# Meego's server or the network, and passes by itself.
+SIGNED_OUT_CODES = {"MEEGLE_AUTH_REQUIRED"}
+sleep = time.sleep  # tests replace it
+
+
+class ReadError(RuntimeError):
+    """A to-do page could not be read; signed_out says whether to sign in again."""
+
+    def __init__(self, message, signed_out=False):
+        super().__init__(message)
+        self.signed_out = signed_out
 
 
 def log(message):
@@ -50,31 +63,82 @@ def load_config(path):
     config.setdefault("site", "https://meego.larkoffice.com")
     config.setdefault("max_events_per_run", 10)
     config.setdefault("max_pages", 20)
+    config.setdefault("page_attempts", 3)
+    config.setdefault("retry_delay_seconds", 5)
     config.setdefault("state", os.path.join(os.path.dirname(os.path.abspath(path)), "state.json"))
     return config
 
 
-def read_todos(config, scope):
-    """Every to-do in one scope, or an exception: a partial list is never used."""
-    items = []
-    for page in range(1, int(config["max_pages"]) + 1):
-        command = [config["bytedcli"], "--json", "meego", "todo", "list",
-                   "--action", "todo", "--todo-scope", scope, "--page", str(page)]
+def error_codes(output):
+    """The codes in bytedcli's JSON lines, such as MEEGLE_AUTH_REQUIRED."""
+    codes = set()
+    for line in output.splitlines():
+        try:
+            envelope = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(envelope, dict):
+            continue
+        for part in (envelope.get("error"), envelope.get("data")):
+            if isinstance(part, dict) and part.get("code"):
+                codes.add(str(part["code"]))
+    return codes
+
+
+def read_page(config, scope, page):
+    """One page of one scope's to-dos, or a ReadError."""
+    command = [config["bytedcli"], "--json", "meego", "todo", "list",
+               "--action", "todo", "--todo-scope", scope, "--page", str(page)]
+    try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=120)
-        if done.returncode != 0:
-            raise RuntimeError(f"bytedcli exited {done.returncode}: {(done.stderr or done.stdout).strip()[:300]}")
+    except subprocess.TimeoutExpired:
+        raise ReadError("bytedcli did not answer within 120 s") from None
+    if done.returncode != 0:
+        output = (done.stdout or "") + "\n" + (done.stderr or "")
+        codes = error_codes(output)
+        raise ReadError(f"bytedcli exited {done.returncode} ({', '.join(sorted(codes)) or 'no code'}): "
+                        f"{(done.stderr or done.stdout).strip()[:300]}",
+                        signed_out=bool(codes & SIGNED_OUT_CODES))
+    try:
         envelope = json.loads(done.stdout)
         if envelope.get("status") != "success":
-            raise RuntimeError(f"bytedcli: {json.dumps(envelope.get('error'), ensure_ascii=False)[:300]}")
+            codes = error_codes(done.stdout)
+            raise ReadError(f"bytedcli: {json.dumps(envelope.get('error'), ensure_ascii=False)[:300]}",
+                            signed_out=bool(codes & SIGNED_OUT_CODES))
         result = envelope["data"]["result"]
         if result.get("isError"):
-            raise RuntimeError(f"Meego: {json.dumps(result.get('content'), ensure_ascii=False)[:300]}")
-        body = json.loads(result["content"][0]["text"])
+            raise ReadError(f"Meego: {json.dumps(result.get('content'), ensure_ascii=False)[:300]}")
+        return json.loads(result["content"][0]["text"])
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+        raise ReadError(f"unexpected bytedcli output: {error}: {done.stdout.strip()[:300]}") from None
+
+
+def read_page_patiently(config, scope, page):
+    """read_page, tried again after a short wait unless the sign-in is gone.
+
+    Meego's server times out, drops the connection or rate-limits a few
+    requests in a hundred, and one run reads several pages, so without this
+    a blip on any page fails the whole run."""
+    attempts = max(1, int(config.get("page_attempts", 3)))
+    for attempt in range(1, attempts + 1):
+        try:
+            return read_page(config, scope, page)
+        except ReadError as error:
+            if error.signed_out or attempt == attempts:
+                raise
+            sleep(float(config.get("retry_delay_seconds", 5)) * attempt)
+
+
+def read_todos(config, scope):
+    """Every to-do in one scope, or a ReadError: a partial list is never used."""
+    items = []
+    for page in range(1, int(config["max_pages"]) + 1):
+        body = read_page_patiently(config, scope, page)
         batch = body.get("list") or []
         items.extend(batch)
         if len(batch) < PAGE_SIZE or len(items) >= int(body.get("total") or 0):
             return items
-    raise RuntimeError(f"more than {config['max_pages']} pages of {scope} to-dos")
+    raise ReadError(f"more than {config['max_pages']} pages of {scope} to-dos")
 
 
 def todo_key(item):
@@ -206,6 +270,24 @@ def plan(state, current, now, announce_assigned=True):
     return events
 
 
+def failure_report(config, error, failures, now):
+    """The one request that tells the agent polling has stopped working."""
+    if getattr(error, "signed_out", False):
+        cause = ("The Meego sign-in on this machine is missing or has expired. "
+                 "Tell the owner to sign in again with `bytedcli meego login`.")
+    else:
+        cause = ("Meego's server keeps timing out, dropping the connection or rate-limiting, "
+                 "although every page is already retried. The sign-in is fine: nobody needs to log in again. "
+                 "Tell the owner new to-dos are delayed; the poller keeps trying and says when it recovers.")
+    return {
+        "id": f"read-failure:{now}", "thread": "poller", "actor": config["actor"],
+        "title": "Meego to-do polling is failing",
+        "text": f"The Meego to-do poller on this machine has not been able to read the to-do list for "
+                f"{failures} runs in a row, so new Meego work is not arriving. {cause} "
+                f"Do not start other work for this.\nLast error: {error}",
+    }
+
+
 def run(config, dry_run=False):
     state = load_state(config["state"])
     now = int(time.time())
@@ -220,18 +302,25 @@ def run(config, dry_run=False):
         # Say so once, after it has clearly stopped being a blip.
         if state["failures"] == int(config.get("report_failures_after", 5)) and not dry_run:
             try:
-                post(config, {
-                    "id": f"read-failure:{now}", "thread": "poller", "actor": config["actor"],
-                    "title": "Meego to-do polling is failing",
-                    "text": "The Meego to-do poller on this machine cannot read the to-do list, so new Meego work is not arriving. "
-                            "Tell the owner; it usually means `bytedcli meego login` has expired. Do not start other work for this.\n"
-                            f"Last error: {error}",
-                })
+                post(config, failure_report(config, error, state["failures"], now))
+                state["reported"] = True
             except Exception as post_error:
                 log(f"could not report the failure: {post_error}")
         if not dry_run:
             save_state(config["state"], state)
         return 1
+    if state.pop("reported", False) and not dry_run:
+        # The agent told the owner new to-dos were stuck; close that loop.
+        try:
+            post(config, {
+                "id": f"read-recovered:{now}", "thread": "poller", "actor": config["actor"],
+                "title": "Meego to-do polling works again",
+                "text": f"The Meego to-do poller on this machine can read the to-do list again after "
+                        f"{state.get('failures', 0)} failed runs. New Meego work arrives as usual; to-dos that "
+                        "appeared meanwhile come in this run or the next. Tell the owner briefly; do not start other work for this.",
+            })
+        except Exception as post_error:
+            log(f"could not report the recovery: {post_error}")
     state["failures"] = 0
     first_run = not state["baseline"]
     events = plan(state, current, now, bool(config.get("announce_assigned")))

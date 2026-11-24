@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -19,6 +21,91 @@ def todo(work_id, node, name="Login"):
         "node_info": {"node_name": node, "node_state_key": f"node_{node}_{work_id}"},
         "work_item_info": {"work_item_id": work_id, "work_item_name": name, "work_item_type_key": "story"},
     }
+
+
+TIMEOUT = {"status": "error", "data": None, "error": {
+    "message": "error=RPCRequestTimeout,message=The tool request timed out. Please try again.,retriable=true",
+    "code": "MEEGO_TOOL_ERROR"}}
+EOF_ERROR = {"status": "error", "data": None, "error": {
+    "message": "http request: Post \"https://meego.larkoffice.com/mcp_server/v1\": EOF", "code": "MEEGO_TOOL_ERROR"}}
+STATUS_UNAVAILABLE = {"event": "action_required", "data": {
+    "message": "Check network connectivity and retry the command; do not log in again.",
+    "code": "MEEGLE_AUTH_STATUS_UNAVAILABLE"}}
+SIGNED_OUT = [
+    {"event": "action_required", "data": {"code": "MEEGLE_AUTH_REQUIRED"}},
+    {"status": "error", "data": None, "error": {"message": "Meegle CLI authentication is required.",
+                                                "code": "MEEGLE_AUTH_REQUIRED", "details": "no local token"}},
+]
+
+
+def page(items, total=None):
+    text = json.dumps({"list": items, "total": len(items) if total is None else total})
+    return {"status": "success", "data": {"result": {"content": [{"type": "text", "text": text}]}}}
+
+
+class FakeBytedcli:
+    """An executable that answers each call with the next scripted reply.
+
+    A reply is an envelope (exit 0 if it succeeded, else 1) or a list of
+    envelopes printed one per line, as bytedcli does before an error."""
+
+    def __init__(self, directory):
+        self.path = Path(directory) / "bytedcli"
+        self.replies = Path(directory) / "replies.json"
+        self.calls = Path(directory) / "calls.log"
+        self.path.write_text(f"""#!{sys.executable}
+import json, sys
+replies = json.load(open({str(self.replies)!r}))
+reply = replies.pop(0)
+json.dump(replies, open({str(self.replies)!r}, "w"))
+open({str(self.calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
+lines = reply if isinstance(reply, list) else [reply]
+print("\\n".join(json.dumps(line) for line in lines))
+sys.exit(0 if lines[-1].get("status") == "success" else 1)
+""")
+        os.chmod(self.path, 0o755)
+        self.script([])
+
+    def script(self, replies):
+        self.replies.write_text(json.dumps(replies))
+
+    def call_count(self):
+        return len(self.calls.read_text().splitlines()) if self.calls.exists() else 0
+
+
+class ReadTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.bytedcli = FakeBytedcli(directory.name)
+        self.config = {"bytedcli": str(self.bytedcli.path), "max_pages": 20}
+        self.sleeps = []
+        self.addCleanup(setattr, poll, "sleep", poll.sleep)
+        poll.sleep = self.sleeps.append
+
+    def test_a_page_that_fails_on_the_server_is_read_again(self):
+        first = [todo(n, "dev") for n in range(poll.PAGE_SIZE)]
+        self.bytedcli.script([TIMEOUT, page(first, 51), EOF_ERROR, STATUS_UNAVAILABLE, page([todo(99, "dev")], 51)])
+        items = poll.read_todos(self.config, "in_progress")
+        self.assertEqual(len(items), 51)
+        self.assertEqual(self.bytedcli.call_count(), 5)
+        self.assertEqual(self.sleeps, [5, 5, 10], "the wait grows with each attempt on a page")
+
+    def test_a_page_that_keeps_failing_fails_the_read(self):
+        self.bytedcli.script([TIMEOUT, EOF_ERROR, TIMEOUT])
+        with self.assertRaises(poll.ReadError) as raised:
+            poll.read_todos(self.config, "in_progress")
+        self.assertFalse(raised.exception.signed_out)
+        self.assertEqual(self.bytedcli.call_count(), 3)
+
+    def test_a_missing_sign_in_is_not_retried(self):
+        self.bytedcli.script([SIGNED_OUT, page([])])
+        with self.assertRaises(poll.ReadError) as raised:
+            poll.read_todos(self.config, "in_progress")
+        self.assertTrue(raised.exception.signed_out)
+        self.assertIn("MEEGLE_AUTH_REQUIRED", str(raised.exception))
+        self.assertEqual(self.bytedcli.call_count(), 1)
+        self.assertEqual(self.sleeps, [])
 
 
 class Receiver(BaseHTTPRequestHandler):
@@ -55,7 +142,7 @@ class PollTest(unittest.TestCase):
 
         def read(_config, scope):
             if self.broken:
-                raise RuntimeError("not signed in")
+                raise poll.ReadError("not signed in", signed_out=True)
             return list(self.lists[scope])
         poll.read_todos = read
 
@@ -155,9 +242,37 @@ class PollTest(unittest.TestCase):
             self.assertEqual(poll.run(self.config), 1)
         (report,) = self.sent()
         self.assertEqual(report["thread"], "poller")
+        self.assertIn("bytedcli meego login", report["text"])
         self.broken = False
         poll.run(self.config)
-        self.assertEqual(len(self.sent()), 1, "the to-do from before the outage is not news")
+        recovered = self.sent()[1:]
+        self.assertEqual([event["title"] for event in recovered], ["Meego to-do polling works again"],
+                         "the to-do from before the outage is not news")
+        poll.run(self.config)
+        self.assertEqual(len(self.sent()), 2, "the recovery is said once")
+
+    def test_a_server_outage_is_not_blamed_on_the_sign_in(self):
+        poll.run(self.config)
+        self.config["report_failures_after"] = 2
+        original = poll.read_todos
+
+        def failing(_config, _scope):
+            raise poll.ReadError("bytedcli exited 1 (MEEGO_TOOL_ERROR): RPCRequestTimeout")
+        poll.read_todos = failing
+        poll.run(self.config)
+        poll.run(self.config)
+        poll.read_todos = original
+        (report,) = self.sent()
+        self.assertIn("nobody needs to log in again", report["text"])
+        self.assertNotIn("bytedcli meego login", report["text"])
+
+    def test_a_short_outage_says_nothing(self):
+        poll.run(self.config)
+        self.broken = True
+        poll.run(self.config)
+        self.broken = False
+        poll.run(self.config)
+        self.assertEqual(self.sent(), [], "no failure report, so no recovery either")
 
     def test_a_todo_is_forgotten_only_after_several_absent_runs(self):
         self.lists["in_progress"] = [todo(1, "dev")]
