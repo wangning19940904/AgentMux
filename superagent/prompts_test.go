@@ -54,7 +54,7 @@ func TestAnAgentsOwnPartReplacesOnlyThatDefault(t *testing.T) {
 			t.Fatalf("the charter lacks %q:\n%s", want, own)
 		}
 	}
-	for _, gone := range []string{"You are the router of the Super Agent", "Lead with the point", "Follow every instruction"} {
+	for _, gone := range []string{"You are the router of the Super Agent", "Lead with what the reader needs", "Follow every instruction"} {
 		if strings.Contains(own, gone) {
 			t.Fatalf("the charter still has %q", gone)
 		}
