@@ -190,39 +190,60 @@ says when and where:
   ```json
   {"action": "report",
    "summary": "…",
-   "tasks": [{"title": "…", "status": "done|in_progress|waiting|failed|stopped", "detail": "…", "next": "…", "ticket_ids": ["tkt_…"]}],
-   "lessons": [{"kind": "rule|procedure|preference|fact|lesson", "title": "…", "detail": "…", "source": "…", "file": "memory/….md"}],
-   "needs_attention": [{"title": "…", "who": "…", "detail": "…", "action": "…", "ticket_ids": []}],
+   "tasks": [{"title": "…", "status": "done|in_progress|waiting|failed|stopped", "next": "…", "detail": "…", "ticket_ids": ["tkt_…"]}],
+   "lessons": [{"kind": "rule|procedure|preference|fact", "title": "…", "when": "…", "detail": "…", "why": "…", "source": "…", "file": "memory/….md"}],
+   "needs_attention": [{"title": "…", "who": "…", "action": "…", "detail": "…", "ticket_ids": []}],
    "other": ["…"]}
   ```
 
-  `tasks` lists every piece of work of the time and where it stands; a Ticket of
-  the time that no task names is added from AgentMux's records. A lesson is
-  written in full, every step of a procedure and the reason for a rule, so that
-  someone who was not there can act on it. `file` names the memory file of a
-  lesson the brain has already saved; a lesson without one is in nobody's memory
-  yet. `needs_attention` says who must act, the background and exactly what to
-  do. An answer without a `report` action is kept and sent as plain text.
+  The short fields are what a chat shows: `summary` (three sentences at most),
+  every `title`, a task's `next`, a lesson's `when`, and an item's `who` and
+  `action`. The brain writes them for someone outside the Tickets: things by
+  what they are instead of ticket and merge request numbers, versions and
+  hashes; nothing about how the work was checked; one fact per sentence. Each
+  `detail` is for the Console.
+  - `tasks` has one entry per piece of work as a person would name it, with the
+    Tickets that belong to it in `ticket_ids`; a Ticket of the time that no task
+    names is added from AgentMux's records.
+  - `lessons` are rules that should change how the agent acts, five at most
+    (AgentMux keeps eight): `title` is the rule as an instruction, `when` the
+    situation it applies to, `detail` what to do (every step of a procedure),
+    `why` the reason. What happened that day is a task, not a lesson. `file`
+    names the memory file of a lesson the brain has already saved; a lesson
+    without one is in nobody's memory yet.
+  - `needs_attention` is only what a person must do, decide or answer: `action`
+    says exactly what, and `detail` gives the background.
+
+  An answer without a `report` action is kept and sent as plain text.
 - **Kept reports.** AgentMux keeps an agent's last 60 reports in its settings,
-  and the Console shows them under the agent's **Reports**: every task with its
-  state, each lesson, and what needs a person with the Tickets and plans it names.
-- **As a card.** A report with parts goes to a Feishu chat as a card: the tasks
-  with their states, each lesson with its text and its buttons, what needs
-  attention, and a link to the report in the Console
-  (`<console>/#agents?agent=<id>&report=<id>`). `<console>` is `[server]
-  console_url`, or this machine's own address, `http://127.0.0.1:<port>`, when
-  that is empty. Elsewhere, and when the chat refuses the card, the report is
-  sent as text with the same parts and the link.
+  and the Console shows them in full under the agent's **Reports**: every task
+  with its state and detail, each lesson with when it applies, what to do and
+  why, and what needs a person with its background and the Tickets and plans it
+  names.
+- **As a card.** A report with parts goes to a Feishu chat as a short card: the
+  summary over the counts of tasks by state, up to 5 things that need a person
+  with what each should do, the tasks by name (up to 8 that are not done,
+  failures first, then up to 5 that are), up to 5 lessons by their rule and when
+  it applies, each with its buttons, and a link to the full report in the
+  Console (`<console>/#agents?agent=<id>&report=<id>`). What does not fit is
+  counted ("7 more in AgentMux"). `<console>` is `[server] console_url`, or this
+  machine's own address, `http://127.0.0.1:<port>`, when that is empty. A card
+  Feishu refuses is sent again in a plain layout of text, rules and full-width
+  buttons. Elsewhere, and when the chat refuses that too, the report is sent as
+  text that names the same things and gives the link.
 - **Lessons are decided by people**, once each, on the card or in the Console.
   Confirming a lesson that is not in memory writes it to
-  `memory/lesson-<date>-<name>.md` with a line in `memory/MEMORY.md`. Rejecting
+  `memory/lesson-<date>-<name>.md` as the rule: its title, `When:`, what to do,
+  `Why:`, then its kind, source and who confirmed it. Its line in
+  `memory/MEMORY.md` says when to open it. Rejecting
   one leaves it out; rejecting one the brain had already saved (the buttons read
   Keep and Remove) raises an event of kind `report_feedback` on the report
   thread that tells the brain to take it out of its memory. On a card, only an
   allowed sender of one of the agent's Feishu message sources on that channel can
   press; a card that went out through a bound channel shows no buttons, and its
-  lessons are decided in the Console. Later report events name the lessons people
-  decided, so the brain does not bring them up again.
+  lessons are decided in the Console. A decided lesson shrinks to one line on the
+  card. Later report events name the lessons people decided, so the brain does
+  not bring them up again.
 - **Quiet days** are skipped unless `always` is true.
 - **No other actions.** A report event takes one `report` action and nothing
   else, and a `report_feedback` event takes none; an answer with any other action

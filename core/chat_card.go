@@ -18,8 +18,10 @@ var ErrCardUnsupported = errors.New("the channel's platform does not support car
 // what to show, not how: each platform that can show one draws it its own way.
 type ChatCard struct {
 	Title string
-	// Tag is a short label beside the title, such as a date.
-	Tag string
+	// Subtitle is a line under the title, and Tag a short label beside it,
+	// such as a date.
+	Subtitle string
+	Tag      string
 	// Tone colours the card: ChatCardToneAttention when something waits for
 	// a person, ChatCardToneDone when nothing does. Empty is neutral.
 	Tone     string
@@ -32,12 +34,20 @@ const (
 	ChatCardToneDone      = "done"
 )
 
-// ChatCardSection is one block of a card: Markdown text, then a row of
-// buttons. A section with Divider set starts below a rule.
+// ChatCardSection is one block of a card: Markdown text, then figures side
+// by side, then a row of buttons. A section with Divider set starts below a
+// rule.
 type ChatCardSection struct {
 	Markdown string
+	Stats    []ChatCardStat
 	Buttons  []ChatCardButton
 	Divider  bool
+}
+
+// ChatCardStat is a figure with what it counts, such as "18" and "done".
+type ChatCardStat struct {
+	Value string
+	Label string
 }
 
 // ChatCardButton is a button on a card. Pressing it sends the channel a

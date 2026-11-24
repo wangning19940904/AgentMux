@@ -45,7 +45,7 @@ const report: SuperAgentReport = {
     { title: "US-TTP ticket", status: "waiting", next: "Check every 6 hours.", ticket_ids: ["tkt_1"] },
   ],
   lessons: [
-    { id: "l1", kind: "procedure", title: "Multi-region DDL tickets", detail: "1. One ticket per region.\n2. NoC approves the child ticket.", source: "Wang Ning", status: "proposed" },
+    { id: "l1", kind: "procedure", title: "Multi-region DDL tickets", when: "A schema change must reach every region.", why: "One ticket cannot span regions.", detail: "1. One ticket per region.\n2. NoC approves the child ticket.", source: "Wang Ning", status: "proposed" },
     { id: "l2", kind: "rule", title: "Reports at nine", file: "memory/reports.md", status: "saved" },
   ],
   needs_attention: [{ title: "Approve the child ticket", who: "NoC", detail: "Waiting since Monday.", action: "Approve 6212554.", ticket_ids: ["tkt_1"] }],
@@ -87,6 +87,11 @@ describe("SuperAgentReports", () => {
     expect(hasText("Next: Check every 6 hours.")).toBe(true);
     // A lesson's steps are shown in full, as a list.
     expect([...container.querySelectorAll(".super-agent-report-prose li")].map((item) => item.textContent)).toEqual(["One ticket per region.", "NoC approves the child ticket."]);
+    // The Console keeps what the card leaves out: when a lesson applies and why.
+    expect(hasText("When A schema change must reach every region.")).toBe(true);
+    expect(hasText("Why One ticket cannot span regions.")).toBe(true);
+    expect(hasText("Approved and run.")).toBe(true);
+    expect(hasText("Waiting since Monday.")).toBe(true);
     expect(hasText("The agent already saved this in memory/reports.md.")).toBe(true);
     expect(hasText("Approve 6212554.")).toBe(true);
     // The Tickets a task or an item names can be acted on here.

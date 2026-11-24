@@ -1911,6 +1911,7 @@
 .super-agent-report-prose > :first-child { margin-top: 0; }
 .super-agent-report-prose > :last-child { margin-bottom: 0; }
 .super-agent-report-prose ol, .super-agent-report-prose ul { padding-left: 20px; }
+.super-agent-report-fact { margin: 0; font-size: var(--fs-sm); }
 .super-agent-report-action { display: grid; gap: 2px; font-size: var(--fs-sm); }
 .super-agent-report-tickets { margin-top: 4px; font-size: var(--fs-sm); }
 .super-agent-report-tickets summary { cursor: pointer; color: var(--muted); }

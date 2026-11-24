@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -39,26 +40,27 @@ const (
 	// reportCardAction names a report card's buttons in their callbacks.
 	reportCardAction = "super_agent_report"
 
-	maxReportTasks      = 80
-	maxReportLessons    = 20
+	maxReportTasks = 80
+	// The brain is asked for five lessons at most; a few more are kept.
+	maxReportLessons    = 8
 	maxReportAttention  = 40
 	maxReportOther      = 12
 	maxReportTitle      = 200
 	maxReportSummary    = 1500
 	maxReportTaskDetail = 800
+	maxLessonLine       = 400
 	maxLessonDetail     = 8000
 	maxAttentionDetail  = 3000
 
-	// A card shows this much of each part; the Console shows all of it.
-	cardTasks           = 30
-	cardTaskDetail      = 220
-	cardLessons         = 8
-	cardLessonDetail    = 1100
-	cardAttention       = 12
-	cardAttentionDetail = 700
-	// A report sent as text is shorter still, since a chat message holds
-	// less than a card and has no buttons.
-	textLessonDetail = 600
+	// A card, and a report sent as text, is read in a minute: it names this
+	// much of each part, each on a line, and the Console shows the rest.
+	cardSummary   = 320
+	cardTitle     = 70
+	cardLine      = 110
+	cardAttention = 5
+	cardOpenTasks = 8
+	cardDoneTasks = 5
+	cardLessons   = 5
 )
 
 // ChatCards is the Engine's surface for cards in a chat.
@@ -334,6 +336,7 @@ func fillReport(report *core.SuperAgentReport, parts routerAction) {
 		}
 		lesson.ID = fmt.Sprintf("l%d", len(report.Lessons)+1)
 		lesson.Kind = lessonKind(lesson.Kind)
+		lesson.When, lesson.Why = oneLine(lesson.When, maxLessonLine), oneLine(lesson.Why, maxLessonLine)
 		lesson.Detail, lesson.Source = cutText(lesson.Detail, maxLessonDetail), oneLine(lesson.Source, maxReportTitle)
 		lesson.File = memoryFileRef(lesson.File)
 		lesson.Status = core.SuperAgentLessonProposed
@@ -411,35 +414,33 @@ func memoryFileRef(file string) string {
 // reportWords are the words AgentMux itself puts on a report, in the
 // language the report is written in.
 type reportWords struct {
-	report, covers, tasks, lessons, attention, other                 string
-	done, inProgress, waiting, failed, stopped                       string
-	next, source, who, action, more, open                            string
-	confirm, reject, keep, remove                                    string
-	proposed, saved, confirmed, rejected, by, wrote, decideInConsole string
-	kinds                                                            map[string]string
-	notWritten, facts                                                string
+	report, tasks, lessons, attention, other   string
+	done, inProgress, waiting, failed, stopped string
+	more, open, toDecide, when, inMemory       string
+	confirm, reject, keep, remove              string
+	confirmed, rejected, by, wrote             string
+	decideInConsole                            string
+	kinds                                      map[string]string
 }
 
 var reportEnglish = reportWords{
-	report: "Daily report", covers: "Covers", tasks: "Tasks", lessons: "Memory and lessons", attention: "Needs attention", other: "Also",
+	report: "Daily report", tasks: "Tasks", lessons: "Memory and lessons", attention: "Needs you", other: "Also",
 	done: "done", inProgress: "in progress", waiting: "waiting", failed: "failed", stopped: "stopped",
-	next: "Next", source: "From", who: "Who", action: "What to do", more: "%d more in AgentMux", open: "Open the full report in AgentMux",
+	more: "%d more in AgentMux", open: "Full report in AgentMux", toDecide: "%d to decide", when: "When: ", inMemory: "In memory: %s",
 	confirm: "Confirm", reject: "Reject", keep: "Keep", remove: "Remove",
-	proposed: "Not in memory yet. Confirm to save it.", saved: "Already in memory: %s", confirmed: "Confirmed", rejected: "Rejected", by: "by %s", wrote: "saved as %s",
+	confirmed: "Confirmed", rejected: "Rejected", by: "by %s", wrote: "saved as %s",
 	decideInConsole: "Confirm or reject in AgentMux.",
 	kinds:           map[string]string{"rule": "rule", "procedure": "procedure", "preference": "preference", "fact": "fact", "lesson": "lesson"},
-	notWritten:      "The report is being written.", facts: "The brain could not write this report; these are AgentMux's records.",
 }
 
 var reportChinese = reportWords{
-	report: "工作日报", covers: "时间范围", tasks: "任务", lessons: "记忆与经验", attention: "需要关注", other: "其他",
+	report: "工作日报", tasks: "任务", lessons: "记忆与经验", attention: "需要你处理", other: "其他",
 	done: "已完成", inProgress: "进行中", waiting: "等待中", failed: "失败", stopped: "已停止",
-	next: "下一步", source: "来源", who: "负责人", action: "需要做的", more: "另有 %d 项，见 AgentMux", open: "在 AgentMux 中查看完整日报并处理",
+	more: "另有 %d 项，见 AgentMux", open: "在 AgentMux 中查看完整日报", toDecide: "%d 项待确认", when: "适用：", inMemory: "已在记忆中：%s",
 	confirm: "确认", reject: "拒绝", keep: "保留", remove: "移除",
-	proposed: "尚未写入记忆，确认后保存。", saved: "已在记忆中：%s", confirmed: "已确认", rejected: "已拒绝", by: "%s", wrote: "已保存为 %s",
+	confirmed: "已确认", rejected: "已拒绝", by: "%s", wrote: "已保存为 %s",
 	decideInConsole: "请在 AgentMux 中确认或拒绝。",
 	kinds:           map[string]string{"rule": "规则", "procedure": "流程", "preference": "偏好", "fact": "事实", "lesson": "经验"},
-	notWritten:      "日报正在撰写。", facts: "Agent 未能写出这份日报，以下是 AgentMux 的记录。",
 }
 
 // wordsFor picks Chinese for a report written in Chinese.
@@ -471,6 +472,10 @@ func wordsFor(report core.SuperAgentReport) reportWords {
 	return reportEnglish
 }
 
+// reportStatusOrder is the order a report counts and lists work in: what is
+// finished, then what still moves, then what went wrong.
+var reportStatusOrder = []string{core.SuperAgentReportTaskDone, core.SuperAgentReportTaskInProgress, core.SuperAgentReportTaskWaiting, core.SuperAgentReportTaskFailed, core.SuperAgentReportTaskStopped}
+
 func (w reportWords) status(status string) (mark, word string) {
 	switch status {
 	case core.SuperAgentReportTaskDone:
@@ -485,23 +490,62 @@ func (w reportWords) status(status string) (mark, word string) {
 	return "🔄", w.inProgress
 }
 
-// taskCounts is "3 done · 2 in progress", in the order work is read.
-func (w reportWords) taskCounts(tasks []core.SuperAgentReportTask) string {
+// taskStats counts the tasks by status, leaving out a status nothing has.
+func (w reportWords) taskStats(tasks []core.SuperAgentReportTask) []core.ChatCardStat {
 	counts := map[string]int{}
 	for _, task := range tasks {
 		counts[task.Status]++
 	}
-	var parts []string
-	for _, status := range []string{core.SuperAgentReportTaskDone, core.SuperAgentReportTaskInProgress, core.SuperAgentReportTaskWaiting, core.SuperAgentReportTaskFailed, core.SuperAgentReportTaskStopped} {
+	var stats []core.ChatCardStat
+	for _, status := range reportStatusOrder {
 		if counts[status] > 0 {
-			mark, word := w.status(status)
-			parts = append(parts, fmt.Sprintf("%s %d %s", mark, counts[status], word))
+			_, word := w.status(status)
+			stats = append(stats, core.ChatCardStat{Value: strconv.Itoa(counts[status]), Label: word})
 		}
+	}
+	return stats
+}
+
+// taskCounts is "18 done · 2 waiting".
+func (w reportWords) taskCounts(tasks []core.SuperAgentReportTask) string {
+	var parts []string
+	for _, stat := range w.taskStats(tasks) {
+		parts = append(parts, stat.Value+" "+stat.Label)
 	}
 	return strings.Join(parts, " · ")
 }
 
-// lessonState says where a lesson stands, in a line.
+// shownTasks are the tasks a short report names: what is not done first,
+// failures before the rest, then what is done, each up to its limit. left is
+// how many it does not name.
+func shownTasks(tasks []core.SuperAgentReportTask) (shown []core.SuperAgentReportTask, left int) {
+	open, done := 0, 0
+	for _, status := range []string{core.SuperAgentReportTaskFailed, core.SuperAgentReportTaskWaiting, core.SuperAgentReportTaskInProgress, core.SuperAgentReportTaskStopped, core.SuperAgentReportTaskDone} {
+		for _, task := range tasks {
+			switch {
+			case task.Status != status:
+			case status == core.SuperAgentReportTaskDone && done < cardDoneTasks:
+				done++
+				shown = append(shown, task)
+			case status != core.SuperAgentReportTaskDone && open < cardOpenTasks:
+				open++
+				shown = append(shown, task)
+			}
+		}
+	}
+	return shown, len(tasks) - len(shown)
+}
+
+// lessonGist is the line under a lesson's title: when it applies, or the
+// start of what it says for a lesson without that.
+func (w reportWords) lessonGist(lesson core.SuperAgentReportLesson) string {
+	if lesson.When != "" {
+		return w.when + oneLine(lesson.When, cardLine)
+	}
+	return oneLine(lesson.Detail, cardLine)
+}
+
+// lessonState says what a person decided about a lesson, in a few words.
 func (w reportWords) lessonState(lesson core.SuperAgentReportLesson) string {
 	by := ""
 	if lesson.DecidedBy != "" {
@@ -509,21 +553,27 @@ func (w reportWords) lessonState(lesson core.SuperAgentReportLesson) string {
 	}
 	switch lesson.Status {
 	case core.SuperAgentLessonConfirmed:
-		line := "✅ " + w.confirmed + by
-		if lesson.File != "" {
-			line += " · " + fmt.Sprintf(w.wrote, lesson.File)
-		}
-		return line
+		return w.confirmed + by
 	case core.SuperAgentLessonRejected:
-		return "🚫 " + w.rejected + by
+		return w.rejected + by
 	case core.SuperAgentLessonSaved:
-		return fmt.Sprintf(w.saved, lesson.File)
+		return fmt.Sprintf(w.inMemory, lesson.File)
 	}
-	return w.proposed
+	return ""
 }
 
 func lessonOpen(lesson core.SuperAgentReportLesson) bool {
 	return lesson.Status == core.SuperAgentLessonProposed || lesson.Status == core.SuperAgentLessonSaved
+}
+
+func lessonsOpen(report core.SuperAgentReport) int {
+	open := 0
+	for _, lesson := range report.Lessons {
+		if lessonOpen(lesson) {
+			open++
+		}
+	}
+	return open
 }
 
 // keptReportZone is the zone a kept report's times are written in.
@@ -541,64 +591,73 @@ func (s *Service) reportSpan(report core.SuperAgentReport) string {
 	return report.From.In(zone).Format("01-02 15:04") + " → " + report.To.In(zone).Format("01-02 15:04")
 }
 
-// reportText is a report as plain text, for places that show no card.
+// attentionLine is what a person is asked to do: the action, or the start of
+// the background when the brain gave none.
+func attentionLine(item core.SuperAgentReportAttention) string {
+	return oneLine(firstNonEmpty(item.Action, item.Detail), cardLine)
+}
+
+// reportText is a report as plain text, for places that show no card. Like
+// the card it is short: what needs a person, where the work stands and the
+// lessons by name. The Console has the rest.
 func reportText(report core.SuperAgentReport, link string) string {
 	w := wordsFor(report)
 	var b strings.Builder
 	b.WriteString(w.report + " · " + strings.TrimPrefix(report.Title, "Daily report ") + "\n")
 	if report.Summary != "" {
-		b.WriteString(report.Summary + "\n")
-	}
-	if len(report.Tasks) > 0 {
-		fmt.Fprintf(&b, "\n%s · %d (%s)\n", w.tasks, len(report.Tasks), w.taskCounts(report.Tasks))
-		for _, task := range report.Tasks {
-			mark, _ := w.status(task.Status)
-			line := mark + " " + task.Title
-			if task.Detail != "" {
-				line += " — " + oneLine(task.Detail, cardTaskDetail)
-			}
-			if task.Next != "" {
-				line += " " + w.next + ": " + oneLine(task.Next, cardTaskDetail)
-			}
-			b.WriteString(line + "\n")
-		}
-	}
-	if len(report.Lessons) > 0 {
-		fmt.Fprintf(&b, "\n%s · %d\n", w.lessons, len(report.Lessons))
-		for index, lesson := range report.Lessons {
-			fmt.Fprintf(&b, "%d. [%s] %s\n", index+1, w.kinds[lessonKind(lesson.Kind)], lesson.Title)
-			if lesson.Detail != "" {
-				b.WriteString(indent(cutText(lesson.Detail, textLessonDetail)) + "\n")
-			}
-			if lesson.Source != "" {
-				b.WriteString("   " + w.source + ": " + lesson.Source + "\n")
-			}
-			b.WriteString("   " + w.lessonState(lesson) + "\n")
-		}
-		if link != "" && slices.ContainsFunc(report.Lessons, lessonOpen) {
-			b.WriteString(w.decideInConsole + "\n")
-		}
+		b.WriteString(cutText(report.Summary, cardSummary) + "\n")
 	}
 	if len(report.NeedsAttention) > 0 {
 		fmt.Fprintf(&b, "\n%s · %d\n", w.attention, len(report.NeedsAttention))
 		for index, item := range report.NeedsAttention {
-			line := fmt.Sprintf("%d. %s", index+1, item.Title)
+			if index == cardAttention {
+				b.WriteString(fmt.Sprintf(w.more, len(report.NeedsAttention)-cardAttention) + "\n")
+				break
+			}
+			line := fmt.Sprintf("%d. %s", index+1, oneLine(item.Title, cardTitle))
 			if item.Who != "" {
-				line += " — " + item.Who
+				line += " — " + oneLine(item.Who, cardTitle)
+			}
+			if ask := attentionLine(item); ask != "" {
+				line += "\n   " + ask
 			}
 			b.WriteString(line + "\n")
-			if item.Detail != "" {
-				b.WriteString(indent(cutText(item.Detail, cardAttentionDetail)) + "\n")
-			}
-			if item.Action != "" {
-				b.WriteString(indent(w.action+": "+cutText(item.Action, cardAttentionDetail)) + "\n")
-			}
 		}
 	}
-	if len(report.Other) > 0 {
-		b.WriteString("\n" + w.other + "\n")
-		for _, line := range report.Other {
-			b.WriteString("- " + line + "\n")
+	if len(report.Tasks) > 0 {
+		fmt.Fprintf(&b, "\n%s · %d (%s)\n", w.tasks, len(report.Tasks), w.taskCounts(report.Tasks))
+		shown, left := shownTasks(report.Tasks)
+		for _, task := range shown {
+			mark, _ := w.status(task.Status)
+			line := mark + " " + oneLine(task.Title, cardTitle)
+			if task.Next != "" && task.Status != core.SuperAgentReportTaskDone {
+				line += " — " + oneLine(task.Next, cardLine)
+			}
+			b.WriteString(line + "\n")
+		}
+		if left > 0 {
+			b.WriteString(fmt.Sprintf(w.more, left) + "\n")
+		}
+	}
+	if len(report.Lessons) > 0 {
+		heading := fmt.Sprintf("\n%s · %d", w.lessons, len(report.Lessons))
+		if open := lessonsOpen(report); open > 0 {
+			heading += " (" + fmt.Sprintf(w.toDecide, open) + ")"
+		}
+		b.WriteString(heading + "\n")
+		for index, lesson := range report.Lessons {
+			if index == cardLessons {
+				b.WriteString(fmt.Sprintf(w.more, len(report.Lessons)-cardLessons) + "\n")
+				break
+			}
+			line := fmt.Sprintf("%d. %s", index+1, oneLine(lesson.Title, cardTitle))
+			if state := w.lessonState(lesson); state != "" {
+				line += " (" + state + ")"
+			}
+			b.WriteString(line + "\n")
+		}
+		if link != "" && lessonsOpen(report) > 0 {
+			b.WriteString(w.decideInConsole + "\n")
 		}
 	}
 	if link != "" {
@@ -607,59 +666,67 @@ func reportText(report core.SuperAgentReport, link string) string {
 	return strings.TrimSpace(b.String())
 }
 
-func indent(text string) string {
-	return "   " + strings.ReplaceAll(text, "\n", "\n   ")
-}
-
-// reportCard is a report as a card: every task with its state, each lesson
-// with its buttons, and what waits for a person. Lessons can be decided on
-// the card when it went through a Feishu message source, whose allowed
-// senders say who may press.
+// reportCard is a report as a card someone reads in a minute: the summary
+// over the counts, what needs a person, the work that is not done and a few
+// that is, and each lesson by its rule with its buttons. The Console has the
+// details. Lessons can be decided on the card when it went through a Feishu
+// message source, whose allowed senders say who may press.
 func (s *Service) reportCard(agent core.SuperAgent, report core.SuperAgentReport) core.ChatCard {
 	w := wordsFor(report)
 	link := s.reportLink(report)
+	grey := func(text string) string { return "<font color='grey'>" + text + "</font>" }
 	card := core.ChatCard{
 		Title: w.report + " · " + agent.Name,
 		Tag:   strings.TrimPrefix(report.Title, "Daily report "),
 		Tone:  core.ChatCardToneDone,
 	}
-	if len(report.NeedsAttention) > 0 || slices.ContainsFunc(report.Lessons, lessonOpen) {
+	if !report.From.Equal(report.To) {
+		card.Subtitle = s.reportSpan(report)
+	}
+	if len(report.NeedsAttention) > 0 || lessonsOpen(report) > 0 {
 		card.Tone = core.ChatCardToneAttention
 	}
-	intro := report.Summary
-	if span := s.reportSpan(report); !report.From.Equal(report.To) {
-		intro = strings.TrimSpace(intro + "\n<font color='grey'>" + w.covers + ": " + span + "</font>")
-	}
-	card.Sections = append(card.Sections, core.ChatCardSection{Markdown: intro})
+	card.Sections = append(card.Sections, core.ChatCardSection{Markdown: cutText(report.Summary, cardSummary), Stats: w.taskStats(report.Tasks)})
 
-	if len(report.Tasks) > 0 {
+	if len(report.NeedsAttention) > 0 {
 		var b strings.Builder
-		fmt.Fprintf(&b, "**%s · %d**  %s\n", w.tasks, len(report.Tasks), w.taskCounts(report.Tasks))
-		for index, task := range report.Tasks {
-			if index == cardTasks {
-				b.WriteString("<font color='grey'>" + fmt.Sprintf(w.more, len(report.Tasks)-cardTasks) + "</font>\n")
+		fmt.Fprintf(&b, "**%s · %d**\n", w.attention, len(report.NeedsAttention))
+		for index, item := range report.NeedsAttention {
+			if index == cardAttention {
+				b.WriteString(grey(fmt.Sprintf(w.more, len(report.NeedsAttention)-cardAttention)) + "\n")
 				break
 			}
-			mark, _ := w.status(task.Status)
-			line := mark + " **" + cardInline(task.Title) + "**"
-			if task.Detail != "" {
-				line += " — " + cardInline(oneLine(task.Detail, cardTaskDetail))
+			line := fmt.Sprintf("**%d. %s**", index+1, cardInline(oneLine(item.Title, cardTitle)))
+			if item.Who != "" {
+				line += "  " + grey(cardInline(oneLine(item.Who, cardTitle)))
 			}
-			if task.Next != "" {
-				line += "\n　<font color='grey'>" + w.next + ": " + cardInline(oneLine(task.Next, cardTaskDetail)) + "</font>"
+			if ask := attentionLine(item); ask != "" {
+				line += "\n" + cardInline(ask)
 			}
 			b.WriteString(line + "\n")
 		}
 		card.Sections = append(card.Sections, core.ChatCardSection{Markdown: b.String(), Divider: true})
 	}
 
-	if len(report.Lessons) > 0 {
-		waiting := 0
-		for _, lesson := range report.Lessons {
-			if lessonOpen(lesson) {
-				waiting++
+	if len(report.Tasks) > 0 {
+		var b strings.Builder
+		fmt.Fprintf(&b, "**%s · %d**\n", w.tasks, len(report.Tasks))
+		shown, left := shownTasks(report.Tasks)
+		for _, task := range shown {
+			mark, _ := w.status(task.Status)
+			line := mark + " " + cardInline(oneLine(task.Title, cardTitle))
+			if task.Next != "" && task.Status != core.SuperAgentReportTaskDone {
+				line += "  " + grey(cardInline(oneLine(task.Next, cardLine)))
 			}
+			b.WriteString(line + "\n")
 		}
+		if left > 0 {
+			b.WriteString(grey(fmt.Sprintf(w.more, left)) + "\n")
+		}
+		card.Sections = append(card.Sections, core.ChatCardSection{Markdown: b.String(), Divider: true})
+	}
+
+	if len(report.Lessons) > 0 {
 		decide := false
 		if report.Card != nil {
 			if source := s.agentSource(agent, report.Card.SourceID); source != nil && source.Kind == core.SuperAgentSourceFeishuMessage {
@@ -667,30 +734,39 @@ func (s *Service) reportCard(agent core.SuperAgent, report core.SuperAgentReport
 			}
 		}
 		heading := fmt.Sprintf("**%s · %d**", w.lessons, len(report.Lessons))
-		if waiting > 0 && !decide {
-			heading += "  <font color='grey'>" + w.decideInConsole + "</font>"
+		if open := lessonsOpen(report); open > 0 {
+			heading += "  " + grey(fmt.Sprintf(w.toDecide, open))
+			if !decide {
+				heading += "  " + grey(w.decideInConsole)
+			}
 		}
 		card.Sections = append(card.Sections, core.ChatCardSection{Markdown: heading, Divider: true})
 		for index, lesson := range report.Lessons {
 			if index == cardLessons {
-				card.Sections = append(card.Sections, core.ChatCardSection{Markdown: "<font color='grey'>" + fmt.Sprintf(w.more, len(report.Lessons)-cardLessons) + "</font>"})
+				card.Sections = append(card.Sections, core.ChatCardSection{Markdown: grey(fmt.Sprintf(w.more, len(report.Lessons)-cardLessons))})
 				break
 			}
-			var b strings.Builder
-			fmt.Fprintf(&b, "**%d. %s**  <font color='grey'>%s</font>\n", index+1, cardInline(lesson.Title), w.kinds[lessonKind(lesson.Kind)])
-			if lesson.Detail != "" {
-				b.WriteString(cutText(lesson.Detail, cardLessonDetail) + "\n")
-			}
-			if lesson.Source != "" {
-				b.WriteString("<font color='grey'>" + w.source + ": " + cardInline(lesson.Source) + "</font>\n")
-			}
-			b.WriteString("<font color='grey'>" + w.lessonState(lesson) + "</font>")
-			section := core.ChatCardSection{Markdown: b.String()}
-			if decide && lessonOpen(lesson) {
-				yes, no := w.confirm, w.reject
-				if lesson.Status == core.SuperAgentLessonSaved {
-					yes, no = w.keep, w.remove
+			title := cardInline(oneLine(lesson.Title, cardTitle))
+			if !lessonOpen(lesson) {
+				// A decided lesson shrinks to a line.
+				mark := "✅"
+				if lesson.Status == core.SuperAgentLessonRejected {
+					mark = "🚫"
 				}
+				card.Sections = append(card.Sections, core.ChatCardSection{Markdown: mark + " " + title + "  " + grey(w.lessonState(lesson))})
+				continue
+			}
+			text := "**" + title + "**  " + grey(w.kinds[lessonKind(lesson.Kind)])
+			if gist := w.lessonGist(lesson); gist != "" {
+				text += "\n" + grey(cardInline(gist))
+			}
+			yes, no := w.confirm, w.reject
+			if lesson.Status == core.SuperAgentLessonSaved {
+				yes, no = w.keep, w.remove
+				text += "\n" + grey(w.lessonState(lesson))
+			}
+			section := core.ChatCardSection{Markdown: text}
+			if decide {
 				value := func(verdict string) map[string]string {
 					return map[string]string{"agent": report.SuperAgentID, "report": report.ID, "lesson": lesson.ID, "verdict": verdict}
 				}
@@ -703,38 +779,8 @@ func (s *Service) reportCard(agent core.SuperAgent, report core.SuperAgentReport
 		}
 	}
 
-	if len(report.NeedsAttention) > 0 {
-		card.Sections = append(card.Sections, core.ChatCardSection{Markdown: fmt.Sprintf("**%s · %d**", w.attention, len(report.NeedsAttention)), Divider: true})
-		for index, item := range report.NeedsAttention {
-			if index == cardAttention {
-				card.Sections = append(card.Sections, core.ChatCardSection{Markdown: "<font color='grey'>" + fmt.Sprintf(w.more, len(report.NeedsAttention)-cardAttention) + "</font>"})
-				break
-			}
-			var b strings.Builder
-			fmt.Fprintf(&b, "**%d. %s**", index+1, cardInline(item.Title))
-			if item.Who != "" {
-				b.WriteString(" — " + item.Who)
-			}
-			if item.Detail != "" {
-				b.WriteString("\n" + cutText(item.Detail, cardAttentionDetail))
-			}
-			if item.Action != "" {
-				b.WriteString("\n**" + w.action + ":** " + cutText(item.Action, cardAttentionDetail))
-			}
-			card.Sections = append(card.Sections, core.ChatCardSection{Markdown: b.String()})
-		}
-	}
-
-	if len(report.Other) > 0 {
-		var b strings.Builder
-		b.WriteString("**" + w.other + "**\n")
-		for _, line := range report.Other {
-			b.WriteString("- " + line + "\n")
-		}
-		card.Sections = append(card.Sections, core.ChatCardSection{Markdown: b.String(), Divider: true})
-	}
 	if link != "" {
-		card.Sections = append(card.Sections, core.ChatCardSection{Markdown: "[" + w.open + "](" + link + ")", Divider: true})
+		card.Sections = append(card.Sections, core.ChatCardSection{Markdown: "[" + w.open + " →](" + link + ")", Divider: true})
 	}
 	return card
 }
@@ -844,15 +890,24 @@ func (s *Service) writeLesson(agentID string, report core.SuperAgentReport, less
 	}
 	title := oneLine(lesson.Title, maxReportTitle)
 	today := s.now().Format("2006-01-02")
+	// The file reads as the rule: when it applies, what to do, why. Where
+	// it came from goes last.
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s\n\n", title)
-	fmt.Fprintf(&b, "Kind: %s. From the daily report of %s; confirmed by %s on %s.\n", lessonKind(lesson.Kind), ended.Format("2006-01-02"), firstNonEmpty(by, "a person"), today)
-	if lesson.Source != "" {
-		fmt.Fprintf(&b, "Source: %s\n", lesson.Source)
+	fmt.Fprintf(&b, "# %s\n", title)
+	if lesson.When != "" {
+		fmt.Fprintf(&b, "\nWhen: %s\n", lesson.When)
 	}
 	if lesson.Detail != "" {
 		b.WriteString("\n" + lesson.Detail + "\n")
 	}
+	if lesson.Why != "" {
+		fmt.Fprintf(&b, "\nWhy: %s\n", lesson.Why)
+	}
+	fmt.Fprintf(&b, "\nKind: %s.", lessonKind(lesson.Kind))
+	if lesson.Source != "" {
+		fmt.Fprintf(&b, " Source: %s.", strings.TrimRight(lesson.Source, ".。"))
+	}
+	fmt.Fprintf(&b, " Confirmed by %s on %s, from the daily report of %s.\n", firstNonEmpty(by, "a person"), today, ended.Format("2006-01-02"))
 	if err := writeFileAtomic(filepath.Join(dir, name), []byte(b.String())); err != nil {
 		return "", err
 	}
@@ -865,8 +920,14 @@ func (s *Service) writeLesson(agentID string, report core.SuperAgentReport, less
 	if text == "" {
 		text = strings.TrimRight(memoryStarter, "\n")
 	}
+	// The index says when to open the file, which is what the brain needs
+	// to find it again.
 	linkTitle := strings.NewReplacer("[", "(", "]", ")").Replace(title)
-	text += fmt.Sprintf("\n- [%s](%s) — %s, confirmed by %s on %s\n", linkTitle, name, lessonKind(lesson.Kind), firstNonEmpty(by, "a person"), today)
+	holds := lessonKind(lesson.Kind)
+	if lesson.When != "" {
+		holds += "; when: " + oneLine(lesson.When, 160)
+	}
+	text += fmt.Sprintf("\n- [%s](%s) — %s\n", linkTitle, name, holds)
 	if err := writeFileAtomic(indexPath, []byte(text)); err != nil {
 		return "", err
 	}

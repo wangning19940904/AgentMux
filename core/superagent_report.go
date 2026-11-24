@@ -90,9 +90,13 @@ type SuperAgentReportTask struct {
 type SuperAgentReportLesson struct {
 	ID string `json:"id"`
 	// Kind is rule, procedure, preference, fact or lesson.
-	Kind   string `json:"kind,omitempty"`
-	Title  string `json:"title"`
+	Kind  string `json:"kind,omitempty"`
+	Title string `json:"title"`
+	// Title is the rule itself in a sentence, When the situation it applies
+	// to, Detail what to do then, and Why the reason.
+	When   string `json:"when,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	Why    string `json:"why,omitempty"`
 	// Source is who taught it and when, in the brain's words.
 	Source string `json:"source,omitempty"`
 	// File is the memory file that holds it: the brain's own for a saved
