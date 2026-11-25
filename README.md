@@ -29,7 +29,7 @@ CLI 名称:`agentmux`(短别名 `amux`)。Linux 上推荐直接使用
 
 - **Connect** — 从消息平台(Feishu/Lark、Telegram、钉钉、Slack、Discord、通用 webhook;插件式扩展)与本地 AI 编码 Agent 对话;**渠道 & 触发**面板统一管理动态渠道、定时任务(cron)、入站 Webhook 与事件回调；飞书会议语音支持为每个渠道配置多个自定义唤醒词。
 - **事件订阅** — 同机服务可使用 bridge token 订阅飞书/Lark 原始事件与 AgentMux 生命周期事件，复用现有长连接。PostgreSQL 持久化、独立 HTTP 回调、HMAC 验签、失败重试及投递记录。见 [接入指南](contract/EVENT_SUBSCRIPTIONS.md) 与 [Homebook 示例](integrations/homebook-events/README.md)。
-- **Router** — 支持 Claude Code、Codex CLI、Codex Desktop Thread、Cursor、Gemini、Qoder、OpenCode、TRAE CLI、iFlow、Kimi、DeepSeek Harness(插件式扩展),LLM Provider 与路由交给 Magpie 等外部工具，AgentMux 只检查框架可用并读取框架自己的模型列表；Codex Desktop Agent 会校验并固定恢复由 Desktop 创建的原生 Thread。TRAE CLI、bytedcli 与 CIS CLI 可通过 Console 或 `amux tools bundle install bytedance-internal` 一键安装，且仅适用于字节内部环境。
+- **Router** — 支持 Claude Code、Codex CLI、Codex Desktop Thread、Cursor、Gemini、Qoder、OpenCode、TRAE CLI、iFlow、Kimi、DeepSeek Harness、豆包 CLI、Antigravity CLI(插件式扩展),LLM Provider 与路由交给 Magpie 等外部工具，AgentMux 只检查框架可用并读取框架自己的模型列表；Codex Desktop Agent 会校验并固定恢复由 Desktop 创建的原生 Thread。TRAE CLI、bytedcli 与 CIS CLI 可通过 Console 或 `amux tools bundle install bytedance-internal` 一键安装，且仅适用于字节内部环境。
 - **渠道 & 触发** — 渠道是绑定 Agent 的实时 IM 连接(飞书/Telegram/钉钉/Slack/Discord/Webhook),控制台可增删改与启停/重启并显示运行状态;触发统一承载三类自动化:定时任务(robfig/cron,标准 5 段表达式)、入站 Webhook(`POST /hook/{id}`,自带 token 鉴权)、生命周期事件回调(`message.received`/`cron.triggered`/`error` 等 → Shell 或 HTTP)。定时/Webhook 触发把 Prompt 发给绑定 Agent 并将结果推回渠道会话,支持 `reuse`/`new_per_run` 会话模式。
 - **Ledger** — 读取 Claude/Codex/Gemini 的本地会话日志；Cursor 在用户显式连接后通过原生 Hook、本地只读 SQLite 与 Cursor 用量 API 混合采集。Ledger 基于 LiteLLM 价格数据计费，按小时/天/周/月/会话/5 小时块出账，并能通过 SSH 采集远程机器用量。
 - **Observability** — 用统一 Trace 串联 Agent Turn、模型请求、重试、工具、Hook 与渠道回复；融合内部事件、Claude/Codex 原生 OTel、Proxy 和增量 Transcript，并生成只读优化建议。
@@ -47,6 +47,8 @@ CLI 名称:`agentmux`(短别名 `amux`)。Linux 上推荐直接使用
 - **Reliable Delivery & Feedback** — 所有渠道 turn 都写入持久任务状态，最终消息交付重试并记录 pending/sent/failed；成功的飞书最终卡支持三态答案反馈，Console 可聚合并补充负向原因。
 - **Agents（统一 Agent）** — AgentMux 只有一种 Agent：身份、主目录与记忆、一个“大脑”会话（它的框架、模型、审批模式和工作目录），以及来源和 Worker 策略。大脑能直接回答就直接回答，做不完的工作交给 Worker（工单），Worker 完成后由大脑在原处汇报。绑定的渠道是它的来源：对话仍走渠道引擎，保留流式卡片、会话队列、转向、审批卡片和 `/` 命令；飞书消息、飞书文档更新、邮件和 GitHub（Webhook 或通知轮询）也可以作为来源。Console 的「Agents」页统一管理全部 Agent，每个 Agent 的 Worker、触发和工单从它那一行打开。升级时，原有的普通 Agent 自动成为统一 Agent（保持执行模式、不启动 Worker，照旧回答原来的人）；原有的 Super Agent 保持不变。发送者白名单、签名校验、Worker 名册和工单归属都由宿主强制执行。见 [接入指南](contract/SUPER_AGENTS.md)。
 - **DeepSeek Harness** — `dsh` 作为 Agent Runtime 接入，使用 `dsh --profile headless --json`，支持会话恢复；审批模式映射到 DSH 权限预设。
+- **豆包 CLI** — `doubao`（`@bytedance/doubao-cli`）作为 Agent Runtime 接入，使用 `doubao -p --output-format stream-json`，流式输出回复和工具调用，用 `--resume` 恢复会话；模型与推理强度读自 `doubao model list --json`，审批模式映射到 `--permission-mode`（手动 → `ask_always`，自动 → `ask_risky`，YOLO → `always_allow`）。非交互运行无人确认，需要确认的操作会结束本轮并提示放宽审批模式。登录需在本机终端运行 `doubao login` 扫码（目前面向豆包企业账号）。
+- **Antigravity CLI** — Google 的 `agy` 作为 Agent Runtime 接入，使用 headless 模式 `agy --prompt=… --output-format=stream-json`，流式输出回复、工具调用和用量，用 `--conversation=<id>` 恢复会话；模型读自 `agy models`，推理强度用 `--effort`（模型名已带强度时不再传）。审批模式映射到 `--mode`（手动 → 默认模式，自动编辑 → `accept-edits`，自动 → `auto`，计划 → `plan`），YOLO 为 `--dangerously-skip-permissions`；headless 无人审核，需要审核的工具会被拒绝、本轮继续。Console 用官方脚本安装到 `~/.local/bin/agy`，之后由 agy 自行后台更新；首次需在本机终端运行 `agy` 用 Google 账号登录。
 - **Orchestrations** — 通过持久 DAG 跨 Agent/Project 分派任务，支持依赖输出传递、并发上限、失败阻断、取消和 daemon 重启恢复。
 
 ## 架构

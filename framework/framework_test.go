@@ -2,6 +2,7 @@ package framework
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,9 +14,11 @@ import (
 
 func TestCatalogHasKnownFrameworks(t *testing.T) {
 	want := map[string]KindType{
-		"claudecode": KindCLI,
-		"traecli":    KindCLI,
-		"deepagents": KindSDK,
+		"claudecode":  KindCLI,
+		"traecli":     KindCLI,
+		"doubao":      KindCLI,
+		"antigravity": KindCLI,
+		"deepagents":  KindSDK,
 	}
 	for kind, kt := range want {
 		spec, ok := Lookup(kind)
@@ -71,6 +74,21 @@ func TestTraeCatalogIsInternalAndPlatformLimited(t *testing.T) {
 	}
 	if got := strings.Join(spec.UpdateCommand, " "); got != "traecli update" {
 		t.Fatalf("TRAE update command = %q", got)
+	}
+}
+
+func TestAntigravityInstallsWithOfficialScriptAndSelfUpdates(t *testing.T) {
+	spec, ok := Lookup("antigravity")
+	if !ok || spec.Bin != "agy" || !spec.Supported || !spec.InstallSupported {
+		t.Fatalf("antigravity = %+v", spec)
+	}
+	if got := strings.Join(spec.InstallCommand, " "); !strings.Contains(got, "https://antigravity.google/cli/install.sh") {
+		t.Fatalf("install command = %q", got)
+	}
+	// agy updates itself as it runs and has no documented update or uninstall
+	// command, so AgentMux must not offer one.
+	if spec.UpdateSupported || spec.UninstallSupported || len(spec.UpdateCommand) > 0 {
+		t.Fatalf("antigravity must leave updates to agy: %+v", spec)
 	}
 }
 
@@ -180,6 +198,11 @@ func TestClassifyFrameworkAuth(t *testing.T) {
 		{"codex", "Not logged in", os.ErrNotExist, AuthStateUnauthenticated},
 		{"cursor", "Authenticated", nil, AuthStateAuthenticated},
 		{"cursor", "unrecognized output", nil, AuthStateUnknown},
+		{"doubao", "用户 ID：123456\n设备 ID：789\n", nil, AuthStateAuthenticated},
+		{"doubao", "当前未登录，请运行 `doubao login` 登录\n", errors.New("exit status 1"), AuthStateUnauthenticated},
+		{"doubao", "登录状态已失效。请运行 `doubao login` 后重试。", nil, AuthStateUnauthenticated},
+		{"doubao", "检测到保存的会话，但尚未进行在线验证；当前无法确认登录状态。", nil, AuthStateUnknown},
+		{"doubao", "用户 ID：123456", errors.New("exit status 1"), AuthStateUnknown},
 	}
 	for _, test := range tests {
 		if got := classifyFrameworkAuth(test.kind, []byte(test.output), test.err); got != test.want {
@@ -205,6 +228,28 @@ exit 2
 	status := CheckAuth(context.Background(), "traecli")
 	if status.State != AuthStateAuthenticated || !status.LoginSupported {
 		t.Fatalf("TRAE auth = %+v", status)
+	}
+}
+
+func TestCheckDoubaoAuthReadsNativeStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script test")
+	}
+	bin := t.TempDir()
+	writeFrameworkExecutable(t, filepath.Join(bin, "doubao"), `#!/bin/sh
+if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
+  printf '用户 ID：4242\n设备 ID：99\n'
+  exit 0
+fi
+exit 2
+`)
+	t.Setenv("PATH", bin)
+	status := CheckAuth(context.Background(), "doubao")
+	if status.State != AuthStateAuthenticated || status.LoginSupported || !status.LogoutSupported {
+		t.Fatalf("Doubao auth = %+v", status)
+	}
+	if status.Account == nil || status.Account.UserID != "4242" {
+		t.Fatalf("Doubao account = %+v", status.Account)
 	}
 }
 

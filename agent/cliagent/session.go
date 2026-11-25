@@ -152,6 +152,9 @@ func (s *session) Send(ctx context.Context, text string) (<-chan *core.Event, er
 	if nativeSessionID := s.currentNativeSessionID(); nativeSessionID != "" && s.agent.spec.ResumeArgs != nil {
 		args = s.agent.spec.ResumeArgs(nativeSessionID, text, s.agent.systemPrompt, model, settings.ApprovalMode)
 	}
+	if s.agent.spec.SettingsArgs != nil {
+		args = append(args, s.agent.spec.SettingsArgs(settings)...)
+	}
 
 	bin := s.agent.spec.Binary
 	if p, err := exec.LookPath(bin); err == nil {
@@ -204,6 +207,7 @@ func (s *session) Send(ctx context.Context, text string) (<-chan *core.Event, er
 		return nil, err
 	}
 
+	mapLine := s.outputMapper()
 	go func() {
 		defer close(out)
 		sc := bufio.NewScanner(stdout)
@@ -213,7 +217,7 @@ func (s *session) Send(ctx context.Context, text string) (<-chan *core.Event, er
 			if s.agent.spec.SessionIDFromLine != nil {
 				s.rememberNativeSessionID(s.agent.spec.SessionIDFromLine(line))
 			}
-			for _, ev := range s.mapOutputLine(line) {
+			for _, ev := range mapLine(line) {
 				emit(ev)
 			}
 		}
@@ -340,6 +344,14 @@ func (s *session) processMetadata(lifecycle string) map[string]string {
 		metadata["runtime"] = runtime
 	}
 	return metadata
+}
+
+// outputMapper returns the stdout mapper for one turn.
+func (s *session) outputMapper() EventMapper {
+	if s.agent.spec.NewEventMapper != nil {
+		return s.agent.spec.NewEventMapper()
+	}
+	return s.mapOutputLine
 }
 
 func (s *session) mapOutputLine(line []byte) []*core.Event {

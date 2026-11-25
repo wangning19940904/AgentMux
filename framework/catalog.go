@@ -202,6 +202,26 @@ var catalog = []Spec{
 		Note: "DeepSeek Harness (developer preview); set DEEPSEEK_API_KEY in the Agent environment or $DSH_HOME/.env",
 	},
 	{
+		Kind: "doubao", Display: "Doubao CLI", Company: "ByteDance", KindType: KindCLI,
+		Bin: "doubao", VersionArgs: []string{"--version"},
+		NPMPackage: "@bytedance/doubao-cli", UpdateCommand: []string{"doubao", "update"},
+		LatestURL:        "https://registry.npmjs.org/@bytedance/doubao-cli/latest",
+		InstallSupported: true, InstallRequiresNPM: true, UpdateSupported: true, UninstallSupported: true,
+		Supported: true,
+		Note:      "Doubao CLI; run `doubao login` and scan the QR code with a Doubao enterprise account",
+	},
+	{
+		Kind: "antigravity", Display: "Antigravity CLI", Company: "Google", KindType: KindCLI,
+		Bin: "agy", VersionArgs: []string{"--version"},
+		// The installer puts agy in ~/.local/bin and exits early when it is
+		// already there. agy then updates itself in the background as it runs,
+		// so AgentMux offers no update or uninstall of its own.
+		InstallCommand:   []string{"bash", "-c", "curl -fsSL https://antigravity.google/cli/install.sh | bash"},
+		InstallSupported: true, InstallPlatforms: []string{"darwin", "linux"},
+		Supported: true,
+		Note:      "Google Antigravity CLI (agy); updates itself. Run `agy` once in a terminal to sign in with Google",
+	},
+	{
 		Kind: "deepagents", Display: "DeepAgents", Company: "LangChain", KindType: KindSDK,
 		Language: "python", Packages: []string{"deepagents", "langgraph"},
 		EnvRequired: []string{"OPENAI_API_KEY"}, Supported: false,
