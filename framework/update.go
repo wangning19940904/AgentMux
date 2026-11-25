@@ -96,18 +96,23 @@ func checkUpdate(ctx context.Context, kind string, settings InstallSettings, fre
 }
 
 // unrunnableCLIError explains an installed CLI whose version command fails,
-// such as a link left pointing at a binary that is gone, with the last line
-// of what the command printed: that is where tracebacks and shells put the
+// such as a link left pointing at a binary that is gone. It names the
+// executable that ran, since another copy earlier on PATH can hide the one an
+// update just replaced, and quotes the line of the output that states the
 // cause.
 func unrunnableCLIError(spec Spec, status Status) string {
 	if status.Version != "" {
 		return fmt.Sprintf("could not parse installed version from %q", status.Version)
 	}
 	command := strings.TrimSpace(spec.Bin + " " + strings.Join(versionArgs(spec), " "))
-	if reason := lastNonEmptyLine(status.Detail); reason != "" {
-		return fmt.Sprintf("%s is installed but `%s` fails: %s", spec.Display, command, reason)
+	subject := spec.Display + " is installed"
+	if status.Path != "" {
+		subject = fmt.Sprintf("%s is installed at %s", spec.Display, status.Path)
 	}
-	return fmt.Sprintf("%s is installed but `%s` printed no version", spec.Display, command)
+	if reason := failureReason(status.Detail); reason != "" {
+		return fmt.Sprintf("%s but `%s` fails: %s", subject, command, reason)
+	}
+	return fmt.Sprintf("%s but `%s` printed no version", subject, command)
 }
 
 func versionArgs(spec Spec) []string {
@@ -117,17 +122,38 @@ func versionArgs(spec Spec) []string {
 	return spec.VersionArgs
 }
 
-func lastNonEmptyLine(text string) string {
+var (
+	// nodeVersionFooterRE matches the line Node prints after an uncaught
+	// exception, such as "Node.js v24.13.0". It says nothing about the cause.
+	nodeVersionFooterRE = regexp.MustCompile(`^Node\.js v\d+(\.\d+)*$`)
+	// stackFrameRE matches a Node stack frame ("at fn (file:1:2)").
+	stackFrameRE = regexp.MustCompile(`^at \S`)
+	// errorLineRE matches the line naming an exception, as Node and Python
+	// print it: "Error: ...", "TypeError [ERR_X]: ...", "ModuleNotFoundError: ...".
+	errorLineRE = regexp.MustCompile(`^([A-Za-z_$][\w$.]*)?(Error|Exception)( \[[A-Z0-9_]+\])?: \S`)
+)
+
+// failureReason picks the line of a failed command's output that states the
+// cause. An exception line wins: Python prints it last, but Node prints it
+// above the stack trace and then its own version. Otherwise it is the last
+// line, where shells put the cause, skipping Node's footer and stack frames.
+func failureReason(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
+	reason := ""
 	for index := len(lines) - 1; index >= 0; index-- {
-		if line := strings.TrimSpace(lines[index]); line != "" {
-			if len(line) > 300 {
-				line = line[:300] + "…"
-			}
-			return line
+		line := strings.TrimSpace(lines[index])
+		if errorLineRE.MatchString(line) {
+			reason = line
+			break
+		}
+		if reason == "" && line != "" && !nodeVersionFooterRE.MatchString(line) && !stackFrameRE.MatchString(line) {
+			reason = line
 		}
 	}
-	return ""
+	if len(reason) > 300 {
+		reason = reason[:300] + "…"
+	}
+	return reason
 }
 
 func frameworkUpdateAvailable(spec Spec, latest, current string) bool {
