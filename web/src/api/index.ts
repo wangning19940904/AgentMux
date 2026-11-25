@@ -9,7 +9,7 @@ export * from "./fleet";
 export * from "./mailbox";
 export * from "./frameworkOperations";
 export * from "./diagnostics";
-import { activeMachineScope, activeRemoteID, fleetMonitorQuery, fleetQuery, get, getChecked, getLocal, post, put, putChecked, putLocal, postChecked, postProgress, postQuery, postQueryChecked, del, delChecked } from "./client";
+import { activeMachineScope, activeRemoteID, APIError, fleetMonitorQuery, fleetQuery, get, getChecked, getLocal, post, put, putChecked, putLocal, postChecked, postProgress, postQuery, postQueryChecked, del, delChecked } from "./client";
 import type { Targeted } from "./fleet";
 import { fleetCall, fleetGet, fleetMode, fleetReadArray, fleetReadValues, interactiveFleetGet, operationFor, singleTargetID, writeTargetIDs } from "./fleet";
 import { observationGet, observationPost } from "./observability";
@@ -31,6 +31,7 @@ import type {
   SuperAgent,
   SuperAgentActivity,
   SuperAgentWork,
+  SuperAgentWorkHistory,
   MachineWork,
   SuperAgentPlan,
   SuperAgentReport,
@@ -1110,6 +1111,25 @@ export const api = {
       return machines;
     }));
     return answers.flat();
+  },
+  // A page of one machine's finished work, newest first: after is the next
+  // of the page before, or "" for the first. null when the machine is on a
+  // build without history.
+  superAgentWorkHistory: async (targetID: string, after: string): Promise<SuperAgentWorkHistory | null> => {
+    const path = `/api/v1/super-agents/work/history?after=${encodeURIComponent(after)}`;
+    if (!fleetMode()) {
+      try {
+        return await getChecked<SuperAgentWorkHistory>(path);
+      } catch (error) {
+        if (error instanceof APIError && [404, 405].includes(error.status)) return null;
+        throw error;
+      }
+    }
+    const batch = await fleetMonitorQuery<SuperAgentWorkHistory>([{ key: "history", path }], [targetID]);
+    const response = operationFor<SuperAgentWorkHistory>(batch.targets[0]?.responses ?? [], "history");
+    if (response?.ok && response.data) return response.data;
+    if (response && [404, 405].includes(response.status)) return null;
+    throw new Error(response?.error || "unavailable");
   },
   approveSuperAgentPlan: (agentID: string, planID: string, remember: boolean) =>
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/approve", { agent_id: agentID, plan_id: planID, remember }),

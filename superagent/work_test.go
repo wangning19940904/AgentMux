@@ -3,6 +3,7 @@ package superagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -177,5 +178,91 @@ func TestWorkLinksTicketsEventsAndFollowUpsIntoChains(t *testing.T) {
 				t.Fatalf("loose = %+v: a follow-up that names no Ticket comes from the one its event concerned", timer)
 			}
 		}
+	}
+}
+
+func TestWorkHistoryPagesThroughFinishedTicketsNewestFirst(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	now := *h.clock
+	agentID := h.agent.ID
+	day := 24 * time.Hour
+
+	for _, trigger := range []core.SuperAgentTrigger{
+		{ID: "tr_a", DedupeKey: "a", SuperAgentID: agentID, ThreadKey: "chat:a", ActorName: "Alice", Text: "first request", Disposition: core.SuperAgentDispositionAccepted, TicketID: "tk_a", ReceivedAt: now.Add(-10*day - 30*time.Minute)},
+		// Read a month before its Ticket started: outside the events a page
+		// reads, so it is read on its own.
+		{ID: "tr_b", DedupeKey: "b", SuperAgentID: agentID, ThreadKey: "chat:b", ActorName: "Bob", Text: "old request", Disposition: core.SuperAgentDispositionAccepted, TicketID: "tk_b", ReceivedAt: now.Add(-30 * day)},
+		{ID: "tr_c", DedupeKey: "c", SuperAgentID: agentID, ThreadKey: "chat:c", Text: "third request", Disposition: core.SuperAgentDispositionAccepted, TicketID: "tk_c", ReceivedAt: now.Add(-2 * day)},
+		{ID: "tr_c_more", DedupeKey: "c2", SuperAgentID: agentID, ThreadKey: "chat:c", ActorName: "Carol", Text: "and the docs", Disposition: core.SuperAgentDispositionFollowUp, TicketID: "tk_c", ReceivedAt: now.Add(-2*day + time.Hour)},
+	} {
+		if _, err := h.store.InsertSuperAgentTrigger(ctx, trigger); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finished := func(id, trigger string, created time.Time) core.SuperAgentTicket {
+		return core.SuperAgentTicket{ID: id, SuperAgentID: agentID, TriggerID: trigger, Title: id, Status: core.SuperAgentTicketReady, CreatedAt: created, FinishedAt: created.Add(2 * time.Hour), UpdatedAt: created.Add(2 * time.Hour)}
+	}
+	for _, ticket := range []core.SuperAgentTicket{
+		finished("tk_a", "tr_a", now.Add(-10*day)),
+		finished("tk_b", "tr_b", now.Add(-5*day)),
+		finished("tk_c", "tr_c", now.Add(-2*day)),
+		finished("tk_d", "", now.Add(-time.Hour)),
+		{ID: "tk_running", SuperAgentID: agentID, Title: "in hand", Status: core.SuperAgentTicketRunning, CreatedAt: now.Add(-20 * day), UpdatedAt: now},
+	} {
+		if err := h.store.UpsertSuperAgentTicket(ctx, ticket); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, timer := range []core.SuperAgentTimer{
+		{ID: "tm_c", SuperAgentID: agentID, Status: core.SuperAgentTimerDone, ThreadKey: "chat:c", TicketID: "tk_c", Note: "check the docs", DueAt: now.Add(-day), FiredAt: now.Add(-day), CreatedAt: now.Add(-2*day + 30*time.Minute), UpdatedAt: now.Add(-day)},
+		// Set in the same hours on another thread, for no Ticket here.
+		{ID: "tm_elsewhere", SuperAgentID: agentID, Status: core.SuperAgentTimerDone, ThreadKey: "chat:z", Note: "unrelated", DueAt: now.Add(-day), CreatedAt: now.Add(-2*day + 40*time.Minute), UpdatedAt: now.Add(-day)},
+	} {
+		if err := h.store.UpsertSuperAgentTimer(ctx, timer); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ids := func(history *WorkHistory) []string {
+		var out []string
+		for _, ticket := range history.Tickets {
+			out = append(out, ticket.ID)
+		}
+		return out
+	}
+	first, err := h.service.WorkHistory(ctx, "", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(first); len(got) != 2 || got[0] != "tk_d" || got[1] != "tk_c" || first.Next == "" {
+		t.Fatalf("first page = %v next %q: the newest finished Tickets, none in hand", got, first.Next)
+	}
+	if request := first.Tickets[1].Request; request != "third request" {
+		t.Fatalf("request = %q", request)
+	}
+	if len(first.Events) != 1 || first.Events[0].ID != "tr_c_more" {
+		t.Fatalf("events = %+v", first.Events)
+	}
+	if len(first.Timers) != 1 || first.Timers[0].ID != "tm_c" || first.Timers[0].TicketTitle != "tk_c" {
+		t.Fatalf("timers = %+v: only the follow-ups of shown Tickets", first.Timers)
+	}
+
+	second, err := h.service.WorkHistory(ctx, first.Next, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(second); len(got) != 2 || got[0] != "tk_b" || got[1] != "tk_a" || second.Next != "" {
+		t.Fatalf("second page = %v next %q", got, second.Next)
+	}
+	if old := second.Tickets[0]; old.Request != "old request" || old.RequesterName != "Bob" {
+		t.Fatalf("old = %+v: a request older than the page's events is still found", old)
+	}
+	if len(second.Timers) != 0 || len(second.Events) != 0 {
+		t.Fatalf("second page timers %+v events %+v", second.Timers, second.Events)
+	}
+
+	if _, err := h.service.WorkHistory(ctx, "not-a-cursor", 2); !errors.Is(err, ErrBadHistoryCursor) {
+		t.Fatalf("bad cursor err = %v", err)
 	}
 }

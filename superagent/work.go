@@ -126,7 +126,7 @@ func (s *Service) Work(ctx context.Context) (*Work, error) {
 		}
 	}
 
-	timers := map[string]core.SuperAgentTimer{}
+	var timerList []core.SuperAgentTimer
 	for _, agent := range agents {
 		set, err := s.store.ListActiveSuperAgentTimers(ctx, agent.ID)
 		if err != nil {
@@ -136,11 +136,7 @@ func (s *Service) Work(ctx context.Context) (*Work, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, timer := range append(set, finished...) {
-			timer.Reply = nil
-			timers[timer.ID] = timer
-			work.Timers = append(work.Timers, TimerSummary{SuperAgentTimer: timer, SuperAgentName: agent.Name})
-		}
+		timerList = append(timerList, append(set, finished...)...)
 	}
 
 	// The newest events of each agent with something to show say where its
@@ -149,7 +145,7 @@ func (s *Service) Work(ctx context.Context) (*Work, error) {
 	for _, ticket := range tickets {
 		busy[ticket.SuperAgentID] = true
 	}
-	for _, timer := range timers {
+	for _, timer := range timerList {
 		busy[timer.SuperAgentID] = true
 	}
 	events := map[string]core.SuperAgentTrigger{}
@@ -164,6 +160,25 @@ func (s *Service) Work(ctx context.Context) (*Work, error) {
 		for _, trigger := range triggers {
 			events[trigger.ID] = trigger
 		}
+	}
+	if err := s.assembleWork(ctx, work, names, tickets, timerList, events); err != nil {
+		return nil, err
+	}
+	return work, nil
+}
+
+// assembleWork fills a page with Tickets, follow-ups and the events they
+// came from: each Ticket's request, the older Tickets its chain needs, and
+// what reached its worker later. tickets gains the Tickets that join.
+func (s *Service) assembleWork(ctx context.Context, work *Work, names map[string]string, tickets map[string]core.SuperAgentTicket, timerList []core.SuperAgentTimer, events map[string]core.SuperAgentTrigger) error {
+	timers := map[string]core.SuperAgentTimer{}
+	for _, timer := range timerList {
+		if _, seen := timers[timer.ID]; seen {
+			continue
+		}
+		timer.Reply = nil
+		timers[timer.ID] = timer
+		work.Timers = append(work.Timers, TimerSummary{SuperAgentTimer: timer, SuperAgentName: names[timer.SuperAgentID]})
 	}
 	// origin is the Ticket and the follow-up a Ticket was started from, when
 	// an event from AgentMux started it.
@@ -227,7 +242,7 @@ func (s *Service) Work(ctx context.Context) (*Work, error) {
 		for _, id := range missing {
 			ticket, err := s.store.GetSuperAgentTicket(ctx, id)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if _, known := names[ticketAgent(ticket)]; !known || linked >= maxLinkedTickets {
 				missed[id] = true
@@ -311,7 +326,7 @@ func (s *Service) Work(ctx context.Context) (*Work, error) {
 	if extra := len(work.Events) - maxWorkEvents; extra > 0 {
 		work.Events = work.Events[extra:]
 	}
-	return work, nil
+	return nil
 }
 
 // eventSubject is the Ticket an event from AgentMux is about and the

@@ -5,6 +5,7 @@ import { confirmAction } from "../components/ConfirmDialog";
 import { usePolling } from "../hooks/usePolling";
 import { useI18n } from "../i18n";
 import { ticketStatusClass, timerStatusClass } from "./superAgentCards";
+import { useWorkHistory } from "./useWorkHistory";
 import { nodeDomID, WorkGraph } from "./WorkGraph";
 import {
   boardCounts,
@@ -15,6 +16,7 @@ import {
   isActiveTicket,
   ticketSince,
   timerTitle,
+  withHistory,
   workAgents,
   type TaskBoard,
   type TaskNode,
@@ -100,10 +102,18 @@ export function WorkPanel() {
   // The follow-up whose details are open, by timerKey.
   const [openTimer, setOpenTimer] = useState("");
 
-  const all = useMemo(() => flattenWork(machines.data ?? []), [machines.data]);
+  const live = useMemo(() => flattenWork(machines.data ?? []), [machines.data]);
+  // The machines whose work loaded, for reading their history.
+  const answered = useMemo(() => (machines.data ?? []).filter((machine) => machine.work).map((machine) => ({ target_id: machine.target_id || "local", target_name: machine.target_name })), [machines.data]);
+  const shownTickets = useRef(new Set<string>());
+  const history = useWorkHistory(answered, (key) => shownTickets.current.has(key));
+  const past = useMemo(() => flattenWork(history.loaded), [history.loaded]);
+  const all = useMemo(() => withHistory(live, past), [live, past]);
+  shownTickets.current = new Set(all.tickets.map((ticket) => `${ticket.target_id}::${ticket.id}`));
   const agents = useMemo(() => workAgents(all), [all]);
   const board = useMemo(() => filterBoard(buildTasks(all), { agent, query }), [all, agent, query]);
-  const counts = boardCounts(board);
+  // The counts are of the work in hand, however much history is loaded.
+  const counts = boardCounts(useMemo(() => filterBoard(buildTasks(live), { agent, query }), [live, agent, query]));
   const activeTasks = board.tasks.filter((task) => task.active);
   const finishedTasks = board.tasks.filter((task) => !task.active);
   const setTimers = board.timers.filter(({ timer }) => timer.status === "active");
@@ -144,6 +154,13 @@ export function WorkPanel() {
     : t(`superAgents.kind.${item.source_kind || "console"}`);
 
   const isOpen = (task: WorkTask) => opened[task.key] ?? task.active;
+
+  // Opening the finished tasks the first time reads the newest page of
+  // history; later pages load on request.
+  function toggleFinished(open: boolean) {
+    setShowFinished(open);
+    if (open && !history.started && !history.loading && answered.length > 0) void history.loadMore();
+  }
 
   // reveal opens a task and selects one of its steps, for a follow-up that
   // points back at where it came from.
@@ -551,12 +568,21 @@ export function WorkPanel() {
             <div className="surface-body work-task-list">
               {activeTasks.length === 0 && <p className="muted">{t("work.noActiveTasks")}</p>}
               {activeTasks.map(taskCard)}
-              {finishedTasks.length > 0 && (
-                <details className="work-finished" open={showFinished} onToggle={(event) => setShowFinished(event.currentTarget.open)}>
-                  <summary><ChevronDown size={13} /> {t("work.finishedTasks", { count: finishedTasks.length })}</summary>
-                  <div className="work-task-list">{finishedTasks.map(taskCard)}</div>
-                </details>
-              )}
+              <details className="work-finished" open={showFinished} onToggle={(event) => toggleFinished(event.currentTarget.open)}>
+                <summary><ChevronDown size={13} /> {t("work.finishedTasks", { count: finishedTasks.length })}</summary>
+                {finishedTasks.length > 0 && <div className="work-task-list">{finishedTasks.map(taskCard)}</div>}
+                <div className="work-history-more">
+                  {history.error && <span className="error" role="alert">{t("work.historyError", { error: history.error })}</span>}
+                  {history.done
+                    ? <span className="muted">{finishedTasks.length > 0 ? t("work.historyEnd") : t("work.noFinishedTasks")}</span>
+                    : (
+                      <button type="button" className="ghost-action" disabled={history.loading || answered.length === 0} onClick={() => void history.loadMore()}>
+                        {history.loading ? t("work.historyLoading") : t("work.loadOlder")}
+                      </button>
+                    )}
+                  {!history.done && (query.trim() || agent) && <small className="muted">{t("work.historyFilterHint")}</small>}
+                </div>
+              </details>
             </div>
           </section>
 

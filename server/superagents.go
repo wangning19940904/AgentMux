@@ -87,6 +87,7 @@ func (s *Server) registerSuperAgentRoutes() {
 	s.mux.HandleFunc("GET /api/v1/super-agents/activity", s.handleSuperAgentActivity)
 	s.mux.HandleFunc("GET /api/v1/super-agents/tickets", s.handleSuperAgentTickets)
 	s.mux.HandleFunc("GET /api/v1/super-agents/work", s.handleSuperAgentWork)
+	s.mux.HandleFunc("GET /api/v1/super-agents/work/history", s.handleSuperAgentWorkHistory)
 	s.registerDispatchRoutes()
 	// Workers this machine keeps for agents that live on another machine.
 	s.mux.HandleFunc("POST /api/v1/super-agents/workers/launch", s.handleHostedWorkerLaunch)
@@ -677,6 +678,27 @@ func (s *Server) handleSuperAgentWork(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, work)
+}
+
+// handleSuperAgentWorkHistory lists a page of finished work, newest first:
+// after is the next of the page before, and limit how many Tickets a page
+// starts from.
+func (s *Server) handleSuperAgentWorkHistory(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperAgents(w) {
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	history, err := s.superAgents.WorkHistory(r.Context(), r.URL.Query().Get("after"), limit)
+	if errors.Is(err, superagent.ErrBadHistoryCursor) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, history)
 }
 
 // handleHostedWorkerLaunch keeps a worker here for an agent that lives on

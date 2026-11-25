@@ -120,6 +120,17 @@ func (m *memoryStore) ListSuperAgentTriggers(context.Context, string, int) ([]co
 	defer m.mu.Unlock()
 	return slices.Clone(m.triggers), nil
 }
+func (m *memoryStore) ListSuperAgentTriggersBetween(_ context.Context, id string, from, to time.Time, _ int) ([]core.SuperAgentTrigger, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []core.SuperAgentTrigger{}
+	for _, trigger := range m.triggers {
+		if trigger.SuperAgentID == id && !trigger.ReceivedAt.Before(from) && !trigger.ReceivedAt.After(to) {
+			out = append(out, trigger)
+		}
+	}
+	return out, nil
+}
 func (m *memoryStore) UpsertSuperAgentTicket(_ context.Context, ticket core.SuperAgentTicket) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -167,6 +178,22 @@ func (m *memoryStore) ListSuperAgentTicketsByStatus(_ context.Context, statuses 
 	}
 	return out, nil
 }
+func (m *memoryStore) ListFinishedSuperAgentTickets(_ context.Context, afterCreated time.Time, afterID string, limit int) ([]core.SuperAgentTicket, error) {
+	out := []core.SuperAgentTicket{}
+	for _, ticket := range m.allTickets() {
+		if ticket.Status == core.SuperAgentTicketQueued || ticket.Status == core.SuperAgentTicketRunning {
+			continue
+		}
+		if afterID != "" && !ticket.CreatedAt.Before(afterCreated) && (!ticket.CreatedAt.Equal(afterCreated) || ticket.ID <= afterID) {
+			continue
+		}
+		out = append(out, ticket)
+	}
+	slices.SortStableFunc(out, func(a, b core.SuperAgentTicket) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
+	return out[:min(len(out), limit)], nil
+}
 func (m *memoryStore) UpsertSuperAgentTimer(_ context.Context, timer core.SuperAgentTimer) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -210,6 +237,11 @@ func (m *memoryStore) ListActiveSuperAgentTimers(_ context.Context, id string) (
 func (m *memoryStore) ListFinishedSuperAgentTimers(_ context.Context, id string, since time.Time, _ int) ([]core.SuperAgentTimer, error) {
 	return m.timersWhere(func(timer core.SuperAgentTimer) bool {
 		return timer.SuperAgentID == id && timer.Status != core.SuperAgentTimerActive && !timer.UpdatedAt.Before(since)
+	}), nil
+}
+func (m *memoryStore) ListSuperAgentTimersCreatedBetween(_ context.Context, id string, from, to time.Time, _ int) ([]core.SuperAgentTimer, error) {
+	return m.timersWhere(func(timer core.SuperAgentTimer) bool {
+		return timer.SuperAgentID == id && !timer.CreatedAt.Before(from.Truncate(time.Second)) && !timer.CreatedAt.After(to)
 	}), nil
 }
 func (m *memoryStore) CountSuperAgentTimersFired(_ context.Context, id string, since time.Time) (int, error) {

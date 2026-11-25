@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -173,6 +174,66 @@ func TestSuperAgentPersistence(t *testing.T) {
 
 // A database can already hold a different migration at a neighboring version.
 // The super_agents tables must still appear, or the daemon cannot start.
+func TestSuperAgentHistoryQueries(t *testing.T) {
+	st := openPostgresIntegrationStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 11, 3, 1, 2, 3, 0, time.UTC)
+	for index, ticket := range []core.SuperAgentTicket{
+		{ID: "tk_b", Status: core.SuperAgentTicketReady, CreatedAt: now},
+		// Created at the same moment: the id decides the order.
+		{ID: "tk_a", Status: core.SuperAgentTicketFailed, CreatedAt: now},
+		{ID: "tk_old", Status: core.SuperAgentTicketReady, CreatedAt: now.Add(-time.Hour)},
+		{ID: "tk_new", Status: core.SuperAgentTicketStopped, CreatedAt: now.Add(time.Hour)},
+		{ID: "tk_running", Status: core.SuperAgentTicketRunning, CreatedAt: now.Add(2 * time.Hour)},
+		{ID: "tk_queued", Status: core.SuperAgentTicketQueued, CreatedAt: now.Add(-2 * time.Hour)},
+	} {
+		ticket.SuperAgentID = []string{"sa", "other"}[index%2]
+		if err := st.UpsertSuperAgentTicket(ctx, ticket); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := func(tickets []core.SuperAgentTicket) (out []string) {
+		for _, ticket := range tickets {
+			out = append(out, ticket.ID)
+		}
+		return out
+	}
+	first, err := st.ListFinishedSuperAgentTickets(ctx, time.Time{}, "", 2)
+	if err != nil || len(first) != 2 || first[0].ID != "tk_new" || first[1].ID != "tk_a" {
+		t.Fatalf("first=%v err=%v", ids(first), err)
+	}
+	rest, err := st.ListFinishedSuperAgentTickets(ctx, first[1].CreatedAt, first[1].ID, 10)
+	if err != nil || len(rest) != 2 || rest[0].ID != "tk_b" || rest[1].ID != "tk_old" {
+		t.Fatalf("rest=%v err=%v: every agent's finished Tickets after the cursor, none in hand", ids(rest), err)
+	}
+
+	for index, at := range []time.Time{now.Add(-time.Hour), now, now.Add(time.Hour)} {
+		trigger := core.SuperAgentTrigger{
+			ID: fmt.Sprintf("tr%d", index), SuperAgentID: "sa", SourceID: "src", DedupeKey: fmt.Sprintf("d%d", index),
+			ThreadKey: "thread", Disposition: core.SuperAgentDispositionAccepted, ReceivedAt: at, UpdatedAt: at,
+		}
+		if _, err := st.InsertSuperAgentTrigger(ctx, trigger); err != nil {
+			t.Fatal(err)
+		}
+		timer := core.SuperAgentTimer{
+			ID: fmt.Sprintf("tm%d", index), SuperAgentID: "sa", Status: core.SuperAgentTimerDone, ThreadKey: "thread",
+			DueAt: at, CreatedAt: at, UpdatedAt: at,
+		}
+		if err := st.UpsertSuperAgentTimer(ctx, timer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if events, err := st.ListSuperAgentTriggersBetween(ctx, "sa", now.Add(-time.Hour), now, 10); err != nil || len(events) != 2 || events[0].ID != "tr1" || events[1].ID != "tr0" {
+		t.Fatalf("events=%+v err=%v", events, err)
+	}
+	if events, _ := st.ListSuperAgentTriggersBetween(ctx, "other", now.Add(-time.Hour), now, 10); len(events) != 0 {
+		t.Fatalf("another agent's events=%+v", events)
+	}
+	if timers, err := st.ListSuperAgentTimersCreatedBetween(ctx, "sa", now, now.Add(time.Hour), 10); err != nil || len(timers) != 2 || timers[0].ID != "tm2" || timers[1].ID != "tm1" {
+		t.Fatalf("timers=%+v err=%v", timers, err)
+	}
+}
+
 func TestSuperAgentMigrationRunsOnDatabaseWithVersion18Applied(t *testing.T) {
 	st := openPostgresIntegrationStore(t)
 	ctx := context.Background()
