@@ -469,3 +469,12 @@ path.work-arrow.link { fill: var(--work-link); }
   .work-timer-row { grid-template-columns: auto minmax(0, 1fr); }
   .work-timer-when { grid-column: 2; justify-items: start; }
 }
+
+.work-history-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 12px;
+}

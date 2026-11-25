@@ -53,6 +53,26 @@ export function flattenWork(machines: MachineWork[]): FleetWork {
   return out;
 }
 
+// withHistory adds loaded history to the work in hand. What the work in hand
+// says of a Ticket, follow-up or event wins: it is the newer of the two.
+export function withHistory(live: FleetWork, history: FleetWork): FleetWork {
+  const key = (item: { target_id: string; id: string }) => `${item.target_id}::${item.id}`;
+  const missing = <T extends { target_id: string; id: string }>(shown: T[], older: T[]) => {
+    const known = new Set(shown.map(key));
+    return older.filter((item) => !known.has(key(item)) && known.add(key(item)));
+  };
+  const tickets = missing(live.tickets, history.tickets);
+  const timers = missing(live.timers, history.timers);
+  const events = missing(live.events, history.events);
+  if (tickets.length + timers.length + events.length === 0) return live;
+  return {
+    ...live,
+    tickets: [...live.tickets, ...tickets],
+    timers: [...live.timers, ...timers],
+    events: [...live.events, ...events].sort((a, b) => stamp(a.received_at) - stamp(b.received_at)),
+  };
+}
+
 // The agents that appear anywhere on the page, for the agent filter.
 export function workAgents(work: FleetWork) {
   const agents = new Map<string, { key: string; name: string; target_id: string; target_name: string }>();

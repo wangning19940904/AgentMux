@@ -2204,6 +2204,13 @@ export interface SuperAgentWork {
   events?: SuperAgentWorkEvent[];
 }
 
+// SuperAgentWorkHistory is a page of one machine's finished work, newest
+// first, with the requests, events and follow-ups of its Tickets. next reads
+// the page after it; it is absent after the last.
+export interface SuperAgentWorkHistory extends SuperAgentWork {
+  next?: string;
+}
+
 // An event a router delivered to a Ticket that was already there: a later
 // message for its worker, or the result of the Ticket from_ticket_id names.
 export interface SuperAgentWorkEvent {

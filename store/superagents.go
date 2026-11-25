@@ -155,6 +155,36 @@ func (s *Store) ListSuperAgentTicketsByStatus(ctx context.Context, statuses ...s
 	return out, nil
 }
 
+// ListFinishedSuperAgentTickets returns the Tickets of every agent that are
+// neither queued nor running, the newest first. With a Ticket's creation
+// time and id it returns those that come after that Ticket in this order,
+// for reading the history a page at a time.
+func (s *Store) ListFinishedSuperAgentTickets(ctx context.Context, afterCreated time.Time, afterID string, limit int) ([]core.SuperAgentTicket, error) {
+	query := `SELECT data FROM super_agent_tickets WHERE status NOT IN (?,?)`
+	args := []any{core.SuperAgentTicketQueued, core.SuperAgentTicketRunning}
+	if afterID != "" {
+		created := formatControlTime(afterCreated)
+		query += ` AND (created_at<? OR (created_at=? AND id>?))`
+		args = append(args, created, created, afterID)
+	}
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY created_at DESC, id LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	return scanSuperAgentRows[core.SuperAgentTicket](rows)
+}
+
+// ListSuperAgentTriggersBetween returns an agent's events received between
+// two times, both included, the latest first.
+func (s *Store) ListSuperAgentTriggersBetween(ctx context.Context, superAgentID string, from, to time.Time, limit int) ([]core.SuperAgentTrigger, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT data FROM super_agent_triggers WHERE super_agent_id=? AND received_at>=? AND received_at<=?
+		ORDER BY received_at DESC, id LIMIT ?`, superAgentID, formatControlTime(from), formatControlTime(to), limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanSuperAgentRows[core.SuperAgentTrigger](rows)
+}
+
 // formatTimerTime writes a timer's times as whole seconds in UTC. Every value
 // then has the same width, so the text columns sort and compare as times.
 func formatTimerTime(value time.Time) string {
@@ -205,6 +235,17 @@ func (s *Store) ListActiveSuperAgentTimers(ctx context.Context, superAgentID str
 func (s *Store) ListFinishedSuperAgentTimers(ctx context.Context, superAgentID string, since time.Time, limit int) ([]core.SuperAgentTimer, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT data FROM super_agent_timers WHERE super_agent_id=? AND status<>? AND updated_at>=?
 		ORDER BY updated_at DESC, id LIMIT ?`, superAgentID, core.SuperAgentTimerActive, formatTimerTime(since), limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanSuperAgentRows[core.SuperAgentTimer](rows)
+}
+
+// ListSuperAgentTimersCreatedBetween returns an agent's timers set between
+// two times, both included, the latest first.
+func (s *Store) ListSuperAgentTimersCreatedBetween(ctx context.Context, superAgentID string, from, to time.Time, limit int) ([]core.SuperAgentTimer, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT data FROM super_agent_timers WHERE super_agent_id=? AND created_at>=? AND created_at<=?
+		ORDER BY created_at DESC, id LIMIT ?`, superAgentID, formatTimerTime(from), formatTimerTime(to), limit)
 	if err != nil {
 		return nil, err
 	}

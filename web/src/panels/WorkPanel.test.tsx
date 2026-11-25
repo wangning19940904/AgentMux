@@ -7,7 +7,7 @@ import type { MachineWork, SuperAgentWorkEvent, SuperAgentWorkTicket, SuperAgent
 import * as confirm from "../components/ConfirmDialog";
 import { I18nProvider } from "../i18n";
 import { WorkPanel } from "./WorkPanel";
-import { boardCounts, buildTasks, filterBoard, flattenWork, formatDuration, workAgents } from "./workModel";
+import { boardCounts, buildTasks, filterBoard, flattenWork, formatDuration, withHistory, workAgents } from "./workModel";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -237,7 +237,7 @@ it("shows each task's workers and stops one on the machine that keeps it", async
   expect(stop).toHaveBeenLastCalledWith("tk_q", "dev_2");
 
   const finished = container.querySelector<HTMLDetailsElement>(".work-finished")!;
-  expect(finished.textContent).toContain("Finished in the last 24 hours (1)");
+  expect(finished.textContent).toContain("Finished (1)");
   expect(finished.textContent).toContain("Answer Li");
   // A finished task keeps its flow closed until it is opened.
   expect(cardOf("Answer Li").querySelector(".work-graph")).toBeNull();
@@ -357,4 +357,61 @@ it("does not stop a ticket the operator declines to stop", async () => {
   await act(async () => buttonOf(nodeOf(cardOf("Fix the build"), "codex"), "停止").click());
   await settle();
   expect(stop).not.toHaveBeenCalled();
+});
+
+it("adds loaded history to the work in hand, which wins for a Ticket both carry", () => {
+  const live = flattenWork([{ target_id: "local", work: { routing: [], tickets: [ticket({ id: "tk_1", status: "running" })], timers: [] } }]);
+  const past = flattenWork([
+    { target_id: "local", work: { routing: [], tickets: [ticket({ id: "tk_1", status: "ready" }), ticket({ id: "tk_0", status: "ready", created_at: minutesAgo(3000) })], timers: [timer({ id: "tm_0", status: "done" })] } },
+    // The same id on another machine is another Ticket.
+    { target_id: "dev_2", work: { routing: [], tickets: [ticket({ id: "tk_1", status: "failed" })], timers: [] } },
+  ]);
+  const all = withHistory(live, past);
+  expect(all.tickets.map((item) => `${item.target_id}:${item.id}:${item.status}`)).toEqual(["local:tk_1:running", "dev_2:tk_1:failed", "local:tk_0:ready"]);
+  expect(all.timers.map((item) => item.id)).toEqual(["tm_0"]);
+  expect(withHistory(live, flattenWork([]))).toBe(live);
+});
+
+it("reads older finished tasks a page at a time when the finished tasks are opened", async () => {
+  const live: MachineWork[] = [{
+    target_id: "local", target_name: "Local machine",
+    work: {
+      routing: [], timers: [],
+      tickets: [
+        ticket({ id: "tk_run", title: "Fix the build" }),
+        ticket({ id: "tk_done", title: "Answer Li", status: "ready", finished_at: minutesAgo(30), created_at: minutesAgo(60) }),
+      ],
+    },
+  }];
+  const page = (tickets: SuperAgentWorkTicket[], next?: string) => ({ routing: [], timers: [], events: [], tickets, next });
+  vi.spyOn(api, "superAgentWork").mockResolvedValue(live);
+  const history = vi.spyOn(api, "superAgentWorkHistory").mockImplementation(async (_target, after) => ({
+    // The newest page holds only what the page already shows, so the next is read at once.
+    "": page([ticket({ id: "tk_done", title: "Answer Li", status: "ready", created_at: minutesAgo(60) })], "c1"),
+    c1: page([ticket({ id: "tk_old", title: "Migrate the database", status: "failed", created_at: minutesAgo(5 * 24 * 60) })], "c2"),
+    c2: page([ticket({ id: "tk_older", title: "Set up CI", status: "ready", created_at: minutesAgo(9 * 24 * 60) })]),
+  } as Record<string, ReturnType<typeof page>>)[after]);
+  await act(async () => root.render(<I18nProvider language="en"><WorkPanel /></I18nProvider>));
+  await settle();
+  expect(history).not.toHaveBeenCalled();
+
+  const finished = container.querySelector<HTMLDetailsElement>(".work-finished")!;
+  await act(async () => {
+    finished.open = true;
+    finished.dispatchEvent(new Event("toggle"));
+  });
+  await settle();
+  expect(history.mock.calls).toEqual([["local", ""], ["local", "c1"]]);
+  expect(finished.textContent).toContain("Finished (2)");
+  expect(finished.textContent).toContain("Migrate the database");
+  // The counts stay those of the work in hand.
+  expect(container.querySelector(".work-summary")?.textContent).not.toContain("failed");
+
+  await act(async () => buttonOf(finished, "Load older tasks").click());
+  await settle();
+  expect(history).toHaveBeenLastCalledWith("local", "c2");
+  expect(finished.textContent).toContain("Finished (3)");
+  expect(finished.textContent).toContain("Set up CI");
+  expect(finished.textContent).toContain("That is every finished task.");
+  expect(finished.textContent).not.toContain("Load older tasks");
 });

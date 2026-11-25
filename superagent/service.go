@@ -61,16 +61,19 @@ type Store interface {
 	GetSuperAgentTrigger(context.Context, string) (*core.SuperAgentTrigger, error)
 	ListPendingSuperAgentTriggers(context.Context, int) ([]core.SuperAgentTrigger, error)
 	ListSuperAgentTriggers(context.Context, string, int) ([]core.SuperAgentTrigger, error)
+	ListSuperAgentTriggersBetween(context.Context, string, time.Time, time.Time, int) ([]core.SuperAgentTrigger, error)
 	UpsertSuperAgentTicket(context.Context, core.SuperAgentTicket) error
 	GetSuperAgentTicket(context.Context, string) (*core.SuperAgentTicket, error)
 	ListSuperAgentTickets(context.Context, string, int) ([]core.SuperAgentTicket, error)
 	ListSuperAgentThreadTickets(context.Context, string, string) ([]core.SuperAgentTicket, error)
 	ListSuperAgentTicketsByStatus(context.Context, ...string) ([]core.SuperAgentTicket, error)
+	ListFinishedSuperAgentTickets(context.Context, time.Time, string, int) ([]core.SuperAgentTicket, error)
 	UpsertSuperAgentTimer(context.Context, core.SuperAgentTimer) error
 	GetSuperAgentTimer(context.Context, string) (*core.SuperAgentTimer, error)
 	ListDueSuperAgentTimers(context.Context, time.Time, int) ([]core.SuperAgentTimer, error)
 	ListActiveSuperAgentTimers(context.Context, string) ([]core.SuperAgentTimer, error)
 	ListFinishedSuperAgentTimers(context.Context, string, time.Time, int) ([]core.SuperAgentTimer, error)
+	ListSuperAgentTimersCreatedBetween(context.Context, string, time.Time, time.Time, int) ([]core.SuperAgentTimer, error)
 	CountSuperAgentTimersFired(context.Context, string, time.Time) (int, error)
 	GetSuperAgentSourceState(context.Context, string) (string, error)
 	SetSuperAgentSourceState(context.Context, string, string, string) error
