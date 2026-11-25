@@ -18,6 +18,8 @@ type Status struct {
 	Spec      Spec   `json:"spec"`
 	Installed bool   `json:"installed"`
 	Version   string `json:"version,omitempty"`
+	// Path is the executable the version command ran, when one was found.
+	Path string `json:"path,omitempty"`
 	// Detail carries a human-readable hint when detection is inconclusive.
 	Detail string `json:"detail,omitempty"`
 }
@@ -89,6 +91,7 @@ func detectWithTimeout(s Spec, timeout time.Duration) Status {
 			return st
 		}
 		st.Installed = true
+		st.Path = binary
 		fingerprint, cacheable := binaryFingerprint(binary)
 		if cacheable {
 			if version, ok := cachedVersion(s.Kind, fingerprint); ok {

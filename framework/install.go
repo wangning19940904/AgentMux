@@ -3,6 +3,7 @@ package framework
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,7 +15,21 @@ import (
 	"time"
 )
 
-const cliUpdateTimeout = 15 * time.Minute
+// cliUpdateTimeout bounds an install, update or uninstall command that has no
+// deadline of its own. Registry mirrors can take more than ten minutes to
+// serve a large platform package they have not cached yet (Codex's Linux
+// package is over 170 MB), and a stopped npm run achieves nothing.
+var cliUpdateTimeout = 45 * time.Minute
+
+// commandFailure describes a failed install, update or uninstall command,
+// saying so plainly when it ran out of time rather than reporting the signal
+// that stopped it.
+func commandFailure(action string, runCtx context.Context, command string, err error) string {
+	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+		return fmt.Sprintf("%s failed: `%s` did not finish in time and was stopped (%v)", action, command, err)
+	}
+	return fmt.Sprintf("%s failed: %v", action, err)
+}
 
 // InstallResult reports the outcome of an install attempt.
 type InstallResult struct {
@@ -163,12 +178,12 @@ func UninstallWithProgress(ctx context.Context, kind string, progress ProgressFu
 		runCtx, cancel = context.WithTimeout(ctx, cliUpdateTimeout)
 		defer cancel()
 	}
-	cmd := frameworkCommandContext(runCtx, command[0], command[1:]...)
+	cmd := packageManagerCommandContext(runCtx, command[0], command[1:]...)
 	cmd.Env = os.Environ()
 	out, err := cmd.CombinedOutput()
 	res.Log = string(out)
 	if err != nil {
-		res.Error = fmt.Sprintf("uninstall failed: %v", err)
+		res.Error = commandFailure("uninstall", runCtx, res.Command, err)
 		return res
 	}
 	reportProgress(progress, "verifying", "", 88)
@@ -228,7 +243,7 @@ func updateCLIWithProgress(ctx context.Context, spec Spec, check UpdateCheck, op
 				res.OK = true
 				return res
 			}
-			res.Error = fmt.Sprintf("update failed: %v", err)
+			res.Error = commandFailure("update", runCtx, res.Command, err)
 			if broken != "" {
 				// The package manager may have removed the old version and
 				// left a link to a binary that is gone (for example one
@@ -245,7 +260,7 @@ func updateCLIWithProgress(ctx context.Context, spec Spec, check UpdateCheck, op
 		out, err = runCLIUpdateCommand(runCtx, fallback.Argv, options.Output)
 		res.Log += string(out)
 		if err != nil {
-			res.Error = fmt.Sprintf("update failed: %v", err)
+			res.Error = commandFailure("update", runCtx, res.Command, err)
 			return res
 		}
 	}
@@ -317,7 +332,7 @@ func versionAdvancedAfterFailure(spec Spec, check UpdateCheck) (version string, 
 
 func runCLIUpdateCommand(ctx context.Context, command []string, output OutputFunc) ([]byte, error) {
 	run := func() ([]byte, error) {
-		cmd := frameworkCommandContext(ctx, command[0], command[1:]...)
+		cmd := packageManagerCommandContext(ctx, command[0], command[1:]...)
 		cmd.Env = cliUpdateEnvironment(os.Environ(), runtime.GOOS)
 		return runCommandOutput(cmd, output)
 	}
@@ -479,12 +494,12 @@ func installCLIWithProgress(ctx context.Context, spec Spec, options InstallOptio
 		runCtx, cancel = context.WithTimeout(ctx, cliUpdateTimeout)
 		defer cancel()
 	}
-	cmd := frameworkCommandContext(runCtx, command[0], command[1:]...)
+	cmd := packageManagerCommandContext(runCtx, command[0], command[1:]...)
 	cmd.Env = os.Environ()
 	out, err := runCommandOutput(cmd, options.Output)
 	res.Log = string(out)
 	if err != nil {
-		res.Error = fmt.Sprintf("install failed: %v", err)
+		res.Error = commandFailure("install", runCtx, res.Command, err)
 		return res
 	}
 
