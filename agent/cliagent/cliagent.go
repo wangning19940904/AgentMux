@@ -81,6 +81,14 @@ type Spec struct {
 	// EventMapper is the multi-event counterpart to Mapper. When both are set,
 	// EventMapper takes precedence.
 	EventMapper EventMapper
+	// NewEventMapper creates a per-turn EventMapper, for streams whose frames
+	// only make sense together (text deltas that build one reply). It takes
+	// precedence over EventMapper and Mapper.
+	NewEventMapper func() EventMapper
+	// SettingsArgs returns flags for runtime settings that Args has no slot
+	// for, such as a separate reasoning-effort flag. They are appended after
+	// Args or ResumeArgs, so only CLIs that parse flags in any order may use it.
+	SettingsArgs func(core.RuntimeSettings) []string
 	// NewStderrMapper creates a per-turn mapper for the CLI process's stderr.
 	// It is intentionally a factory so adapters can accumulate multiline
 	// diagnostics (for example a device-auth URL followed by a verification

@@ -11,6 +11,7 @@ const logos = {
   iflow: new URL("./runtime-logos/iflow.ico", import.meta.url).href,
   kimi: new URL("./runtime-logos/kimi.png", import.meta.url).href,
   deepagents: new URL("./runtime-logos/deepagents.png", import.meta.url).href,
+  doubao: new URL("../../components/model-logos/doubao-color.svg", import.meta.url).href,
 };
 
 const aliases: Record<string, keyof typeof logos> = {
@@ -31,6 +32,7 @@ const aliases: Record<string, keyof typeof logos> = {
   iflow: "iflow",
   kimi: "kimi",
   deepagents: "deepagents",
+  doubao: "doubao",
 };
 
 export function runtimeLogoURL(runtime: string): string | undefined {

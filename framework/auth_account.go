@@ -29,6 +29,9 @@ const maxAccountFieldLength = 200
 
 var cursorAccountPattern = regexp.MustCompile(`(?i)logged in as\s+(\S+)`)
 
+// doubaoUserIDPattern matches the "用户 ID：<id>" line of `doubao auth status`.
+var doubaoUserIDPattern = regexp.MustCompile(`用户\s*ID\s*[：:]\s*(\S+)`)
+
 // readFrameworkAccount extracts the signed-in account from the status output
 // the CLI already produced, or from the credential file it owns. Failures are
 // silent: account details are informational and never affect auth state.
@@ -43,6 +46,8 @@ func readFrameworkAccount(kind string, statusOutput []byte) *AuthAccount {
 		account = cursorAccount(statusOutput)
 	case "traecli":
 		account = traeAccount()
+	case "doubao":
+		account = doubaoAccount(statusOutput)
 	}
 	return account.normalized()
 }
@@ -194,4 +199,12 @@ func cleanAccountField(value string) string {
 		value = string(runes[:maxAccountFieldLength])
 	}
 	return value
+}
+
+func doubaoAccount(output []byte) AuthAccount {
+	match := doubaoUserIDPattern.FindStringSubmatch(authflow.StripControls(string(output)))
+	if match == nil {
+		return AuthAccount{}
+	}
+	return AuthAccount{UserID: match[1]}
 }

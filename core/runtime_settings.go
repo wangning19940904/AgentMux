@@ -473,6 +473,16 @@ func ApprovalModeValuesForRuntime(runtimeID string) []string {
 		// Headless DSH has nobody to answer a prompt, so manual approval cannot
 		// be enforced; each mode selects a permission preset instead.
 		return []string{ApprovalModeAutoEdit, ApprovalModePlan, ApprovalModeYolo}
+	case "antigravity", "agy":
+		// Headless agy cannot ask for a review: a tool that needs one is
+		// denied and the turn carries on. Each mode selects agy's own mode.
+		return []string{ApprovalModeManual, ApprovalModeAutoEdit, ApprovalModeAuto, ApprovalModePlan, ApprovalModeYolo}
+	case "doubao":
+		// Doubao's one-shot mode cannot ask anyone to confirm, so manual and
+		// auto end a turn that needs a confirmation instead of waiting:
+		// manual confirms any access outside the workspace, auto only risky
+		// actions, and yolo allows everything.
+		return []string{ApprovalModeManual, ApprovalModeAuto, ApprovalModeYolo}
 	case "kimi":
 		// Kimi's current --prompt transport always uses its non-interactive auto
 		// policy and rejects --yolo/--plan alongside --prompt.

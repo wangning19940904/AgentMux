@@ -10,6 +10,8 @@ const companies: Record<string, string> = {
   traecli: "ByteDance",
   iflow: "iFlow AI",
   kimi: "Moonshot AI",
+  doubao: "ByteDance",
+  antigravity: "Google",
   deepagents: "LangChain",
 };
 

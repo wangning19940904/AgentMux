@@ -8,6 +8,8 @@
 //	qoder   -p -f stream-json
 //	opencode run --format json
 //	iflow   -i -r -o
+//	doubao  -p --output-format stream-json
+//	agy     --prompt --output-format stream-json
 package cliagents
 
 import (
@@ -62,6 +64,12 @@ func init() {
 
 	// DeepSeek Harness: headless profile with newline-delimited run events.
 	registerDSH()
+
+	// ByteDance Doubao CLI: one-shot mode with stream-json output.
+	registerDoubao()
+
+	// Google Antigravity CLI: headless mode with stream-json output.
+	registerAntigravity()
 
 	// Kimi CLI.
 	register("kimi", "kimi", false, core.ApprovalModeAuto, func(p, _, _, _ string) []string {

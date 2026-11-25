@@ -28,14 +28,16 @@ type runtimeSpec struct {
 }
 
 var runtimeSpecs = map[string]runtimeSpec{
-	"claudecode": {Name: "claudecode", Binary: "claude", Args: claudeArgs},
-	"codex":      {Name: "codex", Binary: "codex", Args: modelArgs("--model")},
-	"cursor":     {Name: "cursor", Binary: "cursor-agent", Args: noArgs},
-	"gemini":     {Name: "gemini", Binary: "gemini", Args: modelArgs("--model")},
-	"qoder":      {Name: "qoder", Binary: "qodercli", Args: noArgs},
-	"opencode":   {Name: "opencode", Binary: "opencode", Args: noArgs},
-	"iflow":      {Name: "iflow", Binary: "iflow", Args: noArgs},
-	"kimi":       {Name: "kimi", Binary: "kimi", Args: noArgs},
+	"claudecode":  {Name: "claudecode", Binary: "claude", Args: claudeArgs},
+	"codex":       {Name: "codex", Binary: "codex", Args: modelArgs("--model")},
+	"cursor":      {Name: "cursor", Binary: "cursor-agent", Args: noArgs},
+	"gemini":      {Name: "gemini", Binary: "gemini", Args: modelArgs("--model")},
+	"qoder":       {Name: "qoder", Binary: "qodercli", Args: noArgs},
+	"opencode":    {Name: "opencode", Binary: "opencode", Args: noArgs},
+	"iflow":       {Name: "iflow", Binary: "iflow", Args: noArgs},
+	"kimi":        {Name: "kimi", Binary: "kimi", Args: noArgs},
+	"doubao":      {Name: "doubao", Binary: "doubao", Args: doubaoTerminalArgs},
+	"antigravity": {Name: "antigravity", Binary: "agy", Args: antigravityTerminalArgs},
 }
 
 func init() {
@@ -476,6 +478,48 @@ func modelArgs(flag string) func(core.RuntimeSettings) []string {
 		}
 		return []string{flag, settings.Model}
 	}
+}
+
+// doubaoTerminalArgs starts the Doubao CLI TUI with the selected settings.
+func doubaoTerminalArgs(settings core.RuntimeSettings) []string {
+	var args []string
+	if settings.Model != "" {
+		args = append(args, "--model", settings.Model)
+	}
+	if settings.ReasoningEffort != "" {
+		args = append(args, "--effort", settings.ReasoningEffort)
+	}
+	switch settings.ApprovalMode {
+	case core.ApprovalModeManual:
+		args = append(args, "--permission-mode", "ask_always")
+	case core.ApprovalModeAuto:
+		args = append(args, "--permission-mode", "ask_risky")
+	case core.ApprovalModeYolo:
+		args = append(args, "--permission-mode", "always_allow")
+	}
+	return args
+}
+
+// antigravityTerminalArgs starts the agy TUI with the selected settings.
+func antigravityTerminalArgs(settings core.RuntimeSettings) []string {
+	var args []string
+	if settings.Model != "" {
+		args = append(args, "--model="+settings.Model)
+	}
+	if settings.ReasoningEffort != "" {
+		args = append(args, "--effort="+settings.ReasoningEffort)
+	}
+	switch settings.ApprovalMode {
+	case core.ApprovalModeAutoEdit:
+		args = append(args, "--mode=accept-edits")
+	case core.ApprovalModeAuto:
+		args = append(args, "--mode=auto")
+	case core.ApprovalModePlan:
+		args = append(args, "--mode=plan")
+	case core.ApprovalModeYolo:
+		args = append(args, "--dangerously-skip-permissions")
+	}
+	return args
 }
 
 func claudeArgs(settings core.RuntimeSettings) []string {
