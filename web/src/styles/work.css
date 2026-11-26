@@ -470,11 +470,61 @@ path.work-arrow.link { fill: var(--work-link); }
   .work-timer-when { grid-column: 2; justify-items: start; }
 }
 
-.work-history-more {
+/* Finished tasks: a table of fixed columns, one line per task. */
+.work-history-status { font-size: 12px; }
+.work-history-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.work-history-scroll { overflow-x: auto; }
+.work-history-table {
+  width: 100%;
+  min-width: 860px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.work-history-table .col-toggle { width: 36px; }
+.work-history-table .col-requester { width: 13%; }
+.work-history-table .col-agent { width: 15%; }
+.work-history-table .col-workers { width: 190px; }
+.work-history-table .col-time { width: 104px; }
+.work-history-table th {
+  padding: 0 8px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.work-history-table td {
+  height: 44px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.work-history-table tbody tr:not(.work-history-flow):hover { background: var(--bg); }
+.work-history-table td.work-history-toggle { padding: 0; text-align: center; }
+.work-history-table .work-history-title strong { font-weight: 500; }
+.work-history-table .work-history-text,
+.work-history-table .work-history-time { color: var(--muted); }
+.work-history-table .work-history-time { font-variant-numeric: tabular-nums; }
+.work-history-table .work-tally { flex-wrap: nowrap; justify-content: flex-start; }
+.work-history-table tr.work-history-flow td {
+  height: auto;
+  padding: 10px 8px 14px;
+  white-space: normal;
+  overflow: visible;
+  background: var(--bg);
+}
+.work-history-pages {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   margin-top: 12px;
   font-size: 12px;
 }
+.work-history-page { min-width: 30px; justify-content: center; }
+.work-history-page.current { color: var(--text); font-weight: 600; background: var(--bg); }

@@ -1113,10 +1113,10 @@ export const api = {
     return answers.flat();
   },
   // A page of one machine's finished work, newest first: after is the next
-  // of the page before, or "" for the first. null when the machine is on a
-  // build without history.
-  superAgentWorkHistory: async (targetID: string, after: string): Promise<SuperAgentWorkHistory | null> => {
-    const path = `/api/v1/super-agents/work/history?after=${encodeURIComponent(after)}`;
+  // of the page before, or "" for the first, and limit how many Tickets the
+  // page starts from. null when the machine is on a build without history.
+  superAgentWorkHistory: async (targetID: string, after: string, limit = 20): Promise<SuperAgentWorkHistory | null> => {
+    const path = `/api/v1/super-agents/work/history?after=${encodeURIComponent(after)}&limit=${limit}`;
     if (!fleetMode()) {
       try {
         return await getChecked<SuperAgentWorkHistory>(path);

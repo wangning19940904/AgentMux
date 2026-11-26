@@ -1,72 +1,87 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type MachineWork } from "../api";
+import { activeMachineScope, api, type MachineWork } from "../api";
 
-// How many pages one "load older" may read on a machine when a page brings
-// nothing the page does not already show, such as the Tickets of the last
-// day that the work in hand already carries.
-const MAX_PAGES_PER_LOAD = 5;
+// How many finished Tickets one request reads; the history is read to its
+// end in the background, so the table can say how many pages there are.
+const HISTORY_PAGE = 100;
 
 type Machine = { target_id: string; target_name?: string };
 
-// useWorkHistory reads finished work a page at a time from each machine.
-// machines are the ones whose work in hand loaded; known says whether a
-// Ticket (target::id) is already on the page.
-export function useWorkHistory(machines: Machine[], known: (key: string) => boolean) {
-  const [loaded, setLoaded] = useState<MachineWork[]>([]);
+// What was read of each machine's history, kept for the machine scope so
+// coming back to the page does not read it all again. Tasks that finish
+// later reach the page with the work in hand.
+type HistoryState = {
+  scope: string;
+  loaded: MachineWork[];
   // Each machine's next page: absent before the first, null after the last.
-  const [cursors, setCursors] = useState<Record<string, string | null>>({});
+  cursors: Record<string, string | null>;
+};
+let kept: HistoryState | null = null;
+
+// forgetWorkHistory drops what was read, so the next page reads it afresh.
+export function forgetWorkHistory() {
+  kept = null;
+}
+
+// useWorkHistory reads the finished work of each machine whose work in hand
+// loaded, page after page until its end, and passes each page on as it
+// arrives. A machine that fails keeps its place; retry resumes there.
+export function useWorkHistory(machines: Machine[]) {
+  const [scope] = useState(activeMachineScope);
+  const [state, setState] = useState<HistoryState>(() => (kept?.scope === scope ? kept : { scope, loaded: [], cursors: {} }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const mounted = useRef(true);
-  const cursorsRef = useRef(cursors);
-  cursorsRef.current = cursors;
-  const knownRef = useRef(known);
-  knownRef.current = known;
+  const reading = useRef(new Set<string>());
+  const cursors = useRef(state.cursors);
+  cursors.current = state.cursors;
 
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  useEffect(() => { kept = state; }, [state]);
 
-  const pending = machines.filter((machine) => cursors[machine.target_id] !== null);
-  const started = Object.keys(cursors).length > 0;
-  const done = machines.length > 0 && pending.length === 0;
-
-  const loadMore = useCallback(async () => {
-    const targets = machines.filter((machine) => cursorsRef.current[machine.target_id] !== null);
-    if (targets.length === 0) return;
+  const read = useCallback(async (targets: Machine[]) => {
+    const fresh = targets.filter((machine) => cursors.current[machine.target_id] !== null && !reading.current.has(machine.target_id));
+    if (fresh.length === 0) return;
+    fresh.forEach((machine) => reading.current.add(machine.target_id));
     setLoading(true);
     setError("");
     const failures: string[] = [];
-    await Promise.all(targets.map(async (machine) => {
-      let cursor = cursorsRef.current[machine.target_id] ?? "";
-      const pages: MachineWork[] = [];
-      let failed = false;
+    await Promise.all(fresh.map(async (machine) => {
+      let cursor = cursors.current[machine.target_id] ?? "";
       try {
-        for (let read = 0; read < MAX_PAGES_PER_LOAD; read++) {
-          const page = await api.superAgentWorkHistory(machine.target_id, cursor);
-          if (!page) {
-            cursor = "";
-            break;
-          }
-          pages.push({ target_id: machine.target_id, target_name: machine.target_name, work: page });
-          cursor = page.next ?? "";
-          const fresh = (page.tickets ?? []).some((ticket) => !knownRef.current(`${machine.target_id}::${ticket.id}`));
-          if (fresh || !cursor) break;
+        while (mounted.current) {
+          const page = await api.superAgentWorkHistory(machine.target_id, cursor, HISTORY_PAGE);
+          const next = page?.next || null;
+          if (!mounted.current) break;
+          setState((current) => ({
+            ...current,
+            loaded: page ? [...current.loaded, { target_id: machine.target_id, target_name: machine.target_name, work: page }] : current.loaded,
+            cursors: { ...current.cursors, [machine.target_id]: next },
+          }));
+          if (!next) break;
+          cursor = next;
         }
       } catch (loadError) {
-        failed = true;
         failures.push(loadError instanceof Error ? loadError.message : String(loadError));
+      } finally {
+        reading.current.delete(machine.target_id);
       }
-      if (!mounted.current) return;
-      if (pages.length > 0) setLoaded((current) => [...current, ...pages]);
-      // A machine that failed resumes after its last page on the next try.
-      if (!failed || pages.length > 0) setCursors((current) => ({ ...current, [machine.target_id]: cursor || null }));
     }));
     if (!mounted.current) return;
     setError(failures.join("; "));
-    setLoading(false);
-  }, [machines]);
+    setLoading(reading.current.size > 0);
+  }, []);
 
-  return { loaded, loading, error, started, done, loadMore };
+  // A machine is read as soon as its work in hand loads.
+  const targets = machines.map((machine) => machine.target_id).join("\n");
+  useEffect(() => {
+    void read(machines);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targets, read]);
+
+  const done = machines.length > 0 && machines.every((machine) => state.cursors[machine.target_id] === null);
+  return { loaded: state.loaded, loading, error, done, retry: () => void read(machines) };
 }
