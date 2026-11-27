@@ -951,10 +951,22 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 			if plan, notice, err = s.proposePlan(ctx, agent, trigger, action); err == nil {
 				planned = true
 				// A plan that waits goes out as a card to decide on where
-				// one can go, and as text otherwise.
-				if plan.Status == core.SuperAgentPlanPending && s.sendPlanCard(ctx, agent, trigger, plan) {
-					notice = ""
-					reasons = append(reasons, "sent plan "+plan.ID+" as a card for approval")
+				// one can go, and as text otherwise. A card in the event's
+				// own chat carries the reply, unless it already went out or
+				// belongs in a status message.
+				if plan.Status == core.SuperAgentPlanPending {
+					unsent := ""
+					if !replied && quiet == "" {
+						unsent = reply
+					}
+					if sent, carried := s.sendPlanCard(ctx, agent, trigger, plan, unsent); sent {
+						notice = ""
+						reasons = append(reasons, "sent plan "+plan.ID+" as a card for approval")
+						if carried {
+							replied = true
+							reasons = append(reasons, "reply shown on the plan card")
+						}
+					}
 				}
 				if notice != "" {
 					notices = append(notices, notice)

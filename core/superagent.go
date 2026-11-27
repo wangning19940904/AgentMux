@@ -755,6 +755,10 @@ type SuperAgentPlan struct {
 	// Card is the Feishu card that asks for a decision on the plan, when
 	// AgentMux sent one.
 	Card *SuperAgentPlanCard `json:"card,omitempty"`
+	// Reply is the brain's reply to the event, shown at the top of the card
+	// instead of as a message of its own when the card is in the event's
+	// chat.
+	Reply string `json:"reply,omitempty"`
 }
 
 // SuperAgentPlanCard is where a plan's card was posted, so a decision can

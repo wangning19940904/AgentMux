@@ -201,7 +201,8 @@ func (s *Service) routerView(ctx context.Context, agent core.SuperAgent, trigger
 		if requester, _ := s.requester(ctx, agent.ID, trigger); requester != "" {
 			trusted = s.trustedTier(ctx, agent.ID, requester)
 		}
-		view.PlanNote = planNote(mode, trusted, planChatElsewhere(agent, trigger))
+		card, elsewhere := s.planDelivery(agent, trigger)
+		view.PlanNote = planNote(mode, trusted, card, elsewhere)
 	}
 	view.Timers = s.timerViews(ctx, agent.ID, trigger.ThreadKey)
 	var repliedTickets []string

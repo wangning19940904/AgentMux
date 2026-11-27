@@ -743,9 +743,10 @@ func (s *Service) pendingPlanViews(ctx context.Context, agentID, threadKey strin
 }
 
 // planNote explains plans to the brain when work from this event needs
-// approval under mode. elsewhere names the chat the plan goes to when that is
-// not this event's thread.
-func planNote(mode, trusted, elsewhere string) string {
+// approval under mode. card says the plan goes out as a card with buttons,
+// and elsewhere names the chat it goes to when that is not this event's
+// thread.
+func planNote(mode, trusted string, card bool, elsewhere string) string {
 	when := "before any work starts"
 	switch mode {
 	case core.PlanApprovalAboveLow:
@@ -754,8 +755,11 @@ func planNote(mode, trusted, elsewhere string) string {
 		when = "before high-tier work starts"
 	}
 	note := `This agent needs the requester's approval ` + when + ` (each roster entry has a "cost_tier"). Propose such work with one block like {"action":"plan","title":"…","text":"why, in a sentence or two","tickets":[{"ref":"a","worker_id":"","title":"","instructions":"","done_when":[],"depends_on":[],"machine_policy":""}]}: AgentMux shows it to the requester and starts the tickets only when they approve; refs work in depends_on inside the plan. An accept that needs approval is refused. Say in your reply that a plan awaits approval.`
-	if elsewhere != "" {
+	switch {
+	case card && elsewhere != "":
 		note = strings.Replace(note, " Say in your reply that a plan awaits approval.", " AgentMux sends the plan for approval to "+elsewhere+", not to this thread: say on this thread only what its people need to know.", 1)
+	case card:
+		note = strings.Replace(note, " Say in your reply that a plan awaits approval.", " AgentMux posts the plan here as a card with Approve and Decline buttons, and your reply becomes its first line instead of a message of its own: do not announce or restate the plan there. Write only what the person needs besides the plan, such as why you could not look yourself, or leave it empty.", 1)
 	}
 	if trusted != "" {
 		note += " This requester already approved work up to " + trusted + " tier, which starts without a plan."

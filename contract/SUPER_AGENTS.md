@@ -547,7 +547,13 @@ refuses it, the thread gets the text version. Cards are approval requests and ar
 outside [delivery rules](#delivery-rules), as daily report cards are.
 
 The card shows the plan's title, the person or system that asked, its tier, the summary
-and each Ticket, in Chinese when the plan is written in Chinese. A press is decided by
+and each Ticket, in Chinese when the plan is written in Chinese. When the card goes to
+the event's own chat, the brain's reply to the event is the card's first line (`reply` on
+the plan, Feishu mentions turned into card mentions) instead of a message of its own, so
+a plan costs one message; the `PLANS` note tells the brain so, and to write only what
+the person needs besides the plan. The event's recorded answer still holds the reply. A
+reply that already went out, such as before a `post`, or that belongs in a request's
+status message, stays where it was. A press is decided by
 AgentMux, never by the brain, so text in an event cannot approve its own plan: only an
 allowed sender of one of the agent's enabled Feishu message triggers on the card's
 channel may press, and anyone else is told so in the chat. Approve from a card does not

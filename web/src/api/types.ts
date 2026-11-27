@@ -1939,6 +1939,8 @@ export interface SuperAgentPlan {
   decided_at?: string;
   // The Feishu card that asks for a decision, when AgentMux sent one.
   card?: { channel_id: string; chat_id: string; message_id: string };
+  // The brain's reply to the event, shown at the top of the card.
+  reply?: string;
 }
 
 export interface SuperAgentPlanItem {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -20,7 +21,9 @@ import (
 // plan, and only an allowed sender of one of the agent's Feishu message
 // Sources on the card's channel may press. A decision, here or in the
 // Console, redraws the card without its buttons. Where no card can go, the
-// thread gets the plan as text, as before.
+// thread gets the plan as text, as before. When the card goes to the event's
+// own chat, the brain's reply to the event is its first line instead of a
+// message of its own, so a plan costs the person one message.
 
 // planCardAction names a plan card's buttons in their callbacks.
 const planCardAction = "super_agent_plan"
@@ -53,14 +56,25 @@ func planChatOnThread(agent core.SuperAgent, trigger core.SuperAgentTrigger, cha
 	return ok && own.ChannelID == channelID && own.ChatID == chatID
 }
 
-// planChatElsewhere names the chat a plan from this event is sent to when that
-// is not the event's own thread, for the brain; "" when it is.
-func planChatElsewhere(agent core.SuperAgent, trigger core.SuperAgentTrigger) string {
+// planDelivery says how a plan from an event reaches people, for the brain:
+// as a card or as text, and the chat it goes to when that is not the event's
+// own thread ("" when it is).
+func (s *Service) planDelivery(agent core.SuperAgent, trigger core.SuperAgentTrigger) (card bool, elsewhere string) {
 	place, ok := planCardPlace(agent, trigger)
-	if !ok || planChatOnThread(agent, trigger, place.ChannelID, place.ChatID) {
-		return ""
+	if !ok || s.cards == nil {
+		return false, ""
 	}
-	return "the Feishu approval chat set on this trigger"
+	if planChatOnThread(agent, trigger, place.ChannelID, place.ChatID) {
+		return true, ""
+	}
+	return true, "the Feishu approval chat set on this trigger"
+}
+
+var replyMention = regexp.MustCompile(`<at user_id="([^"]+)">[^<]*</at>`)
+
+// cardMentions turns the mentions of a chat message into a card's.
+func cardMentions(text string) string {
+	return replyMention.ReplaceAllString(text, "<at id=$1></at>")
 }
 
 // planWords are the words AgentMux puts on a plan card.
@@ -116,6 +130,9 @@ func planCard(plan core.SuperAgentPlan) core.ChatCard {
 		subtitle = append(subtitle, fmt.Sprintf(w.requestedBy, name))
 	}
 	card.Subtitle = strings.Join(subtitle, " · ")
+	if plan.Reply != "" {
+		card.Sections = append(card.Sections, core.ChatCardSection{Markdown: cardMentions(plan.Reply)})
+	}
 	if plan.Summary != "" {
 		card.Sections = append(card.Sections, core.ChatCardSection{Markdown: oneLine(plan.Summary, maxPlanSummary)})
 	}
@@ -166,23 +183,28 @@ func planCard(plan core.SuperAgentPlan) core.ChatCard {
 	return card
 }
 
-// sendPlanCard posts a pending plan's card and keeps where it went. It
-// reports whether the card went out; when it did not, the thread gets the
+// sendPlanCard posts a pending plan's card and keeps where it went. reply is
+// the brain's reply to the event not yet sent, which the card carries when it
+// goes to the event's own chat. It reports whether the card went out, and
+// whether it carries the reply; when it did not go out, the thread gets the
 // plan as text.
-func (s *Service) sendPlanCard(ctx context.Context, agent core.SuperAgent, trigger core.SuperAgentTrigger, plan core.SuperAgentPlan) bool {
+func (s *Service) sendPlanCard(ctx context.Context, agent core.SuperAgent, trigger core.SuperAgentTrigger, plan core.SuperAgentPlan, reply string) (sent, replied bool) {
 	if s.cards == nil || plan.Status != core.SuperAgentPlanPending {
-		return false
+		return false, false
 	}
 	place, ok := planCardPlace(agent, trigger)
 	if !ok {
-		return false
+		return false, false
+	}
+	if reply = strings.TrimSpace(reply); reply != "" && planChatOnThread(agent, trigger, place.ChannelID, place.ChatID) {
+		plan.Reply = reply
 	}
 	messageID, err := s.cards.PostChatCard(ctx, place.ChannelID, place.ChatID, place.MessageID, planCard(plan))
 	if err != nil {
 		if ctx.Err() == nil {
 			s.log.Warn("plan card refused; sending text", "super_agent", agent.ID, "plan", plan.ID, "err", err)
 		}
-		return false
+		return false, false
 	}
 	s.plansMu.Lock()
 	defer s.plansMu.Unlock()
@@ -190,13 +212,14 @@ func (s *Service) sendPlanCard(ctx context.Context, agent core.SuperAgent, trigg
 	if err == nil {
 		if index := slices.IndexFunc(plans, func(stored core.SuperAgentPlan) bool { return stored.ID == plan.ID }); index >= 0 {
 			plans[index].Card = &core.SuperAgentPlanCard{ChannelID: place.ChannelID, ChatID: place.ChatID, MessageID: messageID}
+			plans[index].Reply = plan.Reply
 			err = s.savePlans(ctx, agent.ID, plans)
 		}
 	}
 	if err != nil {
 		s.log.Warn("keep a plan card", "super_agent", agent.ID, "plan", plan.ID, "err", err)
 	}
-	return true
+	return true, plan.Reply != ""
 }
 
 // refreshPlanCard redraws a plan's card after a decision. It reports whether

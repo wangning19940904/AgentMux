@@ -121,7 +121,7 @@ func TestAWebhookPlanAsksInTheChatWithButtons(t *testing.T) {
 	h.settle()
 
 	if prompt := h.router.prompts[0]; !strings.Contains(prompt, "PLANS: This agent needs the requester's approval before any work starts") ||
-		!strings.Contains(prompt, "Say in your reply that a plan awaits approval.") {
+		!strings.Contains(prompt, "your reply becomes its first line instead of a message of its own: do not announce or restate the plan there") {
 		t.Fatalf("prompt:\n%s", prompt)
 	}
 	if len(cards.posted) != 1 || cards.chats[0] != "ch1/oc_team" {
@@ -129,6 +129,10 @@ func TestAWebhookPlanAsksInTheChatWithButtons(t *testing.T) {
 	}
 	card := cards.posted[0]
 	text := cardText(card)
+	// The brain's reply is the card's first line, not a message of its own.
+	if card.Sections[0].Markdown != "Here is a plan." {
+		t.Fatalf("first section = %q", card.Sections[0].Markdown)
+	}
 	for _, want := range []string{"Fix and document\n", "Two steps.", "1. **Fix it**", "2. **Document it**  <font color='grey'>local · this machine · medium tier · after a</font>", "[Approve]\n[Decline]"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("the card lacks %q:\n%s", want, text)
@@ -137,11 +141,17 @@ func TestAWebhookPlanAsksInTheChatWithButtons(t *testing.T) {
 	if card.Tone != core.ChatCardToneAttention || card.Subtitle != "Waiting for your approval · medium tier · asked by meego" {
 		t.Fatalf("card = %+v", card)
 	}
-	if sent := strings.Join(h.replies.sent(), "\n"); strings.Contains(sent, "Proposed plan") {
-		t.Fatalf("the plan went out as a card, not text too:\n%s", sent)
+	if sent := h.replies.sent(); len(sent) != 0 {
+		t.Fatalf("the plan and the reply are one card, nothing else: %q", sent)
+	}
+	h.store.mu.Lock()
+	answer := h.store.triggers[0].Answer
+	h.store.mu.Unlock()
+	if answer != "Here is a plan." {
+		t.Fatalf("the event still records the reply: %q", answer)
 	}
 	plans, _ := h.service.Plans(context.Background(), h.agent.ID)
-	if len(plans) != 1 || plans[0].Card == nil || plans[0].Card.MessageID != "om_card_1" {
+	if len(plans) != 1 || plans[0].Card == nil || plans[0].Card.MessageID != "om_card_1" || plans[0].Reply != "Here is a plan." {
 		t.Fatalf("plans = %+v", plans)
 	}
 
@@ -153,7 +163,7 @@ func TestAWebhookPlanAsksInTheChatWithButtons(t *testing.T) {
 	if plans, _ := h.service.Plans(context.Background(), h.agent.ID); plans[0].Status != core.SuperAgentPlanPending || len(h.store.allTickets()) != 0 {
 		t.Fatalf("a stranger approved: %+v", plans[0])
 	}
-	if sent := h.replies.sent(); len(sent) != 2 || sent[0] != "Here is a plan." || !strings.Contains(sent[1], "allowed senders") {
+	if sent := h.replies.sent(); len(sent) != 1 || !strings.Contains(sent[0], "allowed senders") {
 		t.Fatalf("sent = %q", sent)
 	}
 
@@ -163,7 +173,8 @@ func TestAWebhookPlanAsksInTheChatWithButtons(t *testing.T) {
 		t.Fatalf("plan = %+v", plans[0])
 	}
 	updated := cards.updated[len(cards.updated)-1]
-	if len(cardButtons(updated)) != 0 || updated.Tone != core.ChatCardToneDone || !strings.Contains(cardText(updated), "✅ Approved by ou_alice: started 2 tickets.") {
+	if len(cardButtons(updated)) != 0 || updated.Tone != core.ChatCardToneDone || !strings.Contains(cardText(updated), "✅ Approved by ou_alice: started 2 tickets.") ||
+		updated.Sections[0].Markdown != "Here is a plan." {
 		t.Fatalf("updated card = %+v\n%s", updated, cardText(updated))
 	}
 	if sent := strings.Join(h.replies.sent(), "\n"); strings.Contains(sent, "approved: started") {
@@ -234,6 +245,10 @@ func TestAGitHubPlanGoesToItsApprovalChat(t *testing.T) {
 	if len(cards.posted) != 1 || cards.chats[0] != "ch1/oc_team" {
 		t.Fatalf("cards = %+v", cards)
 	}
+	// The card is in another chat, so the issue gets the reply itself.
+	if sent := h.replies.sent(); len(sent) != 1 || sent[0] != "Here is a plan." || cards.posted[0].Sections[0].Markdown == "Here is a plan." {
+		t.Fatalf("sent = %q, card:\n%s", sent, cardText(cards.posted[0]))
+	}
 	h.pressCard("ou_alice", cardButtons(cards.posted[0])[0])
 	if len(h.store.allTickets()) != 2 {
 		t.Fatalf("tickets = %+v", h.store.allTickets())
@@ -247,8 +262,9 @@ func TestAGitHubPlanGoesToItsApprovalChat(t *testing.T) {
 func TestPlanCardInChinese(t *testing.T) {
 	plan := core.SuperAgentPlan{ID: "pln_1", SuperAgentID: "sa", Title: "导出功能", Summary: "先改接口，再补文档。", Tier: core.CostTierHigh, Status: core.SuperAgentPlanPending,
 		RequesterName: "meego", Tickets: []core.SuperAgentPlanItem{{Title: "改接口", WorkerID: "auto:codex", Tier: core.CostTierHigh}}}
+	plan.Reply = `<at user_id="ou_alice">王宁</at>，Meego 命令行未登录，请先批准只读核查。`
 	text := cardText(planCard(plan))
-	if !strings.Contains(text, "[批准]\n[拒绝]") || !strings.Contains(planCard(plan).Subtitle, "等待你的批准") {
+	if !strings.HasPrefix(text, "导出功能\n<at id=ou_alice></at>，Meego 命令行未登录") || !strings.Contains(text, "[批准]\n[拒绝]") || !strings.Contains(planCard(plan).Subtitle, "等待你的批准") {
 		t.Fatalf("card:\n%s", text)
 	}
 	plan.Status, plan.DecidedBy = core.SuperAgentPlanExpired, ""

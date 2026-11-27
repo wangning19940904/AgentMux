@@ -1987,6 +1987,9 @@ components:
             channel_id: { type: string }
             chat_id: { type: string }
             message_id: { type: string }
+        reply:
+          type: string
+          description: "The brain's reply to the event, shown at the top of the card instead of as a message"
 
     AgentPlanTicket:
       type: object
