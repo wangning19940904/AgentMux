@@ -368,7 +368,7 @@ func (s *Service) transmit(ctx context.Context, agentID string, source core.Supe
 		}
 		return err
 	}
-	s.rememberSent(ctx, agentID, messageID, text, about)
+	s.rememberSent(ctx, agentID, messageID, text, about, sentTo(source, target))
 	return nil
 }
 

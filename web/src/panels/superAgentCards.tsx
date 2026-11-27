@@ -30,7 +30,7 @@ export function timerStatusClass(status: string) {
 }
 
 export function triggerStatusClass(disposition: string) {
-  return { pending: "queued", accepted: "succeeded", follow_up: "succeeded", answered: "succeeded", observed: "running", failed: "failed" }[disposition] ?? "cancelled";
+  return { pending: "queued", accepted: "succeeded", follow_up: "succeeded", answered: "succeeded", batched: "succeeded", observed: "running", failed: "failed" }[disposition] ?? "cancelled";
 }
 
 function machineName(activity: SuperAgentActivity | null | undefined, hostID: string | undefined) {

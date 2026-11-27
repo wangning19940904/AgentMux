@@ -205,6 +205,7 @@ func (s *Service) routerView(ctx context.Context, agent core.SuperAgent, trigger
 		view.PlanNote = planNote(mode, trusted, card, elsewhere)
 	}
 	view.Timers = s.timerViews(ctx, agent.ID, trigger.ThreadKey)
+	view.Recent = s.recentSent(ctx, agent, trigger, names)
 	var repliedTickets []string
 	if replied := trigger.InReplyTo; replied != nil {
 		view.RepliedTo, repliedTickets = repliedView(*replied, trigger.ThreadKey, names), replied.TicketIDs

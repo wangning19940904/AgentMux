@@ -72,6 +72,8 @@ function TriggerApproval({ source, onChange, channels }: SourceProps & { channel
   const mode = config.plan_approval ?? "";
   const asks = mode !== "" && mode !== "off";
   const needsChat = source.kind === "github_webhook" || source.kind === "email";
+  // Systems that report in bursts can have their events answered together.
+  const batches = source.kind === "callback" || source.kind === "github_webhook" || source.kind === "email";
   const channelID = config.approval_channel_id ?? "";
   const directory = useFeishuDirectory(channelID, parseActors(config.approval_chat_id ?? ""), []);
   const channelLabels = feishuChannelLabels(channels);
@@ -85,6 +87,14 @@ function TriggerApproval({ source, onChange, channels }: SourceProps & { channel
         </select>
         <small>{t("superAgents.planApprovalHelp")}</small>
       </label>
+      {batches && (
+        <label className="field">
+          <span>{t("superAgents.batchSeconds")}</span>
+          <input type="number" min={0} max={600} step={10} placeholder="0" value={config.batch_seconds ?? ""}
+            onChange={(event) => setConfig({ batch_seconds: event.target.value })} />
+          <small>{t("superAgents.batchSecondsHelp")}</small>
+        </label>
+      )}
       {asks && needsChat && channels.length > 0 && (
         <>
           <label className="field">

@@ -258,7 +258,7 @@ func (s *Service) sendReport(ctx context.Context, agent core.SuperAgent, trigger
 			}); err != nil {
 				s.log.Warn("keep daily report card", "super_agent", agent.ID, "err", err)
 			}
-			s.rememberSent(ctx, agent.ID, messageID, report.Text, triggerAbout(trigger))
+			s.rememberSent(ctx, agent.ID, messageID, report.Text, triggerAbout(trigger), chatKey(place.ChannelID, place.ChatID))
 			s.noteChatActivity(recipientKey(source, trigger.Reply), s.now())
 			return "sent as a card", nil
 		}

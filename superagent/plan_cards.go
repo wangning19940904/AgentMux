@@ -206,6 +206,13 @@ func (s *Service) sendPlanCard(ctx context.Context, agent core.SuperAgent, trigg
 		}
 		return false, false
 	}
+	// A reply to the card is about the plan's thread, and the next events
+	// here see what the card said.
+	said := "Plan for approval: " + plan.Title
+	if plan.Reply != "" {
+		said = plan.Reply + "\n" + said
+	}
+	s.rememberSent(ctx, agent.ID, messageID, said, sentAbout{Thread: trigger.ThreadKey}, chatKey(place.ChannelID, place.ChatID))
 	s.plansMu.Lock()
 	defer s.plansMu.Unlock()
 	plans, err := s.loadPlans(ctx, agent.ID)

@@ -741,6 +741,33 @@ stay apart.
   [`integrations/meego-todo`](../integrations/meego-todo/README.md) is a caller that
   turns a person's new Meego to-dos into requests.
 
+### Events that arrive together
+
+A trigger's `batch_seconds` (0 to 600; empty or 0 is off, the default) holds each of
+its events that long after it arrives. Then every pending event of that trigger that
+replies to the same place (the same reply target, such as a callback's results chat)
+goes to the router in one turn, on the first event's thread: that event's title
+becomes "N events: …" and its text lists each event with its title, sender and own
+thread, so the router answers them all with one reply, and Tickets it starts belong to
+that thread. The others are finished as `batched`, with the first event's id in their
+reason; each keeps its dedupe key, so a redelivery is still a repeat. A batch holds
+at most 20 events, and an event whose thread is already being routed waits for its
+own turn. Only events from outside AgentMux batch: ticket updates, timers and other
+events of AgentMux's own never wait. The Console offers the setting on callback,
+GitHub and email triggers.
+
+### What the agent said lately
+
+Every router turn whose reply goes to a chat or person also lists, under
+`SENT HERE LATELY`, the messages the agent sent there in the last 12 hours on any
+thread, oldest first: up to 8, each with how long ago and which thread, cut to 300
+characters. The router is told not to repeat what one of them already says and still
+holds, such as a sign-in that is still missing or a question still unanswered, and to
+leave its reply empty when nothing new is left. AgentMux keeps where each message went
+(`to` in its record of sent messages: a Feishu chat, a GitHub issue or pull request,
+an email address); plan cards and daily report cards count too, while progress
+messages are not listed.
+
 ### Setting a trigger up in the Console
 
 Each trigger in the Super Agent form is a list of steps, each with the fields it

@@ -32,6 +32,9 @@ const (
 	SuperAgentDispositionAnswered = "answered"
 	SuperAgentDispositionStopped  = "stopped"
 	SuperAgentDispositionFailed   = "failed"
+	// SuperAgentDispositionBatched is an event answered together with an
+	// earlier one from the same trigger, in that event's turn and thread.
+	SuperAgentDispositionBatched = "batched"
 )
 
 // SuperAgentTriggerTicketUpdate tells the router that a Ticket's worker

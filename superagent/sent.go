@@ -38,6 +38,8 @@ type sentRecord struct {
 	Text      string    `json:"text"`
 	About     sentAbout `json:"about"`
 	At        time.Time `json:"at"`
+	// To is the chat or person it went to (sentTo), when known.
+	To string `json:"to,omitempty"`
 }
 
 // triggerAbout is what the agent's answer to an event is about: the event's
@@ -73,10 +75,10 @@ func compactIDs(ids ...string) []string {
 	return out
 }
 
-// rememberSent records a posted message. A message the platform gave no id
-// for, or that was about nothing, is not recorded. Failures are only logged:
-// the message went out either way.
-func (s *Service) rememberSent(ctx context.Context, agentID, messageID, text string, about sentAbout) {
+// rememberSent records a posted message and where it went. A message the
+// platform gave no id for, or that was about nothing, is not recorded.
+// Failures are only logged: the message went out either way.
+func (s *Service) rememberSent(ctx context.Context, agentID, messageID, text string, about sentAbout, to string) {
 	if messageID == "" || agentID == "" || about.empty() {
 		return
 	}
@@ -91,7 +93,7 @@ func (s *Service) rememberSent(ctx context.Context, agentID, messageID, text str
 	records = slices.DeleteFunc(records, func(record sentRecord) bool {
 		return record.MessageID == messageID || now.Sub(record.At) > sentRecordTTL
 	})
-	records = append(records, sentRecord{MessageID: messageID, Text: truncateRunes(strings.TrimSpace(text), maxSentRunes), About: about, At: now})
+	records = append(records, sentRecord{MessageID: messageID, Text: truncateRunes(strings.TrimSpace(text), maxSentRunes), About: about, At: now, To: to})
 	if len(records) > maxSentRecords {
 		records = records[len(records)-maxSentRecords:]
 	}
