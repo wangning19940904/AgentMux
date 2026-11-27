@@ -1937,6 +1937,8 @@ export interface SuperAgentPlan {
   ticket_ids?: string[];
   created_at: string;
   decided_at?: string;
+  // The Feishu card that asks for a decision, when AgentMux sent one.
+  card?: { channel_id: string; chat_id: string; message_id: string };
 }
 
 export interface SuperAgentPlanItem {

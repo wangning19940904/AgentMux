@@ -912,6 +912,18 @@ describe("SuperAgentsPanel", () => {
     expect(save.mock.calls[0][0]).toMatchObject({ plan_approval: "above_medium", workers: [{ id: "w1" }, { id: "w2", cost_tier: "high" }] });
   });
 
+  it("saves a trigger's own plan approval", async () => {
+    const save = vi.spyOn(api, "saveSuperAgent").mockResolvedValue(saved);
+    renderPanel();
+    await until(() => hasText("Repo keeper"));
+    click(button(/^Edit$/));
+    await until(() => valueOf(/^Work from this trigger/) === "");
+    setValue(control(/^Work from this trigger/), "always");
+    click(button(/^Save$/) as HTMLButtonElement);
+    await until(() => save.mock.calls.length > 0);
+    expect(save.mock.calls[0][0].sources[0]).toMatchObject({ kind: "github_webhook", config: { plan_approval: "always" } });
+  });
+
   it("lets an agent launch workers on another machine, and names the machine on its tickets", async () => {
     vi.spyOn(api, "superAgents").mockResolvedValue([{ ...saved, auto_workers: true, worker_runtimes: ["codex"], worker_machines: [{ host_id: "h1", dir: "~/code" }] }]);
     vi.spyOn(api, "superAgentActivity").mockResolvedValue({

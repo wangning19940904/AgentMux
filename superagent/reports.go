@@ -457,6 +457,15 @@ func wordsFor(report core.SuperAgentReport) reportWords {
 	for _, item := range report.NeedsAttention {
 		sample += item.Title
 	}
+	if mostlyChinese(sample) {
+		return reportChinese
+	}
+	return reportEnglish
+}
+
+// mostlyChinese reports whether text is written in Chinese: at least one Han
+// character for every four other letters.
+func mostlyChinese(sample string) bool {
 	han, letters := 0, 0
 	for _, r := range sample {
 		switch {
@@ -466,10 +475,7 @@ func wordsFor(report core.SuperAgentReport) reportWords {
 			letters++
 		}
 	}
-	if han > 0 && han*4 >= letters {
-		return reportChinese
-	}
-	return reportEnglish
+	return han > 0 && han*4 >= letters
 }
 
 // reportStatusOrder is the order a report counts and lists work in: what is
@@ -982,32 +988,13 @@ func (s *Service) handleReportCard(ctx context.Context, msg *core.Message) bool 
 		s.log.Warn("report card for an unknown agent", "super_agent", press.Agent, "err", err)
 		return true
 	}
-	say := func(text string) {
-		reply, _ := json.Marshal(feishuReply{ChannelID: msg.ChannelID, ChatID: msg.ChatID, MessageID: msg.InteractionMessageID})
-		if s.replies == nil || msg.ChatID == "" {
-			return
-		}
-		source := core.SuperAgentSource{Kind: core.SuperAgentSourceFeishuMessage, Config: map[string]string{"channel_id": msg.ChannelID}}
-		if _, err := s.replies.Send(ctx, source, reply, text); err != nil && ctx.Err() == nil {
-			s.log.Warn("answer a report card press", "super_agent", agent.ID, "err", err)
-		}
-	}
-	allowed := false
-	for _, source := range agent.Sources {
-		if source.Enabled && source.Kind == core.SuperAgentSourceFeishuMessage && strings.TrimSpace(source.Config["channel_id"]) == msg.ChannelID && actorAllowed(source, msg.UserID) {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
+	say := func(text string) { s.answerCardPress(ctx, agent.ID, msg, text) }
+	if !feishuDecider(*agent, msg.ChannelID, msg.UserID) {
 		s.log.Warn("report card pressed by someone who is not an allowed sender", "super_agent", agent.ID, "actor", msg.UserID)
 		say("Only people on this agent's allowed senders list can confirm or reject its lessons.")
 		return true
 	}
-	by := firstNonEmpty(msg.UserName, msg.UserID)
-	if entry, ok := s.feishuPeople(ctx, msg.ChannelID, msg.ChatID, []string{msg.UserID})[msg.UserID]; ok && entry.name != "" {
-		by = entry.name
-	}
+	by := s.cardPresser(ctx, msg)
 	if _, err := s.DecideReportLesson(ctx, agent.ID, press.Report, press.Lesson, press.Verdict == "confirm", by); err != nil {
 		s.log.Warn("decide a report lesson", "super_agent", agent.ID, "report", press.Report, "lesson", press.Lesson, "err", err)
 		switch {

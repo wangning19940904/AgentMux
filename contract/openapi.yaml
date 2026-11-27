@@ -1980,6 +1980,13 @@ components:
         ticket_ids: { type: array, items: { type: string } }
         created_at: { type: string, format: date-time }
         decided_at: { type: string, format: date-time }
+        card:
+          type: object
+          description: "The Feishu card that asks for a decision, when one was sent"
+          properties:
+            channel_id: { type: string }
+            chat_id: { type: string }
+            message_id: { type: string }
 
     AgentPlanTicket:
       type: object

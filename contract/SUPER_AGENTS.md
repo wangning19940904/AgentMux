@@ -491,18 +491,22 @@ shows the tier on each roster entry (`cost_tiers` in the activity response).
   [placement](#placement) and [workspace claims](#workspace-claims), and the host
   records its tier and where it would run now (`where`, and `placed_worker_id` when
   flexible placement would use another entry). The plan's `tier` is its highest.
-- AgentMux stores the plan (`pln_…`), and after the brain's reply sends the thread it
-  came from a text version: each Ticket with its worker, machine, tier and what it waits
-  for, and that approval happens in the Console. The Console shows it as a card on the
-  agent's page. Pending plans are listed to the brain under `PLANS WAITING FOR APPROVAL`
-  so it does not propose them twice. A plan nobody decides expires after 7 days.
+- AgentMux stores the plan (`pln_…`) and, after the brain's reply, sends it where it can
+  be decided (see [Plan cards](#plan-cards)): as a Feishu card with Approve and Decline
+  buttons when one can go to a chat, otherwise as text to the thread it came from, each
+  Ticket with its worker, machine, tier and what it waits for, and that approval happens
+  in the Console. The Console shows it as a card on the agent's page. Pending plans are
+  listed to the brain under `PLANS WAITING FOR APPROVAL` so it does not propose them
+  twice. A plan nobody decides expires after 7 days.
 - **Approve** starts the Tickets through the normal accept path, in order, with refs
   resolved, as Tickets of the original request (its sender is their actor). The checks
   run again; when the Tickets cannot start now, the plan stays pending and the Console
-  shows why. The thread is told how many started; the brain sees them with its next
-  event, without a turn of its own.
+  shows why. The thread is told how many started, by the redrawn card when it is in the
+  thread's own chat and by a message otherwise; the brain sees them with its next event,
+  without a turn of its own.
 - **Decline** starts nothing and wakes the brain with an event of kind `plan` on the
-  plan's thread, with the person's note, so it can answer the requester.
+  plan's thread, with the person's note and who declined, so it can answer the
+  requester.
 
 ### When a plan is required
 
@@ -515,11 +519,42 @@ The agent's `plan_approval` setting:
 | `above_low` | of medium or high tier needs a plan |
 | `above_medium` | of high tier needs a plan |
 
+Each trigger (Source) can override it with its own `plan_approval` config value: empty
+follows the agent, `off` starts work at once whatever the agent says, and the other
+values work as above. So a Feishu chat can start work at once while a GitHub or callback
+trigger asks first. The value that applies is the one of the Source the event came from;
+AgentMux's own events about a Ticket (`ticket_update`, `supervision`) and follow-up timers
+carry the Source of the work they are about, so follow-on work is asked for the same way.
+Channel sources are the brain's channel bindings and have no config, so they follow the
+agent.
+
 An accept that needs a plan is refused before anything is carried out, with the reason,
-and the brain answers again, usually with a plan. While the setting is on, the brain gets
-a `PLANS` note explaining the plan action. A plan may be proposed with the setting off
-too. The requester is the event's sender; for AgentMux's own news about a Ticket, whoever
-asked for that Ticket.
+and the brain answers again, usually with a plan. While a plan is required for its event,
+the brain gets a `PLANS` note explaining the plan action. A plan may be proposed when
+none is required too. The requester is the event's sender; for AgentMux's own news about
+a Ticket, whoever asked for that Ticket.
+
+### Plan cards
+
+A pending plan goes to a Feishu chat as a card, through that chat's channel: the
+Source's approval chat (`approval_channel_id` and `approval_chat_id`, both or neither)
+when it has one, otherwise the chat the event came from or its results chat
+(`notify_chat_id`) for a Feishu document or callback trigger. A trigger whose replies go
+elsewhere, such as GitHub or email, gets plan cards only from an approval chat; when the
+approval chat is not the event's thread, the `PLANS` note tells the brain the plan goes
+there, so it does not announce it on the thread. Where no card can go, or the chat
+refuses it, the thread gets the text version. Cards are approval requests and are sent
+outside [delivery rules](#delivery-rules), as daily report cards are.
+
+The card shows the plan's title, the person or system that asked, its tier, the summary
+and each Ticket, in Chinese when the plan is written in Chinese. A press is decided by
+AgentMux, never by the brain, so text in an event cannot approve its own plan: only an
+allowed sender of one of the agent's enabled Feishu message triggers on the card's
+channel may press, and anyone else is told so in the chat. Approve from a card does not
+remember the approval; "don't ask again" stays in the Console. A decision, from the card
+or the Console, redraws the card without buttons, with who decided and what started. A
+press on a plan that was already decided or expired redraws the card in that state. The
+card's place is kept on the plan (`card`: `channel_id`, `chat_id`, `message_id`).
 
 ### Remembered approvals
 

@@ -717,7 +717,7 @@ func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger 
 			claims.claim(ctx, action, placed.place)
 			if !action.approved {
 				requester, _ := s.requester(ctx, agent.ID, trigger)
-				if problem := s.approvalProblem(ctx, agent, requester, s.placeTier(ctx, agent, placed.place)); problem != "" {
+				if problem := s.approvalProblem(ctx, agent, planApproval(agent, trigger.SourceID), requester, s.placeTier(ctx, agent, placed.place)); problem != "" {
 					return errors.New(problem)
 				}
 			}
@@ -950,7 +950,15 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 			var notice string
 			if plan, notice, err = s.proposePlan(ctx, agent, trigger, action); err == nil {
 				planned = true
-				notices = append(notices, notice)
+				// A plan that waits goes out as a card to decide on where
+				// one can go, and as text otherwise.
+				if plan.Status == core.SuperAgentPlanPending && s.sendPlanCard(ctx, agent, trigger, plan) {
+					notice = ""
+					reasons = append(reasons, "sent plan "+plan.ID+" as a card for approval")
+				}
+				if notice != "" {
+					notices = append(notices, notice)
+				}
 				if plan.Status == core.SuperAgentPlanApproved {
 					accepted = true
 					ticketIDs = append(ticketIDs, plan.TicketIDs...)
