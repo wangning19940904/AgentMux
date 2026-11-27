@@ -131,18 +131,54 @@ func (m *memoryStore) ListSuperAgentTriggersBetween(_ context.Context, id string
 	}
 	return out, nil
 }
+
+// cloneTicket copies a Ticket with nothing shared, as the real store's JSON
+// round trip does. A shallow copy would share Workspace, Turn and the other
+// pointers and slices among every reader, so a turn finishing (which clears
+// Workspace.HeldSince in mutateTicket) would write into tickets the
+// scheduler is reading without the store's lock: a data race no real store
+// has.
+func cloneTicket(ticket core.SuperAgentTicket) core.SuperAgentTicket {
+	ticket.Inputs = slices.Clone(ticket.Inputs)
+	ticket.Reply = slices.Clone(ticket.Reply)
+	ticket.DependsOn = slices.Clone(ticket.DependsOn)
+	ticket.DoneWhen = slices.Clone(ticket.DoneWhen)
+	ticket.Signals = slices.Clone(ticket.Signals)
+	ticket.Reviews = slices.Clone(ticket.Reviews)
+	for i := range ticket.Reviews {
+		ticket.Reviews[i].Checks = slices.Clone(ticket.Reviews[i].Checks)
+	}
+	ticket.Links = slices.Clone(ticket.Links)
+	for i := range ticket.Links {
+		ticket.Links[i].Reply = slices.Clone(ticket.Links[i].Reply)
+	}
+	ticket.Helpers = slices.Clone(ticket.Helpers)
+	ticket.AutoReview = clonePointer(ticket.AutoReview)
+	ticket.Placement = clonePointer(ticket.Placement)
+	ticket.Workspace = clonePointer(ticket.Workspace)
+	ticket.Turn = clonePointer(ticket.Turn)
+	return ticket
+}
+
+func clonePointer[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
 func (m *memoryStore) UpsertSuperAgentTicket(_ context.Context, ticket core.SuperAgentTicket) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ticket.Inputs = slices.Clone(ticket.Inputs)
-	m.tickets[ticket.ID] = ticket
+	m.tickets[ticket.ID] = cloneTicket(ticket)
 	return nil
 }
 func (m *memoryStore) GetSuperAgentTicket(_ context.Context, id string) (*core.SuperAgentTicket, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if ticket, ok := m.tickets[id]; ok {
-		ticket.Inputs = slices.Clone(ticket.Inputs)
+		ticket = cloneTicket(ticket)
 		return &ticket, nil
 	}
 	return nil, nil
@@ -152,7 +188,7 @@ func (m *memoryStore) allTickets() []core.SuperAgentTicket {
 	defer m.mu.Unlock()
 	out := []core.SuperAgentTicket{}
 	for _, ticket := range m.tickets {
-		out = append(out, ticket)
+		out = append(out, cloneTicket(ticket))
 	}
 	slices.SortFunc(out, func(a, b core.SuperAgentTicket) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	return out
