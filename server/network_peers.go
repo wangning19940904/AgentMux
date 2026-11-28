@@ -385,6 +385,22 @@ func (s *Server) handleNetworkRequestAnswer(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, answered)
 }
 
+// networkContactPair resolves a network contact id (nct_…) to the two
+// addresses its mail contact joins: the local subject and the remote
+// address. ok is false for an id that is not a network contact. The
+// controls resolve contact limits by it (Server.SetNetworkContactPairs).
+func (s *Server) networkContactPair(ctx context.Context, id string) (local, remote string, ok bool, err error) {
+	_, peering := s.networkServices()
+	if peering == nil {
+		return "", "", false, nil
+	}
+	contact, err := peering.Contact(ctx, strings.TrimSpace(id))
+	if err != nil || contact == nil {
+		return "", "", false, err
+	}
+	return contact.LocalAddress, contact.RemoteAddress, true, nil
+}
+
 // withNetworkParties adds the parties of other hubs that this hub's parties
 // have accepted contacts with to the mail directory.
 func (s *Server) withNetworkParties(ctx context.Context, parties []core.MailParty) ([]core.MailParty, error) {

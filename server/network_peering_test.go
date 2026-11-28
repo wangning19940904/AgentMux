@@ -278,6 +278,12 @@ func TestTwoHubsExchangeCardsMakeAContactAndCarryMailBothWays(t *testing.T) {
 			t.Fatalf("contacts on %s = %+v", check.hub.id, contacts)
 		}
 	}
+	if local, remote, ok, err := a.srv.networkContactPair(ctx, accepted.ID); err != nil || !ok || local != "agent:rev1" || remote != "agent:asker@"+b.id {
+		t.Fatalf("contact pair = %q %q %v %v", local, remote, ok, err)
+	}
+	if _, _, ok, _ := a.srv.networkContactPair(ctx, "mct_unknown"); ok {
+		t.Fatal("a mail contact id resolved as a network contact")
+	}
 	var reimported networkCardImport
 	b.must(http.MethodPost, "/api/v1/network/cards/import", map[string]string{"card": link}, &reimported)
 	if reimported.Pin != network.PinPinned {
