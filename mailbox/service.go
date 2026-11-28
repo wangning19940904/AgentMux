@@ -165,6 +165,7 @@ type Service struct {
 	agents  Agents
 	devices Devices
 	hub     Hub
+	peers   Peers
 	notify  func(ctx context.Context, login string, message core.MailMessage)
 	remote  map[string]remoteDirectory
 }
@@ -308,6 +309,8 @@ func (s *Service) route(ctx context.Context, message core.MailMessage) error {
 		return agents.ReceiveMail(ctx, to.ID, message)
 	case to.Machine != core.MailHub && devices != nil && s.knownDevice(ctx, to.Machine):
 		return devices.Deliver(ctx, to.Machine, viewFromDevice(message, to.Machine))
+	case s.knownPeer(to.Machine):
+		return s.peerHubs().Send(ctx, to.Machine, message)
 	case hub != nil && hub.Joined():
 		return hub.Send(ctx, message)
 	}

@@ -22,6 +22,11 @@ type networkState struct {
 	identity *network.Identity
 	mux      *http.ServeMux
 	cards    network.CardBook
+	// The card and peering services (network_cards.go, network_peers.go)
+	// and where the network listener listens, empty while it is off.
+	cardService   *network.Cards
+	peering       *network.Peering
+	listenAddress string
 }
 
 var errNetworkNeedsStore = errors.New("the Agent Network needs a database")
@@ -66,7 +71,11 @@ func (s *Server) NetworkDescriptor(ctx context.Context) (core.HubDescriptor, err
 	if err != nil {
 		return core.HubDescriptor{}, err
 	}
-	return identity.Descriptor(record.Name, record.Endpoints, time.Now()), nil
+	endpoints := record.Endpoints
+	if len(s.cfg.Network.Endpoints) > 0 {
+		endpoints = s.cfg.Network.Endpoints
+	}
+	return identity.Descriptor(record.Name, endpoints, time.Now()), nil
 }
 
 // NetworkMux is the mux of the network listener. It serves /network/v1/…

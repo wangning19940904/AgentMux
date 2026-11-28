@@ -419,7 +419,7 @@ func (d mailDirectory) Parties(ctx context.Context) ([]core.MailParty, error) {
 	}
 
 	if s.linkHub == nil {
-		return parties, nil
+		return s.withNetworkParties(ctx, parties)
 	}
 	devices, err := s.st.ListDevices(ctx)
 	if err != nil {
@@ -448,7 +448,7 @@ func (d mailDirectory) Parties(ctx context.Context) ([]core.MailParty, error) {
 			parties = append(parties, party)
 		}
 	}
-	return parties, nil
+	return s.withNetworkParties(ctx, parties)
 }
 
 func (d mailDirectory) Device(ctx context.Context, deviceID string) (string, string, bool) {

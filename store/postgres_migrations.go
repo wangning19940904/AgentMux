@@ -401,6 +401,8 @@ CREATE INDEX IF NOT EXISTS idx_super_agent_timers_agent ON super_agent_timers(su
 		// to other open proposals; 51 to 53 are reserved for the network's
 		// peers, cards and policy.
 		{version: 50, name: "agent_network", sql: networkPostgresMigration},
+		// The network's cards and peering (network_cards.go, network_peers.go).
+		{version: 51, name: "agent_network_peering", sql: networkPeeringMigration},
 	}
 }
 
