@@ -101,6 +101,9 @@ type MailMessage struct {
 	// threads. Kind is one of the MailKind values; empty is a plain message.
 	Thread string `json:"thread,omitempty"`
 	Kind   string `json:"kind,omitempty"`
+	// Origin is set while a message from a party of another owner travels
+	// to its recipient; the mail table does not keep it.
+	Origin *MailOrigin `json:"origin,omitempty"`
 }
 
 // MailContact lets two parties of different owners write to each other.

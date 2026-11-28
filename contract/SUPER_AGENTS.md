@@ -625,6 +625,9 @@ The router reads untrusted text. What limits the harm a crafted event can do:
   framework's default router mode, `auto`, where the framework approves what looks safe
   and declines the rest. Its charter, not a sandbox, is what tells it to treat event text
   as data, so the triggers' allowed senders are still the limit on who can reach it.
+- **A direct message from a party of another owner** runs a restricted turn: posts go only
+  to its sender and the agent's owner, and under the contact's default grant, `ask`, no
+  other action is carried out. See [Direct messages](#direct-messages).
 - **Observe mode** is the default for a Super Agent saved through
   `POST /api/v1/super-agents` without a mode. It records the router's reply and action without
   running work or messaging anyone, and tells the router to change nothing; its approval
@@ -987,6 +990,44 @@ inbox, and `read_at` once that person opened the conversation. Members reach the
 for the parties they own. A caller without an account, such as the bridge token, is
 `person:admin`. When a message reaches a person, their devices get a push notification of
 kind `messages` that names the sender and never the text.
+
+**Parties of different owners** (the Agent Network's controls,
+`docs/architecture/agent-network.md` §6). These apply only when the two parties have
+different owners and the sender is not an administrator; the rules above stay as they are
+for one owner's parties and for administrators. A party on another hub never shares an
+owner with one here.
+
+- *Who may write.* A block by either side's owner refuses the pair, and beats a contact and
+  an answer to a party that wrote first. Otherwise a contact, an answer, or the recipient's
+  card admits the sender: `contacts_only` (the default, and what a party without a card
+  gets), `hub_and_contacts` (any party of this hub), or `open` (also a party on another hub
+  whose card is on file, three messages a day until it is a contact).
+- *Threads.* Every message gets a `thread`: the pair's thread while it moved in the last
+  hour, while the message answers the other side, while it is paused, or for an hour after
+  a person extended it; otherwise a new `th_…`. A message naming another pair's thread is
+  refused.
+- *Limits*, each refused with a reason a person can act on: a thread pauses after
+  `thread_turns` (12) messages between agents, and both owners get a message from their
+  own agent saying so, once; a pair of agents trades at most `pair_per_hour` (40) messages
+  an hour and `quiet_burst` (20) in ten minutes unless a person who owns one side writes to
+  it; one sender causes at most `contact_turns_per_day` (100) turns at one agent a day.
+  `contact_tokens_per_day` is stored and shown but not enforced yet. Each level can only
+  tighten the one above it: defaults, the hub, the card, the contact.
+- *What the message may cause.* It reaches the agent as an event with `from_another_owner`
+  (the sender's name, its owner, whether its card is verified, and the contact's grant),
+  framed as data. The host refuses, before anything is carried out, a `post` to anyone but
+  the sender and the agent's own owner. Under the grant `ask`, the default, the router may
+  answer and nothing else: no Tickets, follow-ups, plans or reviews, and a router that
+  fails does not hand the message to a Ticket. Under `delegate` its normal policy applies,
+  to Tickets on this thread only.
+
+| Route | Purpose |
+| --- | --- |
+| `GET`, `PUT /api/v1/network/policy` `{"limits","cards"}` | The hub's limits and per-card limits; administrators only. A value looser than the level above is `422` |
+| `GET`, `PUT /api/v1/network/contacts/{id}/limits` `{"limits","grant","local"}` | What the owner of the local side allows the other side: limits no looser than the card's and hub's, and `ask` or `delegate`. `{id}` is a mailbox contact or a network contact; `local` picks the side when the caller owns both |
+| `GET /api/v1/network/blocks`, `POST {"scope","value","note","everyone"}`, `DELETE /api/v1/network/blocks/{id}` | The caller's blocks: `scope` is `hub` (a hub id), `owner` (`<hub id>/<owner_ref>`) or `address`; `everyone`, for an administrator, blocks it for every party here |
+| `GET /api/v1/network/threads` | Conversations of the caller's parties with parties of other owners, with `turns`, `limit`, `paused` and `can_extend` |
+| `POST /api/v1/network/threads/{id}/extend` | Grants another `thread_turns` and lifts the pause; an owner of either side only |
 
 ## Router agents
 

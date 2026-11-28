@@ -34,7 +34,8 @@ const (
 	MaxMessageRunes = 16000
 	// agentExchangeLimit bounds how many messages two agents trade in
 	// agentExchangeWindow, so two agents answering each other cannot run on
-	// without a person noticing.
+	// without a person noticing. With the network's controls on, the limit
+	// is NetworkLimits.PairPerHour instead, which defaults to the same.
 	agentExchangeLimit  = 40
 	agentExchangeWindow = time.Hour
 
@@ -149,6 +150,8 @@ type Options struct {
 	Hub       Hub
 	// Notify tells a person on this machine that a message arrived.
 	Notify func(ctx context.Context, login string, message core.MailMessage)
+	// Policy is the Agent Network's controls; see policy.go.
+	Policy *Policy
 	Log    *slog.Logger
 	Now    func() time.Time
 }
@@ -166,6 +169,7 @@ type Service struct {
 	devices Devices
 	hub     Hub
 	notify  func(ctx context.Context, login string, message core.MailMessage)
+	policy  *Policy
 	remote  map[string]remoteDirectory
 }
 
@@ -185,7 +189,7 @@ func New(options Options) *Service {
 	}
 	return &Service{
 		store: options.Store, directory: options.Directory, log: log, now: now, wake: make(chan struct{}, 1),
-		agents: options.Agents, devices: options.Devices, hub: options.Hub, notify: options.Notify,
+		agents: options.Agents, devices: options.Devices, hub: options.Hub, notify: options.Notify, policy: options.Policy,
 		remote: map[string]remoteDirectory{},
 	}
 }
@@ -270,6 +274,7 @@ func (s *Service) Retry(ctx context.Context) {
 func (s *Service) attempt(ctx context.Context, message core.MailMessage) error {
 	routeCtx, cancel := context.WithTimeout(ctx, deliveryTimeout)
 	defer cancel()
+	message = s.withOrigin(ctx, message)
 	err := s.route(routeCtx, message)
 	switch {
 	case err == nil:
@@ -357,13 +362,14 @@ func (s *Service) send(ctx context.Context, sender core.MailParty, to, text stri
 	message := core.MailMessage{
 		ID: "mail_" + uuid.NewString(), From: sender.Address, FromName: sender.Name, To: to, Text: text, CreatedAt: s.now().UTC(),
 	}
+	message.Thread = s.threadFor(ctx, message)
 	recipient, known, err := s.party(ctx, to)
 	if err != nil {
 		return core.MailMessage{}, err
 	}
 	if known {
 		// Both parties are known here, so this machine decides.
-		if err := s.check(ctx, sender, recipient); err != nil {
+		if err := s.check(ctx, sender, recipient, &message); err != nil {
 			return core.MailMessage{}, err
 		}
 		message.ToName = recipient.Name
@@ -394,8 +400,12 @@ func (s *Service) send(ctx context.Context, sender core.MailParty, to, text stri
 }
 
 // check decides whether one party may write to another, and refuses a pair
-// of agents that has traded too many messages lately.
-func (s *Service) check(ctx context.Context, from, to core.MailParty) error {
+// of agents that has traded too many messages lately. The network's controls
+// may give the message its thread and origin.
+func (s *Service) check(ctx context.Context, from, to core.MailParty, message *core.MailMessage) error {
+	if err := s.policyBlocks(ctx, from, to); err != nil {
+		return err
+	}
 	allowed, err := s.allowed(ctx, from, to)
 	if err != nil {
 		return err
@@ -408,17 +418,24 @@ func (s *Service) check(ctx context.Context, from, to core.MailParty) error {
 		if err != nil {
 			return err
 		}
-		if count >= agentExchangeLimit {
+		limit, err := s.pairLimit(ctx, from, to)
+		if err != nil {
+			return err
+		}
+		if count >= limit {
 			return Refuse("%s and %s have traded %d messages in the last hour; a person should look before they continue", from.Name, to.Name, count)
 		}
 	}
-	return nil
+	return s.policyAdmits(ctx, from, to, message)
 }
 
 // allowed is the rule for who may write to whom.
 func (s *Service) allowed(ctx context.Context, from, to core.MailParty) (bool, error) {
 	if from.Kind == core.MailPartyPerson && to.Kind == core.MailPartyPerson {
 		return false, nil
+	}
+	if allowed, decided, err := s.policyAllowed(ctx, from, to); decided {
+		return allowed, err
 	}
 	if from.Owner == to.Owner || (from.Kind == core.MailPartyPerson && from.Admin) {
 		return true, nil
@@ -465,7 +482,7 @@ func (s *Service) AcceptFromDevice(ctx context.Context, deviceID string, message
 	if !known {
 		return Refuse("there is no %s to write to", describeAddress(to))
 	}
-	if err := s.check(ctx, sender, recipient); err != nil {
+	if err := s.check(ctx, sender, recipient, &message); err != nil {
 		return err
 	}
 	message.FromName, message.ToName = sender.Name, recipient.Name
