@@ -203,3 +203,53 @@ func TestDesktopDatabaseSetupFailureIsActionableAndNotRetriedAsStartup(t *testin
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
 }
+
+func TestDesktopDatabaseSetupRetriesBeforeReporting(t *testing.T) {
+	calls := 0
+	err := retryDatabaseSetup(context.Background(), nil, 4, time.Millisecond, func(context.Context) error {
+		calls++
+		if calls < 3 {
+			return errors.New("Bootstrap failed: 5: Input/output error")
+		}
+		return nil
+	})
+	if err != nil || calls != 3 {
+		t.Fatalf("err=%v calls=%d", err, calls)
+	}
+
+	calls = 0
+	err = retryDatabaseSetup(context.Background(), nil, 4, time.Millisecond, func(context.Context) error {
+		calls++
+		return errors.New("still down")
+	})
+	if err == nil || calls != 4 {
+		t.Fatalf("err=%v calls=%d", err, calls)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	calls = 0
+	err = retryDatabaseSetup(ctx, nil, 4, time.Hour, func(context.Context) error {
+		calls++
+		cancel()
+		return errors.New("still down")
+	})
+	if err == nil || calls != 1 {
+		t.Fatalf("cancelled retry: err=%v calls=%d", err, calls)
+	}
+}
+
+func TestDesktopDatabaseSetupMessageSaysHowToStartPostgres(t *testing.T) {
+	err := errors.New("prepare local PostgreSQL: exit status 1: Error: Failure while executing; `/bin/launchctl bootstrap gui/501 /Users/me/Library/LaunchAgents/sh.brew.postgresql@18.plist` exited with 5.")
+	message := databaseSetupMessage(err, "darwin")
+	for _, want := range []string{"exited with 5", "brew services restart postgresql@18", startDatabaseButton, "continues as soon as the database is running"} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("message lacks %q:\n%s", want, message)
+		}
+	}
+	if message := databaseSetupMessage(errors.New("timeout"), "darwin"); !strings.Contains(message, "brew services restart postgresql@<version>") {
+		t.Fatalf("unknown formula: %s", message)
+	}
+	if message := databaseSetupMessage(errors.New("timeout"), "linux"); !strings.Contains(message, "systemctl start postgresql") {
+		t.Fatalf("linux: %s", message)
+	}
+}

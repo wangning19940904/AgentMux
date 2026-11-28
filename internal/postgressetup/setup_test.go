@@ -105,19 +105,25 @@ func TestInstallerCancellationAndFailureOutput(t *testing.T) {
 
 func TestMacInstallerLifecycleWithoutChangingHost(t *testing.T) {
 	for _, tc := range []struct {
-		name                                    string
-		installed, ready, database, failInstall bool
-		wantInstall, wantStart, wantCreate      bool
+		name                                                      string
+		installed, ready, database, failInstall, loaded, failServ bool
+		neverReady                                                bool
+		wantInstall, wantStart, wantKick, wantCreate, wantErr     bool
 	}{
 		{name: "fresh", wantInstall: true, wantStart: true, wantCreate: true},
 		{name: "stopped", installed: true, wantStart: true, wantCreate: true},
 		{name: "ready", installed: true, ready: true, database: true},
 		{name: "missing database", installed: true, ready: true, wantCreate: true},
-		{name: "failed download", failInstall: true, wantInstall: true},
+		{name: "failed download", failInstall: true, wantInstall: true, wantErr: true},
+		// Right after login launchd has loaded the job but postgres is not up;
+		// bootstrapping it again through brew services fails with exit 5.
+		{name: "loaded at login", installed: true, database: true, loaded: true, wantKick: true},
+		{name: "concurrent start", installed: true, database: true, failServ: true, wantStart: true},
+		{name: "never ready", installed: true, database: true, loaded: true, neverReady: true, wantKick: true, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			for name, exists := range map[string]bool{"installed": tc.installed, "ready": tc.ready, "database": tc.database, "fail-install": tc.failInstall} {
+			for name, exists := range map[string]bool{"installed": tc.installed, "ready": tc.ready, "database": tc.database, "fail-install": tc.failInstall, "loaded": tc.loaded, "fail-services": tc.failServ, "never-ready": tc.neverReady} {
 				if exists {
 					if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
 						t.Fatal(err)
@@ -131,8 +137,19 @@ brew() {
  case "$1" in
   list) [ "$3" = postgresql@16 ] && [ -f "$FIXTURE/installed" ];;
   install) [ ! -f "$FIXTURE/fail-install" ] || { echo 'download failed' >&2; return 1; }; touch "$FIXTURE/installed";;
-  services) touch "$FIXTURE/ready";;
+  services)
+   [ -f "$FIXTURE/never-ready" ] || touch "$FIXTURE/ready"
+   [ ! -f "$FIXTURE/fail-services" ] || { echo 'Bootstrap failed: 5: Input/output error' >&2; return 1; };;
   --prefix) printf '%s\n' "$FIXTURE";;
+  *) return 99;;
+ esac
+}
+id() { echo 501; }
+launchctl() {
+ printf 'launchctl %s\n' "$*" >> "$FIXTURE/commands"
+ case "$1" in
+  print) [ -f "$FIXTURE/loaded" ] && [ "$2" = gui/501/sh.brew.postgresql@16 ];;
+  kickstart) [ -f "$FIXTURE/never-ready" ] || touch "$FIXTURE/ready";;
   *) return 99;;
  esac
 }
@@ -150,12 +167,15 @@ sleep() { :; }
 			cmd := exec.Command("/bin/bash", "-c", harness+darwinScript)
 			cmd.Env = append(os.Environ(), "FIXTURE="+dir)
 			out, err := cmd.CombinedOutput()
-			if (err != nil) != tc.failInstall {
+			if (err != nil) != tc.wantErr {
 				t.Fatalf("error=%v output=%s", err, out)
+			}
+			if tc.neverReady && !strings.Contains(string(out), "brew services restart postgresql@16") {
+				t.Fatalf("failure does not say how to start PostgreSQL manually: %s", out)
 			}
 			log, _ := os.ReadFile(filepath.Join(dir, "commands"))
 			commands := string(log)
-			for marker, want := range map[string]bool{"brew install": tc.wantInstall, "brew services": tc.wantStart, "createdb": tc.wantCreate} {
+			for marker, want := range map[string]bool{"brew install": tc.wantInstall, "brew services": tc.wantStart, "launchctl kickstart gui/501/sh.brew.postgresql@16": tc.wantKick, "createdb": tc.wantCreate} {
 				if strings.Contains(commands, marker) != want {
 					t.Fatalf("%s want=%v commands=%s", marker, want, commands)
 				}
