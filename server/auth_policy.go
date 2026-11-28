@@ -73,6 +73,11 @@ var memberRoutePolicy = map[string][]string{
 	"/api/v1/mailbox/directory":       {http.MethodGet},
 	"/api/v1/mailbox/contacts":        {http.MethodGet, http.MethodPost, http.MethodDelete},
 	"/api/v1/mailbox/contacts/accept": {http.MethodPost},
+	// Network directories: which ones this hub joined, searching them and
+	// importing a card found there. Joining and leaving are administrators'.
+	"/api/v1/network/directories":      {http.MethodGet},
+	"/api/v1/network/directory/search": {http.MethodGet},
+	"/api/v1/network/directory/import": {http.MethodPost},
 }
 
 // memberRouteAllowed reports whether a member may call one route.

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -113,8 +112,6 @@ func NewCards(options CardsOptions) *Cards {
 
 // SetChanged sets who is told about a changed card.
 func (c *Cards) SetChanged(changed func(context.Context, core.Card)) { c.changed = changed }
-
-var handlePattern = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
 
 const (
 	maxCardNameRunes        = 80
