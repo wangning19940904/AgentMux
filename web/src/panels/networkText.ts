@@ -37,6 +37,7 @@ export const networkEn = {
   "directory.searchFailed": "Directories could not be searched: {error}",
   "directory.searched": "Includes results from joined directories.",
   "source.mine": "Yours",
+  "source.hub": "This hub",
   "source.imported": "Imported",
   "source.directory": "Directory",
   "directory.import": "Import card",
@@ -89,9 +90,11 @@ export const networkEn = {
 
   "pin.self": "This hub",
   "pin.new": "New hub",
+  "pin.known": "Not pinned",
   "pin.pinned": "Pinned",
   "pin.changed": "Key changed",
   "pin.newHint": "This hub has not been seen before. Its key is pinned once a contact is accepted.",
+  "pin.knownHint": "This hub has been seen before, but its key is not pinned yet. It is pinned once a contact is accepted.",
   "pin.pinnedHint": "This hub's key matches the one pinned here.",
   "pin.changedHint": "This hub id is pinned with a different key. Someone may be pretending to be it. Confirm with its owner, then re-pin it on Hubs before asking for contact.",
 
@@ -159,7 +162,6 @@ export const networkEn = {
   "import.invalid": "That is neither an amxcard1: link nor card JSON.",
   "import.result": "Signature verified",
   "import.hubID": "Hub id",
-  "import.pinnedBefore": "Pinned key",
   "import.done": "Done",
 
   "contacts.title": "Contacts",
@@ -202,7 +204,7 @@ export const networkEn = {
   "blocks.kind.owner": "An owner",
   "blocks.kind.address": "An address",
   "blocks.placeholder.hub": "hx… hub id",
-  "blocks.placeholder.owner": "Owner reference from their card",
+  "blocks.placeholder.owner": "hx… hub id/owner reference from their card",
   "blocks.placeholder.address": "agent:handle@hx…",
   "blocks.add": "Block",
   "blocks.removeConfirm": "Unblock {value}?",
@@ -328,6 +330,7 @@ export const networkZh: Record<NetworkTextKey, string> = {
   "directory.searchFailed": "无法搜索目录：{error}",
   "directory.searched": "包含已加入目录的结果。",
   "source.mine": "你的",
+  "source.hub": "本 Hub",
   "source.imported": "已导入",
   "source.directory": "目录",
   "directory.import": "导入名片",
@@ -380,9 +383,11 @@ export const networkZh: Record<NetworkTextKey, string> = {
 
   "pin.self": "本 Hub",
   "pin.new": "新 Hub",
+  "pin.known": "未固定",
   "pin.pinned": "已固定",
   "pin.changed": "密钥已变",
   "pin.newHint": "之前没有见过这个 Hub。接受联系后会固定它的密钥。",
+  "pin.knownHint": "之前见过这个 Hub，但还没有固定它的密钥。接受联系后会固定。",
   "pin.pinnedHint": "这个 Hub 的密钥与本地固定的一致。",
   "pin.changedHint": "这个 Hub id 固定的是另一把密钥，可能有人在冒充它。请先与它的所有者确认，再到“Hub”重新固定，然后才能申请联系。",
 
@@ -450,7 +455,6 @@ export const networkZh: Record<NetworkTextKey, string> = {
   "import.invalid": "这既不是 amxcard1: 链接，也不是名片 JSON。",
   "import.result": "签名已验证",
   "import.hubID": "Hub id",
-  "import.pinnedBefore": "已固定的密钥",
   "import.done": "完成",
 
   "contacts.title": "联系人",
@@ -493,7 +497,7 @@ export const networkZh: Record<NetworkTextKey, string> = {
   "blocks.kind.owner": "一个所有者",
   "blocks.kind.address": "一个地址",
   "blocks.placeholder.hub": "hx… Hub id",
-  "blocks.placeholder.owner": "对方名片上的所有者标识",
+  "blocks.placeholder.owner": "hx… Hub id/对方名片上的所有者标识",
   "blocks.placeholder.address": "agent:handle@hx…",
   "blocks.add": "屏蔽",
   "blocks.removeConfirm": "取消屏蔽 {value}？",

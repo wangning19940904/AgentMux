@@ -7,9 +7,12 @@ import {
   cardMatches,
   contactAllowed,
   directoryEntries,
+  directoryImportResult,
   emptyCardForm,
+  entryFromImport,
   groupByThread,
   keyFingerprint,
+  keyPairFingerprint,
   limitDrafts,
   limitsFromDrafts,
   parseCardPaste,
@@ -28,7 +31,8 @@ function card(overrides: Partial<Card> = {}): Card {
   return {
     id: "card_1", handle: "reviewer", kind: "agent", name: "Reviewer", inbound_mode: "contacts_only",
     capabilities: { runtime: "codex" }, version: 1, updated_at: "2026-11-28T10:00:00Z", visibility: "link",
-    created_at: "2026-11-28T10:00:00Z", skills: [{ id: "review", name: "Code review", tags: ["go"] }], ...overrides,
+    created_at: "2026-11-28T10:00:00Z", skills: [{ id: "review", name: "Code review", tags: ["go"] }],
+    address: "agent:reviewer@hxselfselfselfself", mine: true, ...overrides,
   };
 }
 
@@ -57,40 +61,48 @@ describe("fingerprints", () => {
     expect(hex(sha256(new TextEncoder().encode("a".repeat(100))))).toBe("2816597888e4a0d3a36b82b83316ab32680eb8f00f8cd3b904d681246d285a0e");
   });
 
-  it("shows sixteen bytes in groups of four and changes with either key", () => {
-    const print = keyFingerprint("c2lnbg==", "Ym94");
-    expect(print).toMatch(/^([0-9A-F]{4} ){7}[0-9A-F]{4}$/);
-    expect(keyFingerprint("c2lnbg==", "b3RoZXI=")).not.toBe(print);
+  // The values are what the server's network.Fingerprint gives for these
+  // keys: base32 of the first 15 bytes of SHA-256(signing key).
+  it("computes a hub's fingerprint as the server does", () => {
+    expect(keyFingerprint("c2lnbg==")).toBe("bnxt-sxfb-jlba-en2n-lt7w-pc3r");
+    expect(keyFingerprint("b3RoZXI=")).toBe("3euy-uegr-wbzv-qn64-jpmf-3lde");
     expect(keyFingerprint("")).toBe("");
+  });
+
+  it("tells two key pairs of one hub apart by the box key", () => {
+    expect(keyPairFingerprint("c2lnbg==", "Ym94")).toBe("bnxt-sxfb-jlba-en2n-lt7w-pc3r / e34f-m7zf");
+    expect(keyPairFingerprint("c2lnbg==", "bmV3")).toBe("bnxt-sxfb-jlba-en2n-lt7w-pc3r / cfih-udrp");
+    expect(keyPairFingerprint("c2lnbg==", "")).toBe(keyFingerprint("c2lnbg=="));
   });
 });
 
 describe("pin state", () => {
   const hub = document("hxaaaaaaaaaaaaaaaa").hub;
-  it("is new for a hub never pinned", () => {
+  it("is new for a hub never seen and known for one seen but not pinned", () => {
     expect(pinStateFor(hub, [])).toBe("new");
-    expect(pinStateFor(hub, [peer({ pinned_at: undefined, status: "pending_out" })])).toBe("new");
+    expect(pinStateFor(hub, [peer({ pinned_at: undefined, status: "pending_out" })])).toBe("known");
   });
   it("is pinned when the keys match", () => {
     expect(pinStateFor(hub, [peer({ pinned_at: "2026-11-01T00:00:00Z" })])).toBe("pinned");
   });
-  it("is changed when the pinned keys differ or the peer presents new ones", () => {
-    expect(pinStateFor(hub, [peer({ pinned_at: "2026-11-01T00:00:00Z", box_key: "b2xk" })])).toBe("changed");
-    const presenting = peer({ pinned_at: "2026-11-01T00:00:00Z", new_box_key: "bmV3" });
-    expect(pinStateFor(hub, [presenting])).toBe("changed");
+  it("is key_changed when the pinned keys differ or the peer presents new ones", () => {
+    expect(pinStateFor(hub, [peer({ pinned_at: "2026-11-01T00:00:00Z", box_key: "b2xk" })])).toBe("key_changed");
+    const presenting = peer({ pinned_at: "2026-11-01T00:00:00Z", new_sign_key: "c2lnbg==", new_box_key: "bmV3", key_changed_at: "2026-11-20T00:00:00Z" });
+    expect(pinStateFor(hub, [presenting])).toBe("key_changed");
     expect(peerKeyChanged(presenting)).toBe(true);
     expect(peerKeyChanged(peer({ pinned_at: "2026-11-01T00:00:00Z" }))).toBe(false);
   });
   it("blocks the contact action only for a changed key or a card not imported", () => {
     expect(contactAllowed({ source: "imported", pin: "new" })).toBe(true);
-    expect(contactAllowed({ source: "imported", pin: "changed" })).toBe(false);
+    expect(contactAllowed({ source: "imported", pin: "known" })).toBe(true);
+    expect(contactAllowed({ source: "imported", pin: "key_changed" })).toBe(false);
     expect(contactAllowed({ source: "directory", pin: "new" })).toBe(false);
   });
 });
 
 describe("parseCardPaste", () => {
   it("reads a card link, ignoring wrapped whitespace", () => {
-    expect(parseCardPaste("  amxcard1:abc\n def ")).toEqual({ link: "amxcard1:abcdef" });
+    expect(parseCardPaste("  amxcard1:abc\n def ")).toEqual({ card: "amxcard1:abcdef" });
   });
   it("reads card JSON", () => {
     expect(parseCardPaste('{"v":1,"card":{}}')).toEqual({ document: { v: 1, card: {} } });
@@ -103,10 +115,16 @@ describe("parseCardPaste", () => {
 describe("directory entries", () => {
   const self = { hub_id: "hxselfselfselfself", name: "Mine", fingerprint: "FP" };
   const imported = remote("rc_1", document("hxaaaaaaaaaaaaaaaa"));
+  function listing(doc: CardDocument): DirectoryResult {
+    return {
+      directory_id: "dir_1", directory_name: "Company directory", hub_id: doc.hub.hub_id, handle: doc.card.handle,
+      address: `agent:${doc.card.handle}@${doc.hub.hub_id}`, fingerprint: "from-the-directory-search", document: doc, updated_at: "2026-11-28T10:00:00Z",
+    };
+  }
   const results: DirectoryResult[] = [
-    { directory: "dir_1", document: document("hxaaaaaaaaaaaaaaaa") },
-    { directory: "dir_1", document: document("hxbbbbbbbbbbbbbbbb", { handle: "translator", name: "Translator", skills: [{ id: "tr", name: "Translate", tags: ["zh"] }] }) },
-    { directory: "dir_1", document: document("hxselfselfselfself", { handle: "reviewer" }) },
+    listing(document("hxaaaaaaaaaaaaaaaa")),
+    listing(document("hxbbbbbbbbbbbbbbbb", { handle: "translator", name: "Translator", skills: [{ id: "tr", name: "Translate", tags: ["zh"] }] })),
+    listing(document("hxselfselfselfself", { handle: "reviewer" })),
   ];
 
   it("lists own, imported and directory cards once each", () => {
@@ -117,7 +135,30 @@ describe("directory entries", () => {
       ["directory", "translator", "hxbbbbbbbbbbbbbbbb"],
     ]);
     expect(entries[0].pin).toBe("self");
-    expect(entries[1].fingerprint).toBe(keyFingerprint("c2lnbg==", "Ym94"));
+    // A stored remote card carries no fingerprint: computed from its key.
+    expect(entries[1].fingerprint).toBe(keyFingerprint("c2lnbg=="));
+    // A search result carries the server's.
+    expect(entries[2].fingerprint).toBe("from-the-directory-search");
+    expect(entries[2].key).toBe("directory:dir_1:translator@hxbbbbbbbbbbbbbbbb");
+  });
+
+  it("sets another owner's card that the hub lists apart from the viewer's", () => {
+    const entries = directoryEntries({ own: [card(), card({ id: "card_2", handle: "planner", name: "Planner", mine: false, subject: undefined })], remote: [], results: [], self, peers: [], query: "", skill: "" });
+    expect(entries.map((entry) => [entry.source, entry.card.handle])).toEqual([["mine", "reviewer"], ["hub", "planner"]]);
+  });
+
+  it("describes a card imported from a directory as an import result", () => {
+    const doc = results[1].document;
+    const stored = { ...remote("rcard_2", doc), source: "directory:dir_1" };
+    const pinned = peer({ hub_id: "hxbbbbbbbbbbbbbbbb", pinned_at: "2026-11-01T00:00:00Z" });
+    const result = directoryImportResult(stored, results[1], [pinned]);
+    expect(result).toEqual({
+      card: stored, address: "agent:translator@hxbbbbbbbbbbbbbbbb", hub_id: "hxbbbbbbbbbbbbbbbb", hub_name: "Hub hxbbbbbbbbbbbbbbbb",
+      fingerprint: "from-the-directory-search", pin: "pinned", verified: true,
+    });
+    expect(directoryImportResult(stored, undefined, []).fingerprint).toBe(keyFingerprint("c2lnbg=="));
+    expect(directoryImportResult(stored, undefined, []).pin).toBe("new");
+    expect(entryFromImport({ ...result, hub_name: "Renamed hub" })).toMatchObject({ key: "imported:rcard_2", source: "imported", hubName: "Renamed hub", pin: "pinned" });
   });
 
   it("filters by words and by skill", () => {
@@ -150,7 +191,8 @@ describe("card form", () => {
     });
     const input = cardInputFrom(cardFormFrom(existing));
     expect(input).toEqual({
-      subject: "agent:a1", kind: "agent", handle: "reviewer", name: "Reviewer", description: undefined,
+      // An empty description is sent, so an update clears it.
+      subject: "agent:a1", kind: "agent", handle: "reviewer", name: "Reviewer", description: "",
       skills: [{ id: "review", name: "Code review", description: undefined, tags: ["go"] }],
       accepts: ["ask"], inbound_mode: "open", visibility: "link",
       contacts: [{ kind: "email", value: "a@b.c", audience: "people" }],

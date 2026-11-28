@@ -4,7 +4,7 @@ import { networkAPI, type CardImportResult, type DirectoryResult } from "../api/
 import { Drawer } from "../components/ui";
 import { AskForContact, EntryView, ImportVerification, PinBadge, PinNotice } from "./NetworkCardView";
 import type { NetworkShared } from "./NetworkPanel";
-import { contactAllowed, directoryEntries, entryFromImport, errorText, type CardEntry } from "./networkModel";
+import { contactAllowed, directoryEntries, directoryImportResult, entryFromImport, errorText, type CardEntry } from "./networkModel";
 import { useNetworkText } from "./networkText";
 
 // The Directory tab searches this hub's cards, the cards imported here and
@@ -24,7 +24,7 @@ export function NetworkDirectory({ shared }: { shared: NetworkShared }) {
   // The card a directory result became once imported, with its check.
   const [imported, setImported] = useState<CardImportResult | null>(null);
 
-  const self = { hub_id: shared.hub.hub.hub_id, name: shared.hub.hub.name, fingerprint: shared.selfFingerprint };
+  const self = { hub_id: shared.hub.hub_id, name: shared.hub.name, fingerprint: shared.selfFingerprint };
   const entries = useMemo(() => directoryEntries({
     own: shared.cards, remote: shared.remoteCards, results, self, peers: shared.peers, query, skill,
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -37,8 +37,11 @@ export function NetworkDirectory({ shared }: { shared: NetworkShared }) {
     setSearching(true);
     setSearchError("");
     try {
-      setResults(await networkAPI.searchDirectories(query.trim(), skill.trim()));
+      const found = await networkAPI.searchDirectories(query.trim(), skill.trim());
+      setResults(found.results);
       setSearched(true);
+      // A directory that could not be searched; the others' results stay.
+      if (found.errors.length > 0) setSearchError(found.errors.map((failure) => failure.error).join("; "));
     } catch (error) {
       setSearchError(errorText(error));
     } finally {
@@ -130,9 +133,10 @@ function EntryDrawer({ entry, shared, imported, onImported, onClose }: {
     setBusy(true);
     setProblem("");
     try {
-      onImported(await networkAPI.importFromDirectory({
-        directory: entry.directory.directory, hub_id: entry.hubID, handle: entry.card.handle,
-      }));
+      const card = await networkAPI.importFromDirectory({
+        directory: entry.directory.directory_id, hub_id: entry.hubID, handle: entry.card.handle,
+      });
+      onImported(directoryImportResult(card, entry.directory, shared.peers));
     } catch (error) {
       setProblem(errorText(error));
     } finally {
@@ -165,7 +169,7 @@ function EntryDrawer({ entry, shared, imported, onImported, onClose }: {
         )}
         {entry.source === "imported" && entry.remote && (
           contactAllowed({ source: entry.source, pin: pin ?? "new" })
-            ? <AskForContact remoteCardID={entry.remote.id} remoteName={entry.card.name} pin={pin ?? "new"} ownCards={shared.cards} />
+            ? <AskForContact remoteCardID={entry.remote.id} remoteName={entry.card.name} pin={pin ?? "new"} ownCards={shared.myCards} />
             : <p className="muted" role="note">{t("ask.blocked")}</p>
         )}
       </div>

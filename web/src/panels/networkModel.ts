@@ -2,6 +2,8 @@ import type {
   Card,
   CardContact,
   CardDocument,
+  CardImport,
+  CardImportResult,
   CardInput,
   CardSkill,
   DirectoryResult,
@@ -75,34 +77,64 @@ export function base64Bytes(value: string): Uint8Array {
   }
 }
 
-// keyFingerprint is how the page shows a hub's keys to a person comparing
-// them: the first 16 bytes of SHA-256 over the signing key and then the box
-// key, in groups of four hex digits.
-export function keyFingerprint(signKey: string, boxKey = ""): string {
+const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+
+// base32Groups writes bytes in lower-case base32 without padding, in groups
+// of four joined by dashes.
+function base32Groups(bytes: Uint8Array): string {
+  let text = "";
+  let buffer = 0;
+  let bits = 0;
+  for (const byte of bytes) {
+    buffer = (buffer << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      text += BASE32[(buffer >>> bits) & 31];
+    }
+    buffer &= (1 << bits) - 1;
+  }
+  if (bits > 0) text += BASE32[(buffer << (5 - bits)) & 31];
+  return (text.match(/.{1,4}/g) ?? []).join("-");
+}
+
+// keyFingerprint is a hub's fingerprint exactly as the server computes it
+// (network.Fingerprint): the first 15 bytes of SHA-256 over the signing
+// key, in lower-case base32, six groups of four. The page computes it only
+// where the server sends none (a peer, a stored remote card), so the same
+// hub shows the same fingerprint everywhere, on this hub and on its own.
+export function keyFingerprint(signKey: string): string {
   if (!signKey) return "";
-  const sign = base64Bytes(signKey);
-  const box = boxKey ? base64Bytes(boxKey) : new Uint8Array();
-  const joined = new Uint8Array(sign.length + box.length);
-  joined.set(sign);
-  joined.set(box, sign.length);
-  const hex = Array.from(sha256(joined).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return hex.toUpperCase().match(/.{4}/g)!.join(" ");
+  return base32Groups(sha256(base64Bytes(signKey)).slice(0, 15));
+}
+
+// keyPairFingerprint tells one pair of a hub's keys from another. A hub id
+// is derived from the signing key, so a peer that presents other keys under
+// the same id has changed its box key, which the hub's fingerprint does not
+// cover: this adds a short digest of the box key to it.
+export function keyPairFingerprint(signKey: string, boxKey: string): string {
+  const fingerprint = keyFingerprint(signKey);
+  if (!fingerprint || !boxKey) return fingerprint;
+  return `${fingerprint} / ${base32Groups(sha256(base64Bytes(boxKey)).slice(0, 5))}`;
 }
 
 // hubFingerprint prefers the fingerprint the server computed.
-export function hubFingerprint(hub: Pick<HubDescriptor, "sign_key" | "box_key"> & { fingerprint?: string }): string {
-  return hub.fingerprint || keyFingerprint(hub.sign_key, hub.box_key);
+export function hubFingerprint(hub: Pick<HubDescriptor, "sign_key"> & { fingerprint?: string }): string {
+  return hub.fingerprint || keyFingerprint(hub.sign_key);
 }
 
 // ------------------------------------------------------------------ pinning
 
 // pinStateFor compares the keys a hub presents with what this hub pinned
-// for it.
+// for it, as the server does (network.Peering.Inspect). The server sends a
+// pin state only with POST /cards/import; elsewhere the page derives it from
+// the peers it may see, which for a member are the hubs of their contacts.
 export function pinStateFor(hub: Pick<HubDescriptor, "hub_id" | "sign_key" | "box_key">, peers: ReadonlyArray<Peer>): PinState {
   const peer = peers.find((item) => item.hub_id === hub.hub_id);
-  if (!peer || !peer.pinned_at) return "new";
-  if (peer.new_sign_key || peer.new_box_key) return "changed";
-  return peer.sign_key === hub.sign_key && peer.box_key === hub.box_key ? "pinned" : "changed";
+  if (!peer) return "new";
+  if (!peer.pinned_at) return "known";
+  if (peer.new_sign_key || peer.new_box_key) return "key_changed";
+  return peer.sign_key === hub.sign_key && peer.box_key === hub.box_key ? "pinned" : "key_changed";
 }
 
 // peerKeyChanged reports a pinned peer that now presents other keys.
@@ -112,16 +144,15 @@ export function peerKeyChanged(peer: Peer): boolean {
 
 // ------------------------------------------------------------- card import
 
-export type CardPaste = { link: string } | { document: unknown };
-
 export const CARD_LINK_PREFIX = "amxcard1:";
 
-// parseCardPaste reads what a person pasted: an amxcard1: link or a card
-// document's JSON. null when it is neither.
-export function parseCardPaste(text: string): CardPaste | null {
+// parseCardPaste reads what a person pasted into what POST /cards/import
+// takes: an amxcard1: link as `card`, or a card document's JSON as
+// `document`. null when it is neither.
+export function parseCardPaste(text: string): CardImport | null {
   const value = text.trim();
   if (!value) return null;
-  if (value.startsWith(CARD_LINK_PREFIX)) return value.length > CARD_LINK_PREFIX.length ? { link: value.replace(/\s+/g, "") } : null;
+  if (value.startsWith(CARD_LINK_PREFIX)) return value.length > CARD_LINK_PREFIX.length ? { card: value.replace(/\s+/g, "") } : null;
   if (!value.startsWith("{")) return null;
   try {
     const document = JSON.parse(value) as unknown;
@@ -133,7 +164,9 @@ export function parseCardPaste(text: string): CardPaste | null {
 
 // ------------------------------------------------------------ card entries
 
-export type CardSource = "mine" | "imported" | "directory";
+// "mine": a card of this hub the viewer owns; "hub": another owner's card
+// that is visible on this hub.
+export type CardSource = "mine" | "hub" | "imported" | "directory";
 
 // CardEntry is one card the Directory tab lists, whichever source it came
 // from, with what the card view needs about its hub.
@@ -185,7 +218,7 @@ export function directoryEntries({ own, remote, results, self, peers, query, ski
   for (const card of own) {
     if (!cardMatches(card, query, skill)) continue;
     entries.push({
-      key: `mine:${card.id}`, source: "mine", card, local: card, pin: "self",
+      key: `mine:${card.id}`, source: card.mine ? "mine" : "hub", card, local: card, pin: "self",
       hubID: self?.hub_id ?? "", hubName: self?.name ?? "", fingerprint: self?.fingerprint ?? "",
     });
   }
@@ -204,8 +237,9 @@ export function directoryEntries({ own, remote, results, self, peers, query, ski
     if (imported.has(key) || result.document.hub.hub_id === self?.hub_id) continue;
     imported.add(key);
     entries.push({
-      key: `directory:${result.directory}:${key}`, source: "directory", card: result.document.card, directory: result,
-      hubID: result.document.hub.hub_id, hubName: result.document.hub.name ?? "", fingerprint: hubFingerprint(result.document.hub),
+      key: `directory:${result.directory_id}:${key}`, source: "directory", card: result.document.card, directory: result,
+      hubID: result.document.hub.hub_id, hubName: result.document.hub.name ?? "",
+      fingerprint: hubFingerprint({ ...result.document.hub, fingerprint: result.fingerprint }),
       pin: pinStateFor(result.document.hub, peers),
     });
   }
@@ -213,19 +247,37 @@ export function directoryEntries({ own, remote, results, self, peers, query, ski
 }
 
 // entryFromImport is the entry of a card just imported.
-export function entryFromImport(result: { card: RemoteCard; fingerprint?: string; pin: PinState }): CardEntry {
+export function entryFromImport(result: CardImportResult): CardEntry {
   const { document } = result.card;
   return {
     key: `imported:${result.card.id}`, source: "imported", card: document.card, remote: result.card,
-    hubID: result.card.hub_id, hubName: document.hub.name ?? "",
+    hubID: result.card.hub_id, hubName: result.hub_name || document.hub.name || "",
     fingerprint: result.fingerprint || hubFingerprint(document.hub), pin: result.pin,
+  };
+}
+
+// directoryImportResult is what importing a directory's card found, in the
+// shape POST /cards/import answers. POST /directory/import answers with the
+// stored card alone, after the hub checked its signature: the fingerprint
+// is the one the search result carried, and the pin state is derived from
+// the peers the viewer may see.
+export function directoryImportResult(card: RemoteCard, found: Pick<DirectoryResult, "address" | "fingerprint"> | undefined, peers: ReadonlyArray<Peer>): CardImportResult {
+  const { hub } = card.document;
+  return {
+    card,
+    address: found?.address || `${card.document.card.kind === "person" ? "person" : "agent"}:${card.handle}@${card.hub_id}`,
+    hub_id: card.hub_id,
+    hub_name: hub.name,
+    fingerprint: found?.fingerprint || hubFingerprint(hub),
+    pin: pinStateFor(hub, peers),
+    verified: true,
   };
 }
 
 // contactAllowed says whether a card view may offer "ask for contact": the
 // card is imported and its hub's keys are not in doubt.
 export function contactAllowed(entry: Pick<CardEntry, "source" | "pin">): boolean {
-  return entry.source === "imported" && entry.pin !== "changed";
+  return entry.source === "imported" && entry.pin !== "key_changed";
 }
 
 // A contact method is usable by agents, or only by people.
@@ -322,7 +374,8 @@ export function cardInputFrom(form: CardForm): CardInput {
     kind: form.kind,
     handle: form.handle.trim(),
     name: form.name.trim(),
-    description: form.description.trim() || undefined,
+    // Always sent: the server keeps a field that is left out.
+    description: form.description.trim(),
     skills,
     accepts: form.accepts,
     inbound_mode: form.inbound_mode,

@@ -33,6 +33,8 @@ import { useNetworkText } from "./networkText";
 
 // My cards: the viewer's cards (every card for an administrator), a form to
 // create and edit one, the card link, and importing someone else's card.
+// The server also lists other owners' cards that are visible on the hub;
+// those are on the Directory tab, not here.
 
 const fieldStyle = { display: "grid", gap: 4 } as const;
 
@@ -104,11 +106,11 @@ export function NetworkCards({ shared }: { shared: NetworkShared }) {
             }}
           />
         )}
-        {shared.cards.length === 0 ? (
+        {shared.myCards.length === 0 ? (
           <div className="empty-state">{t("cards.empty")}</div>
         ) : (
           <div className="surface-body">
-            {shared.cards.map((card) => (
+            {shared.myCards.map((card) => (
               <article className="agent-registry-row network-card-row" key={card.id}>
                 <div className="agent-list-main">
                   <span>
@@ -189,7 +191,7 @@ export function NetworkCards({ shared }: { shared: NetworkShared }) {
               <div className="surface-body network-drawer-body">
                 <CardView card={remote.document.card} hubID={remote.hub_id} hubName={remote.document.hub.name ?? ""}
                   fingerprint={hubFingerprint(remote.document.hub)} pin={pin} untrusted />
-                <AskForContact remoteCardID={remote.id} remoteName={remote.document.card.name} pin={pin} ownCards={shared.cards} />
+                <AskForContact remoteCardID={remote.id} remoteName={remote.document.card.name} pin={pin} ownCards={shared.myCards} />
               </div>
             </div>
           );
@@ -235,8 +237,8 @@ function ImportCard({ shared, onClose }: { shared: NetworkShared; onClose: () =>
         <h3>{t("import.title")}</h3>
         <ImportVerification result={result} />
         <CardView card={entry.card} hubID={entry.hubID} hubName={entry.hubName} fingerprint={entry.fingerprint} pin={entry.pin} untrusted />
-        {result.pin !== "changed" && (
-          <AskForContact remoteCardID={result.card.id} remoteName={entry.card.name} pin={result.pin} ownCards={shared.cards} />
+        {result.pin !== "key_changed" && (
+          <AskForContact remoteCardID={result.card.id} remoteName={entry.card.name} pin={result.pin} ownCards={shared.myCards} />
         )}
         <div className="control-row">
           <button className="ghost-action" type="button" onClick={onClose}>{t("import.done")}</button>
@@ -326,7 +328,7 @@ function CardEditor({ shared, card, onCancel, onSaved }: {
 
   const update = (patch: Partial<CardForm>) => { setForm((current) => ({ ...current, ...patch })); setProblem(""); };
   const capabilities = card ? capabilityLines(card) : [];
-  const address = `${form.kind === "person" ? "person" : "agent"}:${form.handle || "…"}@${shared.hub.hub.hub_id}`;
+  const address = `${form.kind === "person" ? "person" : "agent"}:${form.handle || "…"}@${shared.hub.hub_id}`;
   return (
     <form className="surface-body network-form network-editor" onSubmit={(event) => void submit(event)} aria-label={t(creating ? "cards.new" : "cards.edit")}>
       <h3>{creating ? t("cards.new") : card.name}</h3>

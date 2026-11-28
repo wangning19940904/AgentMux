@@ -15,13 +15,13 @@ const fieldStyle = { display: "grid", gap: 4 } as const;
 
 export function PinBadge({ pin }: { pin: PinState | "self" }) {
   const t = useNetworkText();
-  const tone = pin === "changed" ? "danger" : pin === "pinned" || pin === "self" ? "success" : "neutral";
-  return <StatusBadge tone={tone} label={t(`pin.${pin}`)} />;
+  const tone = pin === "key_changed" ? "danger" : pin === "pinned" || pin === "self" ? "success" : "neutral";
+  return <StatusBadge tone={tone} label={t(pin === "key_changed" ? "pin.changed" : `pin.${pin}`)} />;
 }
 
 export function PinNotice({ pin }: { pin: PinState }) {
   const t = useNetworkText();
-  if (pin === "changed") {
+  if (pin === "key_changed") {
     return (
       <div className="session-notice error network-pin-warning" role="alert">
         <ShieldAlert size={15} aria-hidden="true" />
@@ -32,7 +32,7 @@ export function PinNotice({ pin }: { pin: PinState }) {
   return (
     <p className="muted network-pin-note" role="note">
       {pin === "pinned" ? <ShieldCheck size={14} aria-hidden="true" /> : <CircleAlert size={14} aria-hidden="true" />}
-      <span>{t(pin === "pinned" ? "pin.pinnedHint" : "pin.newHint")}</span>
+      <span>{t(pin === "pinned" ? "pin.pinnedHint" : pin === "known" ? "pin.knownHint" : "pin.newHint")}</span>
     </p>
   );
 }
@@ -133,15 +133,14 @@ export function EntryView({ entry }: { entry: CardEntry }) {
 export function ImportVerification({ result }: { result: CardImportResult }) {
   const t = useNetworkText();
   const hub = result.card.document.hub;
+  // The hub's name is the other hub's text: shown as text.
+  const hubName = result.hub_name || hub.name;
   return (
     <div className="network-verification" aria-label={t("import.result")}>
       <p className="network-verified"><CheckCircle2 size={15} aria-hidden="true" /> <strong>{t("import.result")}</strong></p>
       <dl className="network-facts">
-        <Fact label={t("import.hubID")}><span className="network-mono">{result.hub_id}</span>{hub.name ? ` · ${hub.name}` : ""}</Fact>
+        <Fact label={t("import.hubID")}><span className="network-mono">{result.hub_id}</span>{hubName ? ` · ${hubName}` : ""}</Fact>
         <Fact label={t("card.fingerprint")}><code className="network-mono">{result.fingerprint || hubFingerprint(hub)}</code></Fact>
-        {result.pin === "changed" && result.pinned_fingerprint && (
-          <Fact label={t("import.pinnedBefore")}><code className="network-mono">{result.pinned_fingerprint}</code></Fact>
-        )}
         <Fact label={t("card.hub")}><PinBadge pin={result.pin} /></Fact>
       </dl>
       <PinNotice pin={result.pin} />
@@ -165,7 +164,7 @@ export function AskForContact({ remoteCardID, remoteName, pin, ownCards, onSent 
   const [problem, setProblem] = useState("");
   const [sent, setSent] = useState(false);
 
-  if (pin === "changed") return <p className="muted" role="note">{t("ask.blocked")}</p>;
+  if (pin === "key_changed") return <p className="muted" role="note">{t("ask.blocked")}</p>;
   if (ownCards.length === 0) return <p className="muted" role="note">{t("ask.noCards")}</p>;
   if (sent) return <div className="session-notice" role="status">{t("ask.sent", { name: remoteName })}</div>;
 

@@ -1,13 +1,14 @@
 import { Ban, Check, Pencil, Trash2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
-  BLOCK_KINDS,
+  BLOCK_SCOPES,
   CONTACT_LIMIT_KEYS,
   DEFAULT_NETWORK_LIMITS,
   networkAPI,
-  type BlockKind,
-  type ContactRequest,
+  type BlockScope,
+  type ContactPolicy,
   type NetworkContact,
+  type RemoteCard,
 } from "../api/network";
 import { confirmAction } from "../components/ConfirmDialog";
 import { StatusBadge } from "../components/ui";
@@ -22,8 +23,27 @@ import { useNetworkDates, useNetworkText } from "./networkText";
 
 const fieldStyle = { display: "grid", gap: 4 } as const;
 
+// ContactRow is a contact with what its owner allows the other side. The
+// contact list carries no grant or limits: they are read for each contact
+// from /contacts/{id}/limits, and are null when that could not be read.
+type ContactRow = { contact: NetworkContact; policy: ContactPolicy | null };
+
+async function contactPolicy(contactID: string): Promise<ContactPolicy | null> {
+  try {
+    return (await networkAPI.contactLimits(contactID)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadContacts(): Promise<ContactRow[]> {
+  const contacts = await networkAPI.contacts();
+  const policies = await Promise.all(contacts.map((contact) => contactPolicy(contact.id)));
+  return contacts.map((contact, index) => ({ contact, policy: policies[index] }));
+}
+
 export function NetworkContacts({ shared }: { shared: NetworkShared }) {
-  const contacts = useAsync(() => networkAPI.contacts(), []);
+  const contacts = useAsync(loadContacts, []);
   const requests = useAsync(() => networkAPI.requests(), []);
   const blocks = useAsync(() => networkAPI.blocks(), []);
   const reloadAll = async () => {
@@ -57,21 +77,42 @@ function useRunner() {
   return { busy, problem, setProblem, run };
 }
 
-function remoteName(request: Pick<ContactRequest, "remote" | "remote_card">): string {
-  return request.remote?.document.card.name || request.remote_card || "";
+// A contact names its two sides by id, handle and address. The local card
+// and, while it is on file, the remote card say the rest.
+function localCard(shared: NetworkShared, contact: NetworkContact) {
+  return shared.cards.find((card) => card.id === contact.local_card_id);
+}
+
+function localName(shared: NetworkShared, contact: NetworkContact): string {
+  return localCard(shared, contact)?.name || contact.local_handle;
+}
+
+function remoteCard(shared: NetworkShared, contact: NetworkContact): RemoteCard | undefined {
+  return shared.remoteCards.find((card) => card.id === contact.remote_card_id)
+    ?? shared.remoteCards.find((card) => card.hub_id === contact.remote_hub_id && card.handle === contact.remote_handle);
+}
+
+function remoteName(contact: NetworkContact, card?: RemoteCard): string {
+  return contact.remote_name || card?.document.card.name || contact.remote_handle || contact.remote_address;
+}
+
+function remoteHubName(contact: NetworkContact, card?: RemoteCard): string {
+  return contact.remote_hub_name || card?.document.hub.name || contact.remote_hub_id;
 }
 
 function Requests({ shared, requests, error, onChanged }: {
   shared: NetworkShared;
-  requests: ContactRequest[] | null;
+  requests: NetworkContact[] | null;
   error: string | null;
   onChanged: () => Promise<unknown>;
 }) {
   const t = useNetworkText();
   const date = useNetworkDates();
   const { busy, problem, run } = useRunner();
-  const incoming = (requests ?? []).filter((request) => request.direction === "incoming" && request.status === "pending");
-  const outgoing = (requests ?? []).filter((request) => request.direction === "outgoing");
+  // "in": the other hub asked. The server lists pending requests both ways
+  // and this hub's requests the other hub declined.
+  const incoming = (requests ?? []).filter((request) => request.direction === "in" && request.status === "pending");
+  const outgoing = (requests ?? []).filter((request) => request.direction === "out");
   return (
     <section className="surface" aria-label={t("requests.incoming")}>
       <div className="surface-header"><div><h2>{t("requests.incoming")}</h2></div></div>
@@ -81,16 +122,18 @@ function Requests({ shared, requests, error, onChanged }: {
       ) : (
         <div className="surface-body">
           {incoming.map((request) => {
-            const hub = request.remote?.document.hub;
-            const card = request.remote?.document.card;
-            const name = remoteName(request);
+            const remote = remoteCard(shared, request);
+            const hub = remote?.document.hub;
+            const card = remote?.document.card;
+            const name = remoteName(request, remote);
+            const local = localName(shared, request);
             return (
-              <article className="agent-registry-row network-request" key={request.id} aria-label={t("requests.asks", { remote: name, local: request.local_name || request.local_card })}>
+              <article className="agent-registry-row network-request" key={request.id} aria-label={t("requests.asks", { remote: name, local })}>
                 <div className="agent-list-main">
                   <span>
-                    <strong>{t("requests.asks", { remote: name, local: request.local_name || request.local_card })}</strong>
+                    <strong>{t("requests.asks", { remote: name, local })}</strong>
                     <small>
-                      {[card?.owner_name, hub?.name || request.remote?.hub_id, date(request.created_at)].filter(Boolean).join(" · ")}
+                      {[request.remote_owner_name || card?.owner_name, remoteHubName(request, remote), date(request.requested_at)].filter(Boolean).join(" · ")}
                     </small>
                     {hub && <small className="network-mono">{t("card.fingerprint")}: {hubFingerprint(hub)}</small>}
                   </span>
@@ -124,28 +167,33 @@ function Requests({ shared, requests, error, onChanged }: {
       <div className="surface-header"><h3>{t("requests.outgoing")}</h3></div>
       {requests && outgoing.length === 0 ? <div className="empty-state">{t("requests.emptyOutgoing")}</div> : (
         <div className="surface-body">
-          {outgoing.map((request) => (
-            <article className="agent-registry-row" key={request.id}>
-              <div className="agent-list-main">
-                <span>
-                  <strong>{t("requests.asked", { local: request.local_name || request.local_card, remote: remoteName(request) })}</strong>
-                  <small>{[request.remote?.document.hub.name || request.remote?.hub_id, date(request.created_at)].filter(Boolean).join(" · ")}</small>
-                </span>
-              </div>
-              <div className="agent-list-meta">
-                <StatusBadge tone={request.status === "accepted" ? "success" : request.status === "declined" ? "danger" : "warning"}
-                  label={t(`requests.status.${request.status}`)} />
-              </div>
-            </article>
-          ))}
+          {outgoing.map((request) => {
+            const remote = remoteCard(shared, request);
+            return (
+              <article className="agent-registry-row" key={request.id}>
+                <div className="agent-list-main">
+                  <span>
+                    <strong>{t("requests.asked", { local: localName(shared, request), remote: remoteName(request, remote) })}</strong>
+                    <small>{[remoteHubName(request, remote), date(request.requested_at)].filter(Boolean).join(" · ")}</small>
+                  </span>
+                </div>
+                <div className="agent-list-meta">
+                  <StatusBadge tone={request.status === "accepted" ? "success" : request.status === "declined" ? "danger" : "warning"}
+                    label={t(`requests.status.${request.status}`)} />
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </section>
   );
 }
 
-function limitSummary(contact: NetworkContact, t: ReturnType<typeof useNetworkText>): string {
-  const limits = { ...DEFAULT_NETWORK_LIMITS, ...(contact.effective ?? {}), ...(contact.limits ?? {}) };
+// limitSummary lists the limits in force for a contact: the levels above it
+// tightened by its own, as the server worked them out.
+function limitSummary(policy: ContactPolicy, t: ReturnType<typeof useNetworkText>): string {
+  const limits = { ...DEFAULT_NETWORK_LIMITS, ...(policy.effective ?? {}) };
   return CONTACT_LIMIT_KEYS
     .filter((key) => key !== "contact_tokens_per_day" || limits[key])
     .map((key) => `${t(`limit.${key}`)} ${limits[key] || t("contacts.off")}`)
@@ -154,18 +202,14 @@ function limitSummary(contact: NetworkContact, t: ReturnType<typeof useNetworkTe
 
 function Contacts({ shared, contacts, error, onChanged }: {
   shared: NetworkShared;
-  contacts: NetworkContact[] | null;
+  contacts: ContactRow[] | null;
   error: string | null;
   onChanged: () => Promise<unknown>;
 }) {
   const t = useNetworkText();
   const { busy, problem, run } = useRunner();
   const [editing, setEditing] = useState("");
-  const items = (contacts ?? []).filter((contact) => contact.status !== "ended");
-  const cardName = (id: string, fallback?: string) => fallback || shared.cards.find((card) => card.id === id)?.name || id;
-  const remoteLabel = (contact: NetworkContact) => contact.remote?.document.card.name
-    || shared.remoteCards.find((card) => card.id === contact.remote_card)?.document.card.name
-    || contact.remote_address || contact.remote_card;
+  const items = (contacts ?? []).filter((row) => row.contact.status !== "ended");
   return (
     <section className="surface" aria-label={t("contacts.title")}>
       <div className="surface-header">
@@ -179,26 +223,29 @@ function Contacts({ shared, contacts, error, onChanged }: {
         <div className="empty-state">{t("contacts.empty")}</div>
       ) : (
         <div className="surface-body">
-          {items.map((contact) => {
-            const local = cardName(contact.local_card, contact.local_name);
-            const remote = remoteLabel(contact);
-            const hub = contact.remote?.document.hub;
+          {items.map(({ contact, policy }) => {
+            const card = remoteCard(shared, contact);
+            const local = localName(shared, contact);
+            const remote = remoteName(contact, card);
+            // The contact does not say who owns it; its local card does.
+            const owner = localCard(shared, contact)?.owner_name;
             return (
               <article className="agent-registry-row network-contact" key={contact.id}>
                 <div className="agent-list-main">
                   <span>
                     <strong>{t("contacts.with", { local, remote })}</strong>
                     <small>
-                      {[hub?.name || contact.remote?.hub_id, shared.admin && contact.owner_name ? t("contacts.ownedBy", { name: contact.owner_name }) : ""].filter(Boolean).join(" · ")}
+                      {[remoteHubName(contact, card), shared.admin && owner ? t("contacts.ownedBy", { name: owner }) : ""].filter(Boolean).join(" · ")}
                     </small>
-                    <small>{limitSummary(contact, t)}</small>
+                    {policy && <small>{limitSummary(policy, t)}</small>}
                   </span>
                 </div>
                 <div className="agent-list-meta">
-                  <span className="source-badge manual">{t(`grant.${contact.grant}`)}</span>
+                  {policy && <span className="source-badge manual">{t(`grant.${policy.grant}`)}</span>}
                 </div>
                 <div className="table-actions">
-                  <button className="ghost-action" type="button" onClick={() => setEditing(editing === contact.id ? "" : contact.id)}>
+                  {/* Without the limits in force there is nothing to edit from. */}
+                  <button className="ghost-action" type="button" disabled={!policy} onClick={() => setEditing(editing === contact.id ? "" : contact.id)}>
                     <Pencil size={14} /> {t("contacts.editLimits")}
                   </button>
                   <button className="ghost-action danger-action" type="button" disabled={Boolean(busy)} onClick={() => void (async () => {
@@ -208,8 +255,8 @@ function Contacts({ shared, contacts, error, onChanged }: {
                     <Trash2 size={14} /> {t("contacts.end")}
                   </button>
                 </div>
-                {editing === contact.id && (
-                  <LimitsEditor contact={contact} onCancel={() => setEditing("")} onSaved={async () => { setEditing(""); await onChanged(); }} />
+                {editing === contact.id && policy && (
+                  <LimitsEditor contact={contact} policy={policy} onCancel={() => setEditing("")} onSaved={async () => { setEditing(""); await onChanged(); }} />
                 )}
               </article>
             );
@@ -222,13 +269,19 @@ function Contacts({ shared, contacts, error, onChanged }: {
 
 // LimitsEditor changes a contact's grant and limits. The server refuses a
 // limit looser than the level above and says why; that reason is shown.
-function LimitsEditor({ contact, onCancel, onSaved }: { contact: NetworkContact; onCancel: () => void; onSaved: () => Promise<unknown> }) {
+function LimitsEditor({ contact, policy, onCancel, onSaved }: {
+  contact: NetworkContact;
+  policy: ContactPolicy;
+  onCancel: () => void;
+  onSaved: () => Promise<unknown>;
+}) {
   const t = useNetworkText();
-  const [grant, setGrant] = useState(contact.grant === "delegate" ? "delegate" : "ask");
-  const [drafts, setDrafts] = useState<LimitDrafts>(() => limitDrafts(contact.limits, CONTACT_LIMIT_KEYS));
+  const [grant, setGrant] = useState(policy.grant === "delegate" ? "delegate" : "ask");
+  const [drafts, setDrafts] = useState<LimitDrafts>(() => limitDrafts(policy.limits, CONTACT_LIMIT_KEYS));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const inherited = { ...DEFAULT_NETWORK_LIMITS, ...(contact.effective ?? {}) };
+  // What an empty field uses: the hub's limits tightened by the card's.
+  const inherited = { ...DEFAULT_NETWORK_LIMITS, ...(policy.above ?? {}) };
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -286,13 +339,13 @@ function Blocks({ blocks, error, onChanged }: {
   const t = useNetworkText();
   const date = useNetworkDates();
   const { busy, problem, setProblem, run } = useRunner();
-  const [kind, setKind] = useState<BlockKind>("hub");
+  const [scope, setScope] = useState<BlockScope>("hub");
   const [value, setValue] = useState("");
 
   async function add(event: FormEvent) {
     event.preventDefault();
     if (!value.trim()) return;
-    const added = await run("add", async () => { await networkAPI.addBlock({ kind, value: value.trim() }); await onChanged(); });
+    const added = await run("add", async () => { await networkAPI.addBlock({ scope, value: value.trim() }); await onChanged(); });
     if (added) setValue("");
   }
 
@@ -307,13 +360,13 @@ function Blocks({ blocks, error, onChanged }: {
       <form className="surface-body network-search" onSubmit={(event) => void add(event)}>
         <label style={fieldStyle}>
           <span>{t("blocks.kind")}</span>
-          <select value={kind} onChange={(event) => { setKind(event.target.value as BlockKind); setProblem(""); }}>
-            {BLOCK_KINDS.map((item) => <option key={item} value={item}>{t(`blocks.kind.${item}`)}</option>)}
+          <select value={scope} onChange={(event) => { setScope(event.target.value as BlockScope); setProblem(""); }}>
+            {BLOCK_SCOPES.map((item) => <option key={item} value={item}>{t(`blocks.kind.${item}`)}</option>)}
           </select>
         </label>
         <label style={fieldStyle}>
           <span>{t("blocks.value")}</span>
-          <input className="network-mono" spellCheck={false} value={value} placeholder={t(`blocks.placeholder.${kind}`)} onChange={(event) => setValue(event.target.value)} />
+          <input className="network-mono" spellCheck={false} value={value} placeholder={t(`blocks.placeholder.${scope}`)} onChange={(event) => setValue(event.target.value)} />
         </label>
         <button className="primary-action" type="submit" disabled={Boolean(busy) || !value.trim()}><Ban size={14} /> {t("blocks.add")}</button>
       </form>
@@ -326,13 +379,13 @@ function Blocks({ blocks, error, onChanged }: {
             <article className="agent-registry-row" key={block.id}>
               <div className="agent-list-main">
                 <span>
-                  <strong className="network-mono">{block.label || block.value}</strong>
-                  <small>{[t(`blocks.kind.${block.kind}`), block.label ? block.value : "", date(block.created_at)].filter(Boolean).join(" · ")}</small>
+                  <strong className="network-mono">{block.value}</strong>
+                  <small>{[t(`blocks.kind.${block.scope}`), block.note, date(block.created_at)].filter(Boolean).join(" · ")}</small>
                 </span>
               </div>
               <div className="table-actions">
                 <button className="ghost-action" type="button" disabled={Boolean(busy)} onClick={() => void (async () => {
-                  if (!(await confirmAction(t("blocks.removeConfirm", { value: block.label || block.value }))) ) return;
+                  if (!(await confirmAction(t("blocks.removeConfirm", { value: block.value }))) ) return;
                   await run(block.id, async () => { await networkAPI.removeBlock(block.id); await onChanged(); });
                 })()}>
                   <Trash2 size={14} /> {t("remove")}

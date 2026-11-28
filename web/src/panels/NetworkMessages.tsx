@@ -11,8 +11,9 @@ import { useNetworkDates, useNetworkText } from "./networkText";
 
 // Messages: the viewer's own conversations and their agents' conversations,
 // on the mailbox API the removed Messages page used. Messages that carry a
-// thread are grouped by it; a thread a limit paused says why and can be
-// extended. A party on another hub is named by its card and its hub.
+// thread are grouped by it; a thread paused at its turn limit says so and
+// can be extended by someone who owns a side of it. A party on another hub
+// is named by its card and its hub.
 
 const POLL_INTERVAL_MS = 10_000;
 
@@ -121,8 +122,8 @@ function PausedThreads({ threads, onExtended }: { threads: NetworkThread[]; onEx
             <div className="agent-list-main">
               <span className="provider-icon"><Pause size={15} /></span>
               <span>
-                <strong>{[thread.a, thread.b].filter(Boolean).join(" ↔ ") || thread.id}</strong>
-                <small>{t("messages.paused", { reason: thread.reason || t("messages.pausedDefault") })}</small>
+                <strong>{[thread.a_name || thread.a, thread.b_name || thread.b].filter(Boolean).join(" ↔ ") || thread.id}</strong>
+                <small>{t("messages.paused", { reason: t("messages.pausedDefault") })}</small>
               </span>
             </div>
             <ExtendThread thread={thread} onExtended={onExtended} />
@@ -152,7 +153,8 @@ function ExtendThread({ thread, onExtended }: { thread: NetworkThread; onExtende
   return (
     <div className="table-actions">
       {thread.limit ? <small className="muted">{t("messages.turns", { turns: thread.turns, limit: thread.limit })}</small> : null}
-      <button className="primary-action" type="button" disabled={busy} onClick={() => void extend()}>{t("messages.extend")}</button>
+      {/* An administrator sees every thread; only an owner of a side may extend one. */}
+      {thread.can_extend && <button className="primary-action" type="button" disabled={busy} onClick={() => void extend()}>{t("messages.extend")}</button>}
       {problem && <span className="session-notice error" role="alert">{problem}</span>}
     </div>
   );
@@ -237,7 +239,7 @@ function Conversation({ conversation, watched, me, messages, error, paused, desc
               })}
               {pause && (
                 <div className="session-notice warning network-paused" role="status">
-                  <span>{t("messages.paused", { reason: pause.reason || t("messages.pausedDefault") })}</span>
+                  <span>{t("messages.paused", { reason: t("messages.pausedDefault") })}</span>
                   <ExtendThread thread={pause} onExtended={onExtended} />
                 </div>
               )}

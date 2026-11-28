@@ -5,13 +5,14 @@ import {
   HUB_LIMIT_KEYS,
   networkAPI,
   type NetworkDirectory,
+  type NetworkLimits,
   type Peer,
 } from "../api/network";
 import { confirmAction } from "../components/ConfirmDialog";
 import { StatusBadge } from "../components/ui";
 import { useAsync } from "../useAsync";
 import type { NetworkShared } from "./NetworkPanel";
-import { errorText, keyFingerprint, limitDrafts, limitsFromDrafts, peerKeyChanged, type LimitDrafts } from "./networkModel";
+import { errorText, keyFingerprint, keyPairFingerprint, limitDrafts, limitsFromDrafts, peerKeyChanged, type LimitDrafts } from "./networkModel";
 import { useNetworkDates, useNetworkText } from "./networkText";
 
 // Hubs: this hub's identity and listener, the peer hubs it knows and their
@@ -58,8 +59,10 @@ function ThisHub({ shared }: { shared: NetworkShared }) {
   const t = useNetworkText();
   const { hub } = shared;
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(hub.hub.name ?? "");
-  const [endpoints, setEndpoints] = useState((hub.hub.endpoints ?? []).join("\n"));
+  const [name, setName] = useState(hub.name ?? "");
+  // PUT /hub sets the stored addresses; the ones shown above are those in
+  // force, which the config's win over.
+  const [endpoints, setEndpoints] = useState(hub.stored_endpoints.join("\n"));
   const { busy, problem, notice, run } = useRunner();
 
   async function save(event: FormEvent) {
@@ -86,15 +89,15 @@ function ThisHub({ shared }: { shared: NetworkShared }) {
       {problem && <div className="surface-body"><div className="session-notice error" role="alert">{problem}</div></div>}
       <div className="surface-body">
         <dl className="network-facts">
-          <div className="network-fact"><dt>{t("hubs.id")}</dt><dd className="network-mono">{hub.hub.hub_id}</dd></div>
-          <div className="network-fact"><dt>{t("hubs.name")}</dt><dd>{hub.hub.name || "—"}</dd></div>
-          <div className="network-fact"><dt>{t("hubs.endpoints")}</dt><dd className="network-mono">{(hub.hub.endpoints ?? []).join(", ") || "—"}</dd></div>
+          <div className="network-fact"><dt>{t("hubs.id")}</dt><dd className="network-mono">{hub.hub_id}</dd></div>
+          <div className="network-fact"><dt>{t("hubs.name")}</dt><dd>{hub.name || "—"}</dd></div>
+          <div className="network-fact"><dt>{t("hubs.endpoints")}</dt><dd className="network-mono">{hub.endpoints.join(", ") || "—"}</dd></div>
           <div className="network-fact"><dt>{t("hubs.fingerprint")}</dt><dd><code className="network-mono">{shared.selfFingerprint}</code></dd></div>
           <div className="network-fact">
             <dt>{t("hubs.listener")}</dt>
             <dd>
               <StatusBadge tone={hub.listening ? "success" : "warning"}
-                label={hub.listening ? t("hubs.listenerOn", { address: hub.listen || "" }) : t("hubs.listenerOff")} />
+                label={hub.listening ? t("hubs.listenerOn", { address: hub.listen_address || "" }) : t("hubs.listenerOff")} />
             </dd>
           </div>
         </dl>
@@ -130,8 +133,10 @@ function Peers({ shared }: { shared: NetworkShared }) {
   const { busy, problem, notice, run } = useRunner();
 
   async function repin(peer: Peer) {
-    const oldPrint = keyFingerprint(peer.sign_key, peer.box_key);
-    const newPrint = keyFingerprint(peer.new_sign_key || peer.sign_key, peer.new_box_key || peer.box_key);
+    // The hub's fingerprint covers its signing key alone, and is the same
+    // for both pairs when only the box key changed: show the pairs apart.
+    const oldPrint = keyPairFingerprint(peer.sign_key, peer.box_key);
+    const newPrint = keyPairFingerprint(peer.new_sign_key || peer.sign_key, peer.new_box_key || peer.box_key);
     if (!(await confirmAction(t("hubs.repinConfirm", { name: peerName(peer), old: oldPrint, new: newPrint }), { danger: true, confirmLabel: t("hubs.repin") }))) return;
     await run(`repin:${peer.hub_id}`, async () => {
       await networkAPI.repinPeer(peer.hub_id);
@@ -162,7 +167,7 @@ function Peers({ shared }: { shared: NetworkShared }) {
                       <span className="network-mono">{peer.hub_id}</span>
                       {(peer.endpoints ?? []).length > 0 ? ` · ${(peer.endpoints ?? []).join(", ")}` : ""}
                     </small>
-                    <small className="network-mono">{t("hubs.fingerprint")}: {keyFingerprint(peer.sign_key, peer.box_key)}</small>
+                    <small className="network-mono">{t("hubs.fingerprint")}: {keyFingerprint(peer.sign_key)}</small>
                     <small>
                       {[peer.pinned_at ? t("hubs.pinnedSince", { date: date(peer.pinned_at) }) : t("hubs.notPinned"),
                         peer.last_seen_at ? t("hubs.lastSeen", { date: date(peer.last_seen_at) }) : ""].filter(Boolean).join(" · ")}
@@ -269,7 +274,6 @@ function Directories({ shared }: { shared: NetworkShared }) {
                   {directory.last_error && <small className="network-failed">{directory.last_error}</small>}
                 </span>
               </div>
-              {directory.status && <div className="agent-list-meta"><span className="source-badge manual">{directory.status}</span></div>}
               {shared.admin && (
                 <div className="table-actions">
                   <button className="ghost-action" type="button" disabled={Boolean(busy)}
@@ -306,10 +310,14 @@ function Policy() {
     );
   }
   if (!policy.data) return null;
-  return <PolicyForm key={JSON.stringify(policy.data.limits ?? {})} initial={limitDrafts(policy.data.limits, HUB_LIMIT_KEYS)} onSaved={() => policy.reload()} />;
+  // `hub` is what the administrators set; an empty field uses the default.
+  return (
+    <PolicyForm key={JSON.stringify(policy.data.hub ?? {})} initial={limitDrafts(policy.data.hub, HUB_LIMIT_KEYS)}
+      defaults={{ ...DEFAULT_NETWORK_LIMITS, ...(policy.data.defaults ?? {}) }} onSaved={() => policy.reload()} />
+  );
 }
 
-function PolicyForm({ initial, onSaved }: { initial: LimitDrafts; onSaved: () => Promise<unknown> }) {
+function PolicyForm({ initial, defaults, onSaved }: { initial: LimitDrafts; defaults: Required<NetworkLimits>; onSaved: () => Promise<unknown> }) {
   const t = useNetworkText();
   const [drafts, setDrafts] = useState<LimitDrafts>(initial);
   const { busy, problem, notice, run } = useRunner();
@@ -337,7 +345,7 @@ function PolicyForm({ initial, onSaved }: { initial: LimitDrafts; onSaved: () =>
             <label key={key} style={fieldStyle}>
               <span>{t(`limit.${key}`)}</span>
               <input inputMode="numeric" value={drafts[key] ?? ""}
-                placeholder={t("hubs.default", { value: DEFAULT_NETWORK_LIMITS[key] || t("contacts.off") })}
+                placeholder={t("hubs.default", { value: defaults[key] || t("contacts.off") })}
                 onChange={(event) => { setDrafts({ ...drafts, [key]: event.target.value }); setInvalid(false); }} />
               <small className="muted">{t(`limit.${key}.hint`)}</small>
             </label>

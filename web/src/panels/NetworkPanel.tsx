@@ -10,16 +10,17 @@ import { NetworkContacts } from "./NetworkContacts";
 import { NetworkDirectory } from "./NetworkDirectory";
 import { NetworkHubs } from "./NetworkHubs";
 import { NetworkMessages } from "./NetworkMessages";
-import { errorText, hubFingerprint } from "./networkModel";
+import { errorText } from "./networkModel";
 import { useNetworkText } from "./networkText";
 import "./NetworkPanel.css";
 
 // The Network page (docs/architecture/agent-network.md §8): publish agents
 // as cards, find and import other hubs' cards, manage contacts and blocks,
 // read the conversations of the viewer and their agents, and see this hub
-// and its peers. Members see their own cards, contacts, requests and blocks
-// (the server filters); administrators see everything and also manage the
-// hub, its peers, its directories and its limits.
+// and its peers. Members see their own cards, the cards visible on the hub,
+// and their own contacts, requests and blocks (the server filters);
+// administrators see everything and also manage the hub, its peers, its
+// directories and its limits.
 
 export type NetworkTab = "directory" | "cards" | "contacts" | "messages" | "hubs";
 const TABS: NetworkTab[] = ["directory", "cards", "contacts", "messages", "hubs"];
@@ -30,7 +31,9 @@ export type NetworkShared = {
   admin: boolean;
   hub: NetworkHub;
   selfFingerprint: string;
+  // Every card of this hub the viewer may see, and those they own.
   cards: Card[];
+  myCards: Card[];
   remoteCards: RemoteCard[];
   peers: Peer[];
   reloadCards: () => Promise<unknown>;
@@ -109,8 +112,9 @@ function NetworkPage({ hub, admin, tab, setTab, reloadHub }: {
   const shared: NetworkShared = useMemo(() => ({
     admin,
     hub,
-    selfFingerprint: hubFingerprint({ ...hub.hub, fingerprint: hub.fingerprint }),
+    selfFingerprint: hub.fingerprint,
     cards: cards.data ?? [],
+    myCards: (cards.data ?? []).filter((card) => card.mine),
     remoteCards: remoteCards.data ?? [],
     peers: peers.data ?? [],
     reloadCards: cards.reload,
