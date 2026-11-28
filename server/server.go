@@ -80,17 +80,19 @@ type Server struct {
 	// hubAccounts caches, on a node, which accounts its hub is signed in as.
 	hubAccounts hubAccountsCache
 	// approvalSecrets keeps this machine's own requests' secrets, by ID.
-	approvalSecrets    sync.Map
-	linkHub            *linkpkg.Hub
-	passiveDialer      *linkpkg.PassiveDialer
-	push               *pushpkg.Service
-	devices            *deviceBackend
-	node               *nodeLink
-	hubHA              *hubStandby
-	superAgents        *superagent.Service
-	frameworkHealth    *health.Service
-	turnScheduler      *core.TurnScheduler
-	mail               *mailbox.Service
+	approvalSecrets sync.Map
+	linkHub         *linkpkg.Hub
+	passiveDialer   *linkpkg.PassiveDialer
+	push            *pushpkg.Service
+	devices         *deviceBackend
+	node            *nodeLink
+	hubHA           *hubStandby
+	superAgents     *superagent.Service
+	frameworkHealth *health.Service
+	turnScheduler   *core.TurnScheduler
+	mail            *mailbox.Service
+	// net is the Agent Network's shared state; see network.go.
+	net                networkState
 	feishuDirectory    superagent.FeishuDirectory
 	feishuUser         superagent.FeishuUserDirectory
 	feishuUserAuthMu   sync.Mutex

@@ -407,6 +407,9 @@ func (s *Store) migrateSQLite() error {
 	if _, err := s.writer.Exec(mailboxSchema); err != nil {
 		return err
 	}
+	if err := s.migrateNetworkSQLite(); err != nil {
+		return err
+	}
 	if _, err := s.writer.Exec(sqliteCoreSchema); err != nil {
 		return err
 	}
