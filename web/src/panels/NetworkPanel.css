@@ -1,0 +1,393 @@
+/* The Network page. Everything else comes from the shared surface, row,
+   badge and form styles. */
+
+.network-page .surface-header .control-row {
+  flex-wrap: wrap;
+}
+
+.network-mono {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+/* Text written on another hub, or by another person: kept as typed. */
+.network-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.network-config {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+
+.network-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.network-search > label {
+  flex: 1 1 200px;
+}
+
+.network-card {
+  display: grid;
+  gap: 10px;
+}
+
+.network-card-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.network-card-header h3 {
+  margin: 0;
+}
+
+.network-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.network-fact {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) 1fr;
+  gap: 12px;
+}
+
+.network-fact dt {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.network-fact dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.network-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.network-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+}
+
+.network-untrusted,
+.network-pin-note {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+}
+
+.network-pin-warning {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.network-verification {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+.network-verified {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+}
+
+.network-form {
+  display: grid;
+  gap: 12px;
+}
+
+.network-form h3,
+.network-form h4 {
+  margin: 0;
+}
+
+.network-editor {
+  max-width: 760px;
+}
+
+.network-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.network-form-row > * {
+  flex: 1 1 160px;
+}
+
+.network-form-row > .icon-action {
+  flex: 0 0 auto;
+}
+
+.network-fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.network-check {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.network-limit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.network-card-row,
+.network-request,
+.network-contact,
+.network-peer {
+  flex-wrap: wrap;
+}
+
+.network-link,
+.network-note,
+.network-limits,
+.network-card-row > .network-link,
+.network-peer > .session-notice {
+  flex-basis: 100%;
+}
+
+.network-link {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+.network-note p {
+  margin: 4px 0 0;
+}
+
+.network-drawer {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100%;
+}
+
+.network-drawer-body {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  overflow-y: auto;
+}
+
+.network-failed {
+  color: var(--danger, #c0392b);
+}
+
+/* Messages */
+.network-mail {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 1fr;
+  min-height: 420px;
+  border-top: 1px solid var(--border);
+}
+
+.network-mail-list {
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.network-group-title {
+  margin: 10px 12px 4px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.network-mail-row {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.network-mail-row.active {
+  background: var(--accent-soft);
+}
+
+.network-mail-row.unread .network-mail-row-title {
+  font-weight: 600;
+}
+
+.network-mail-row-title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.network-mail-row-preview {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.network-mail-row time {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.network-unread {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.network-mail-pane {
+  min-width: 0;
+}
+
+.network-conversation {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100%;
+}
+
+.network-conversation-header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.network-conversation-header h3 {
+  margin: 0;
+}
+
+.network-messages {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  max-height: 60vh;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.network-thread {
+  display: grid;
+  gap: 8px;
+}
+
+.network-thread .network-group-title {
+  margin: 0;
+}
+
+.network-message {
+  display: grid;
+  gap: 2px;
+  max-width: 80%;
+}
+
+.network-message.end {
+  justify-self: end;
+}
+
+.network-message header,
+.network-message footer {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.network-bubble {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.network-message.end .network-bubble {
+  background: var(--accent-soft);
+}
+
+.network-paused {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.network-readonly {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.network-composer {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 760px) {
+  .network-mail {
+    grid-template-columns: 1fr;
+  }
+
+  .network-mail-open .network-mail-list {
+    display: none;
+  }
+
+  .network-mail:not(.network-mail-open) .network-mail-pane {
+    display: none;
+  }
+
+  .network-fact {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
