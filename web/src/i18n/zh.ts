@@ -62,6 +62,7 @@ export const zh: Record<keyof typeof en, string> = {
     "nav.messages": "消息",
     "nav.superAgents": "Super Agent",
     "nav.work": "运行中的工作",
+    "nav.network": "智能体网络",
     "work.title": "运行中的工作",
     "work.subtitle": "所有机器上智能体手头的每个任务，以流程图呈现：原始请求、它启动的 Worker、之后转给这些 Worker 的消息，以及为它设置的跟进。",
     "work.count.tasks": "{count} 个任务进行中",
