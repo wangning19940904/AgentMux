@@ -16,7 +16,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wangning19940904/AgentMux/core"
-	"github.com/wangning19940904/AgentMux/mailbox"
 )
 
 // Envelopes are what hubs post to each other's /network/v1/inbox (design
@@ -45,7 +44,7 @@ func (p *Peering) Send(ctx context.Context, hubID string, message core.MailMessa
 		return err
 	}
 	if peer == nil || peer.Status != core.PeerAccepted || peer.PinnedAt == nil {
-		return mailbox.Refuse("%s is not a hub this one has a contact with", hubID)
+		return core.RefuseMail("%s is not a hub this one has a contact with", hubID)
 	}
 	if peer.NewSignKey != "" || peer.NewBoxKey != "" {
 		return fmt.Errorf("%s presented new keys; its owner here must re-pin it", hubLabel(*peer))
@@ -55,7 +54,7 @@ func (p *Peering) Send(ctx context.Context, hubID string, message core.MailMessa
 		return err
 	}
 	if card == nil {
-		return mailbox.Refuse("%s has no card, so it cannot write to other hubs; publish one on the Network page",
+		return core.RefuseMail("%s has no card, so it cannot write to other hubs; publish one on the Network page",
 			firstNonEmpty(message.FromName, message.From))
 	}
 	_, hub, err := p.self(ctx)
@@ -103,7 +102,7 @@ func (p *Peering) deliver(ctx context.Context, peer core.Peer, id, kind string, 
 	}
 	err = p.post(ctx, peer, payload, signature)
 	problem := ""
-	if err != nil && !mailbox.IsRefusal(err) {
+	if err != nil && !core.IsMailRefusal(err) {
 		problem = err.Error()
 	}
 	if recordErr := p.store.RecordNetworkPeerContact(ctx, peer.HubID, problem, p.now().UTC()); recordErr != nil {
@@ -121,7 +120,7 @@ func (p *Peering) post(ctx context.Context, peer core.Peer, payload []byte, sign
 			continue
 		}
 		err = p.postOnce(ctx, target, payload, signature)
-		if err == nil || mailbox.IsRefusal(err) {
+		if err == nil || core.IsMailRefusal(err) {
 			return err
 		}
 		last = err
@@ -153,7 +152,7 @@ func (p *Peering) postOnce(ctx context.Context, target string, payload []byte, s
 	case response.StatusCode == http.StatusOK && decoded && reply.Status == core.EnvelopeAccepted:
 		return nil
 	case response.StatusCode == http.StatusUnprocessableEntity && decoded && reply.Status == core.EnvelopeRefused:
-		return mailbox.Refuse("%s", firstNonEmpty(reply.Reason, "the other hub refused it"))
+		return core.RefuseMail("%s", firstNonEmpty(reply.Reason, "the other hub refused it"))
 	case decoded && reply.Reason != "":
 		return fmt.Errorf("%s answered %d: %s", target, response.StatusCode, reply.Reason)
 	}
@@ -195,7 +194,7 @@ func (p *Peering) flush(ctx context.Context, item core.NetworkOutboxItem) {
 	switch {
 	case err == nil:
 		_ = p.store.FinishNetworkOutbox(ctx, item.ID, "", p.now().UTC())
-	case mailbox.IsRefusal(err):
+	case core.IsMailRefusal(err):
 		_ = p.store.FinishNetworkOutbox(ctx, item.ID, err.Error(), p.now().UTC())
 		p.refused(ctx, item, err.Error())
 	default:
@@ -404,7 +403,7 @@ func (p *Peering) Receive(ctx context.Context, envelope core.Envelope, signature
 }
 
 func refusalReason(err error) (string, bool) {
-	if IsProblem(err) || mailbox.IsRefusal(err) {
+	if IsProblem(err) || core.IsMailRefusal(err) {
 		return err.Error(), true
 	}
 	return "", false

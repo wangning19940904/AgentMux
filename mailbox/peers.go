@@ -80,10 +80,10 @@ func (s *Service) AcceptFromPeer(ctx context.Context, hubID string, message core
 	if !known {
 		return Refuse("there is no %s to write to", describeAddress(to))
 	}
-	if err := s.check(ctx, sender, recipient); err != nil {
+	message.From, message.To = from.String(), to.String()
+	if err := s.check(ctx, sender, recipient, &message); err != nil {
 		return err
 	}
-	message.From, message.To = from.String(), to.String()
 	message.FromName, message.ToName = sender.Name, recipient.Name
 	message.DeliveredAt, message.ReadAt, message.FailedAt, message.Attempts, message.Error = nil, nil, nil, 0, ""
 	if message.CreatedAt.IsZero() || message.CreatedAt.After(s.now().Add(time.Minute)) {

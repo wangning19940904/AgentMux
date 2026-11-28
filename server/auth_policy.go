@@ -77,7 +77,7 @@ var memberRoutePolicy = map[string][]string{
 
 // memberRouteAllowed reports whether a member may call one route.
 func memberRouteAllowed(method, path string) bool {
-	if networkPeeringMemberRoute(method, path) {
+	if networkPeeringMemberRoute(method, path) || networkPolicyMemberRoute(method, path) {
 		return true
 	}
 	methods, ok := memberRoutePolicy[path]

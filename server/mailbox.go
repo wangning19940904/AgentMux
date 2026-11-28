@@ -45,6 +45,7 @@ func (s *Server) setupMailbox() {
 	if s.linkHub != nil {
 		s.mail.SetDevices(mailDevices{server: s})
 	}
+	s.setupNetworkPolicy()
 }
 
 // Mailbox returns this machine's mailbox, or nil without a store.

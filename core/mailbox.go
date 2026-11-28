@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -101,6 +103,9 @@ type MailMessage struct {
 	// threads. Kind is one of the MailKind values; empty is a plain message.
 	Thread string `json:"thread,omitempty"`
 	Kind   string `json:"kind,omitempty"`
+	// Origin is set while a message from a party of another owner travels
+	// to its recipient; the mail table does not keep it.
+	Origin *MailOrigin `json:"origin,omitempty"`
 }
 
 // MailContact lets two parties of different owners write to each other.
@@ -144,4 +149,23 @@ type MailConversation struct {
 	Last     MailMessage `json:"last"`
 	Unread   int         `json:"unread"`
 	Messages int         `json:"messages"`
+}
+
+// MailRefusal is a message that will never be deliverable as it stands: the
+// parties may not write to each other, or the recipient does not exist.
+// Whoever holds such a message stops retrying it.
+type MailRefusal struct{ Reason string }
+
+func (r MailRefusal) Error() string { return r.Reason }
+
+// RefuseMail makes a MailRefusal.
+func RefuseMail(format string, args ...any) error {
+	return MailRefusal{Reason: fmt.Sprintf(format, args...)}
+}
+
+// IsMailRefusal reports whether err says a message can never be delivered,
+// as opposed to a path that is down for now.
+func IsMailRefusal(err error) bool {
+	var refusal MailRefusal
+	return errors.As(err, &refusal)
 }

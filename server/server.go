@@ -114,6 +114,7 @@ type Server struct {
 	fleetSyncPlans     map[string]*fleetSyncPlan
 	mux                *http.ServeMux
 	httpSrv            *http.Server
+	netPolicy          networkPolicyState // the Agent Network's controls; see network_policy.go
 }
 
 // UsageReporter produces an aggregated usage report for the API. The query's

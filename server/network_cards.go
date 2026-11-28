@@ -43,6 +43,11 @@ func (s *Server) setupNetwork() {
 	s.net.cardService, s.net.peering = cards, peering
 	s.net.mu.Unlock()
 	s.SetNetworkCards(cards)
+	// The controls (network_policy.go): contact requests are limited by the
+	// hub's configured limits, and the contact limits route finds network
+	// contacts by their own ids.
+	peering.SetLimits(s.NetworkHubLimits)
+	s.SetNetworkContactPairs(s.networkContactPair)
 	s.registerNetworkPeeringMux()
 }
 

@@ -34,7 +34,8 @@ const (
 	MaxMessageRunes = 16000
 	// agentExchangeLimit bounds how many messages two agents trade in
 	// agentExchangeWindow, so two agents answering each other cannot run on
-	// without a person noticing.
+	// without a person noticing. With the network's controls on, the limit
+	// is NetworkLimits.PairPerHour instead, which defaults to the same.
 	agentExchangeLimit  = 40
 	agentExchangeWindow = time.Hour
 
@@ -99,20 +100,17 @@ type Hub interface {
 }
 
 // Refusal is a message that will never be deliverable as it stands: the
-// parties may not write to each other, or the recipient does not exist.
-type Refusal struct{ Reason string }
-
-func (r Refusal) Error() string { return r.Reason }
+// parties may not write to each other, or the recipient does not exist. It
+// lives in core so that the Agent Network, which this package reads cards
+// from, can refuse a message without importing the mailbox.
+type Refusal = core.MailRefusal
 
 // Refuse makes a Refusal.
-func Refuse(format string, args ...any) error { return Refusal{Reason: fmt.Sprintf(format, args...)} }
+func Refuse(format string, args ...any) error { return core.RefuseMail(format, args...) }
 
 // IsRefusal reports whether err says a message can never be delivered, as
 // opposed to a path that is down for now.
-func IsRefusal(err error) bool {
-	var refusal Refusal
-	return errors.As(err, &refusal)
-}
+func IsRefusal(err error) bool { return core.IsMailRefusal(err) }
 
 // ErrForbidden is returned when a person may not do what they asked.
 var ErrForbidden = errors.New("not allowed")
@@ -149,6 +147,8 @@ type Options struct {
 	Hub       Hub
 	// Notify tells a person on this machine that a message arrived.
 	Notify func(ctx context.Context, login string, message core.MailMessage)
+	// Policy is the Agent Network's controls; see policy.go.
+	Policy *Policy
 	Log    *slog.Logger
 	Now    func() time.Time
 }
@@ -167,6 +167,7 @@ type Service struct {
 	hub     Hub
 	peers   Peers
 	notify  func(ctx context.Context, login string, message core.MailMessage)
+	policy  *Policy
 	remote  map[string]remoteDirectory
 }
 
@@ -186,7 +187,7 @@ func New(options Options) *Service {
 	}
 	return &Service{
 		store: options.Store, directory: options.Directory, log: log, now: now, wake: make(chan struct{}, 1),
-		agents: options.Agents, devices: options.Devices, hub: options.Hub, notify: options.Notify,
+		agents: options.Agents, devices: options.Devices, hub: options.Hub, notify: options.Notify, policy: options.Policy,
 		remote: map[string]remoteDirectory{},
 	}
 }
@@ -271,6 +272,7 @@ func (s *Service) Retry(ctx context.Context) {
 func (s *Service) attempt(ctx context.Context, message core.MailMessage) error {
 	routeCtx, cancel := context.WithTimeout(ctx, deliveryTimeout)
 	defer cancel()
+	message = s.withOrigin(ctx, message)
 	err := s.route(routeCtx, message)
 	switch {
 	case err == nil:
@@ -360,13 +362,14 @@ func (s *Service) send(ctx context.Context, sender core.MailParty, to, text stri
 	message := core.MailMessage{
 		ID: "mail_" + uuid.NewString(), From: sender.Address, FromName: sender.Name, To: to, Text: text, CreatedAt: s.now().UTC(),
 	}
+	message.Thread = s.threadFor(ctx, message)
 	recipient, known, err := s.party(ctx, to)
 	if err != nil {
 		return core.MailMessage{}, err
 	}
 	if known {
 		// Both parties are known here, so this machine decides.
-		if err := s.check(ctx, sender, recipient); err != nil {
+		if err := s.check(ctx, sender, recipient, &message); err != nil {
 			return core.MailMessage{}, err
 		}
 		message.ToName = recipient.Name
@@ -397,8 +400,12 @@ func (s *Service) send(ctx context.Context, sender core.MailParty, to, text stri
 }
 
 // check decides whether one party may write to another, and refuses a pair
-// of agents that has traded too many messages lately.
-func (s *Service) check(ctx context.Context, from, to core.MailParty) error {
+// of agents that has traded too many messages lately. The network's controls
+// may give the message its thread and origin.
+func (s *Service) check(ctx context.Context, from, to core.MailParty, message *core.MailMessage) error {
+	if err := s.policyBlocks(ctx, from, to); err != nil {
+		return err
+	}
 	allowed, err := s.allowed(ctx, from, to)
 	if err != nil {
 		return err
@@ -411,17 +418,24 @@ func (s *Service) check(ctx context.Context, from, to core.MailParty) error {
 		if err != nil {
 			return err
 		}
-		if count >= agentExchangeLimit {
+		limit, err := s.pairLimit(ctx, from, to)
+		if err != nil {
+			return err
+		}
+		if count >= limit {
 			return Refuse("%s and %s have traded %d messages in the last hour; a person should look before they continue", from.Name, to.Name, count)
 		}
 	}
-	return nil
+	return s.policyAdmits(ctx, from, to, message)
 }
 
 // allowed is the rule for who may write to whom.
 func (s *Service) allowed(ctx context.Context, from, to core.MailParty) (bool, error) {
 	if from.Kind == core.MailPartyPerson && to.Kind == core.MailPartyPerson {
 		return false, nil
+	}
+	if allowed, decided, err := s.policyAllowed(ctx, from, to); decided {
+		return allowed, err
 	}
 	if from.Owner == to.Owner || (from.Kind == core.MailPartyPerson && from.Admin) {
 		return true, nil
@@ -468,7 +482,7 @@ func (s *Service) AcceptFromDevice(ctx context.Context, deviceID string, message
 	if !known {
 		return Refuse("there is no %s to write to", describeAddress(to))
 	}
-	if err := s.check(ctx, sender, recipient); err != nil {
+	if err := s.check(ctx, sender, recipient, &message); err != nil {
 		return err
 	}
 	message.FromName, message.ToName = sender.Name, recipient.Name

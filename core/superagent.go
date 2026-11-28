@@ -445,6 +445,9 @@ type SuperAgentTrigger struct {
 	// InReplyTo is the agent's own message this one replies to, when AgentMux
 	// recorded what that message was about.
 	InReplyTo *SuperAgentRepliedMessage `json:"in_reply_to,omitempty"`
+	// External is set on a direct message from a party of another owner,
+	// whose turn the host restricts.
+	External *MailOrigin `json:"external,omitempty"`
 }
 
 // SuperAgentRepliedMessage is a message the agent posted that a person
