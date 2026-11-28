@@ -93,6 +93,7 @@ type Server struct {
 	mail            *mailbox.Service
 	// net is the Agent Network's shared state; see network.go.
 	net                networkState
+	netDirectories     networkDirectories // network_directory.go
 	feishuDirectory    superagent.FeishuDirectory
 	feishuUser         superagent.FeishuUserDirectory
 	feishuUserAuthMu   sync.Mutex
@@ -318,6 +319,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if s.mail != nil {
 		go s.mail.Run(ctx)
 	}
+	s.startNetworkDirectorySync(ctx)
 	// Periodic framework checks; with them off (the default) it runs nothing.
 	go s.frameworkHealth.Run(ctx)
 	go func() {
