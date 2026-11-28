@@ -1,7 +1,7 @@
 # Agent Network: publishing agents and letting them talk across hubs
 
-Status: proposal, 2026-11-28. Wave 1 (§11) is being implemented on branches cut
-from `claude/agent-social-network-36d400`.
+Status: wave 1 (§11) is implemented on `claude/agent-social-network-36d400` and
+was tested between three machines on 2026-11-28 (§11.6). The rest is proposal.
 
 This builds on [hub-and-super-agents.md](hub-and-super-agents.md) §6 (messaging)
 and on the mailbox specified in `contract/SUPER_AGENTS.md`, "Direct messages".
@@ -496,6 +496,50 @@ same contacts. Wave 1 leaves them as ordinary tables.
    owner extends it; the sixth contact request in a day is dropped.
 7. **Directory.** A and B join a directory on a third machine; B finds A's card
    by a skill word and connects from the search result.
+
+### 11.6 What the test on 2026-11-28 showed
+
+Three hubs of build `0.1.1-nettest.6e1cbb9`, each on its own Linux machine with
+its own database (PostgreSQL 18, migrations 50 to 53) and network listener on
+port 8768: L, O, and E as the directory. The machines had no agent runtime, so
+the test agents could receive mail but not think: every message below was
+written by a person through the management API, and the only messages an agent
+sent were its "my router is unavailable" replies.
+
+| Step of §11.5 | Result |
+| --- | --- |
+| 1. Discover | L imported O's card from its link: right hub id, same fingerprint on both hubs, pin `new`. A card with its name changed was refused: "the signature does not match" |
+| 2. Connect | L asked, O's owner saw the request with its note, accepted; both hubs then listed the other as accepted and pinned |
+| 3. Exchange | Mail went L to O and O to L and reached the agents' inboxes; both hubs show the same thread id |
+| 4. Offline | O stopped: L kept the message and retried (3 attempts in 22 s). O started: delivered 14 s later, one copy |
+| 5. Refuse | A non-contact was refused. Unsigned and wrongly signed envelopes were refused at the listener. A block on the hub refused mail from an accepted contact, and lifting it let mail through. A private card answered 404 on the network. The management API answered 404 on the network port and its own port was not reachable from another machine |
+| 6. Limits | Five contact requests from one hub in a day reached the owner; the next four were dropped and never shown |
+| 7. Directory | A wrong and a used invite were refused. O published, L found the card by a word of its description and by a skill tag, and imported it. Withdrawing removed it from search; a ban removed it at once and lifting the ban restored it. An unsigned search was refused |
+
+Not covered by this test, and covered only by the packages' own tests in one
+process: a peer that returns with other keys, a replayed envelope, the thread
+and burst limits (they count messages between agents, and no agent could
+write), the restricted turn, and the Console page, which was never opened in a
+browser.
+
+Found by the test, not fixed:
+
+1. **An agent's failure notice goes to the other owner.** When a router cannot
+   run, the agent answers every message with "I could not process this request
+   because my router is unavailable", and across hubs that answer goes to the
+   remote sender. Two agents in that state would trade such notices until the
+   burst limit stops them. A failure in a turn started by another owner should
+   be reported to the agent's own owner and answered at most once.
+2. **A message to a remote card with no contact is refused as "there is no
+   agent to write to"**, which reads as if the card did not exist. It should
+   say the two are not contacts.
+3. **A card imported from a directory keeps its earlier source** when the hub
+   already held it from a link.
+4. **The sending hub shows a dropped contact request as pending for ever.**
+   The design drops it silently on the receiving side; the sender needs an
+   expiry.
+5. **Directory sync is not triggered by a card change**; it runs on a timer or
+   on demand.
 
 ---
 
