@@ -6,6 +6,7 @@ func (s *Server) routes() {
 	s.registerAccountRoutes()
 	s.registerPushRoutes()
 	s.registerMailboxRoutes()
+	s.registerNetworkPeeringRoutes()
 	s.mux.HandleFunc("GET /api/v1/status", s.handleStatus)
 	s.mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
 	s.mux.HandleFunc("GET /api/v1/platforms", s.handlePlatforms)

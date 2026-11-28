@@ -220,6 +220,7 @@ func New(deps Dependencies) *Server {
 	s.setupPush(deps.PushSender)
 	s.setupLink()
 	s.setupMailbox()
+	s.setupNetwork()
 	s.routes()
 	if s.orchestrations != nil {
 		go s.orchestrations.Recover()
@@ -308,6 +309,9 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	stopped := make(chan struct{})
 	defer close(stopped)
 	if err := s.startHubListener(ctx); err != nil {
+		return err
+	}
+	if err := s.startNetwork(ctx); err != nil {
 		return err
 	}
 	s.node.run(ctx)

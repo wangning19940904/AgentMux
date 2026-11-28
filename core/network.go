@@ -274,6 +274,11 @@ type Peer struct {
 	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
 	LastError  string     `json:"last_error,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
+	// NewSignKey and NewBoxKey are keys the hub presented that differ from
+	// the pinned ones. Until its owner re-pins, the peer is refused.
+	NewSignKey   string     `json:"new_sign_key,omitempty"`
+	NewBoxKey    string     `json:"new_box_key,omitempty"`
+	KeyChangedAt *time.Time `json:"key_changed_at,omitempty"`
 }
 
 // Mail message kinds. An empty kind is a plain message.
