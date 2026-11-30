@@ -2,6 +2,7 @@ import { AlarmClock, ChevronDown, ChevronLeft, ChevronRight, Inbox, RefreshCw, S
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { activeMachineScope, api, type MachineWork } from "../api";
 import { confirmAction } from "../components/ConfirmDialog";
+import { HeaderActions } from "../components/ui";
 import { usePolling } from "../hooks/usePolling";
 import { useI18n } from "../i18n";
 import { ticketStatusClass, timerStatusClass } from "./superAgentCards";
@@ -578,10 +579,10 @@ export function WorkPanel() {
     <div className="page-stack work-page">
       <section className="surface">
         <div className="surface-header">
-          <div><h2>{t("work.title")}</h2><p>{t("work.subtitle")}</p></div>
-          <div className="control-row">
+          <div><h2 className="sr-only">{t("work.title")}</h2><p>{t("work.subtitle")}</p></div>
+          <HeaderActions>
             <button className="ghost-action" onClick={() => void machines.reload()}><RefreshCw size={15} /> {t("common.refresh")}</button>
-          </div>
+          </HeaderActions>
         </div>
         <div className="surface-body work-toolbar">
           <div className="work-summary" role="status">
@@ -629,12 +630,14 @@ export function WorkPanel() {
             <div className="surface-header">
               <div><h3>{t("work.tasks")}</h3><p>{t("work.tasksHelp")}</p></div>
             </div>
+            {activeTasks.length > 0 && (
             <div className="surface-body work-legend" aria-hidden="true">
               <span><svg width="26" height="8"><path className="work-edge" d="M0 4H24" /><path className="work-arrow" d="M19 0.5 26 4 19 7.5z" /></svg>{t("work.legend.started")}</span>
               <span><svg width="26" height="8"><path className="work-edge work-edge-message" d="M2 4H26" /><path className="work-arrow" d="M7 0.5 0 4 7 7.5z" /></svg>{t("work.legend.message")}</span>
               <span><svg width="26" height="8"><path className="work-edge work-edge-timer" d="M0 4H26" /></svg>{t("work.legend.timer")}</span>
               <span><svg width="26" height="8"><path className="work-edge work-edge-link" d="M0 4H24" /><path className="work-arrow link" d="M19 0.5 26 4 19 7.5z" /></svg>{t("work.legend.link")}</span>
             </div>
+            )}
             <div className="surface-body work-task-list">
               {activeTasks.length === 0 && <p className="muted">{t("work.noActiveTasks")}</p>}
               {activeTasks.map(taskCard)}

@@ -5,14 +5,13 @@ import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
 import { accountFormError, accountLabel, MIN_PASSWORD_LENGTH, notifyAuthChanged, signInErrorKey } from "../signIn";
 import { confirmAction } from "../components/ConfirmDialog";
+import { Drawer, HeaderActions } from "../components/ui";
 
 // Accounts are the people who sign in to this AgentMux. Everyone signed in
 // sees who they are, can change their password and sign out; administrators
 // manage accounts; members see and pair their own devices here. An
 // administrator sees every device, and decides who owns it, on the Devices
 // page instead.
-
-const fieldStyle = { display: "grid", gap: 4 } as const;
 
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
@@ -24,7 +23,7 @@ export function AccountsPanel({ onAccountsChanged }: { onAccountsChanged?: () =>
   const state = session.data;
   if (!state) return null;
   return (
-    <>
+    <div className="page-stack accounts-page">
       {state.admin && state.accounts_authority === "primary" && <AuthorityNote />}
       {state.account && <SignedInCard session={state} />}
       {state.admin && (state.accounts_enabled || state.setup_available) && (
@@ -34,7 +33,7 @@ export function AccountsPanel({ onAccountsChanged }: { onAccountsChanged?: () =>
         }} />
       )}
       {!state.admin && state.account && <Devices />}
-    </>
+    </div>
   );
 }
 
@@ -116,33 +115,33 @@ function SignedInCard({ session }: { session: AuthSession }) {
         </div>
       </div>
       {notice && <div className="surface-body"><p className="muted" role="status">{notice}</p></div>}
-      {changing && (
-        <form className="surface-body" style={{ display: "grid", gap: 12, maxWidth: 360 }} onSubmit={(event) => void changePassword(event)}>
-          <label style={fieldStyle}>
+      <Drawer open={changing} onClose={() => setChanging(false)} className="agent-drawer" title={t("auth.changePassword")}>
+        <form className="drawer-form" onSubmit={(event) => void changePassword(event)}>
+          <label className="field">
             <span>{t("auth.currentPassword")}</span>
             <input type="password" autoComplete="current-password" value={form.current}
               onChange={(event) => setForm({ ...form, current: event.target.value })} />
           </label>
-          <label style={fieldStyle}>
+          <label className="field">
             <span>{t("auth.newPassword")}</span>
             <input type="password" autoComplete="new-password" value={form.next}
               onChange={(event) => setForm({ ...form, next: event.target.value })} />
           </label>
-          <label style={fieldStyle}>
+          <label className="field">
             <span>{t("auth.confirmPassword")}</span>
             <input type="password" autoComplete="new-password" value={form.confirm}
               onChange={(event) => setForm({ ...form, confirm: event.target.value })} />
           </label>
           <div className="control-row">
-            <button className="primary-action" type="submit" disabled={busy || !form.current || !form.next}>
-              {t("common.save")}
-            </button>
             <button className="ghost-action" type="button" onClick={() => setChanging(false)}>
               {t("common.cancel")}
             </button>
+            <button className="action" type="submit" disabled={busy || !form.current || !form.next}>
+              {t("common.save")}
+            </button>
           </div>
         </form>
-      )}
+      </Drawer>
     </section>
   );
 }
@@ -242,8 +241,8 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
 
   const signingInExisting = setup && registered !== "" && registered === form.login.trim().toLowerCase();
   const form_ = (
-    <form className="surface-body" style={{ display: "grid", gap: 12, maxWidth: 420 }} onSubmit={(event) => void submit(event)}>
-      <label style={fieldStyle}>
+    <form className={setup ? "inline-editor" : "drawer-form"} onSubmit={(event) => void submit(event)}>
+      <label className="field">
         <span>{t("accounts.login")}</span>
         <input autoCapitalize="none" spellCheck={false} autoComplete={setup ? "username" : "off"} value={form.login}
           onBlur={() => void checkRegistered()}
@@ -256,13 +255,13 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
         <p className="muted" role="status">{t("accounts.setupCheckRegistered", { login: registered })}</p>
       )}
       {!signingInExisting && (
-        <label style={fieldStyle}>
+        <label className="field">
           <span>{t("accounts.displayName")}</span>
           <input value={form.display_name} onChange={(event) => setForm({ ...form, display_name: event.target.value })} />
         </label>
       )}
       {!setup && (
-        <label style={fieldStyle}>
+        <label className="field">
           <span>{t("accounts.role")}</span>
           <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as AccountRole })}>
             <option value="member">{t("auth.roleMember")}</option>
@@ -270,25 +269,25 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
           </select>
         </label>
       )}
-      <label style={fieldStyle}>
+      <label className="field">
         <span>{t(setup ? "auth.password" : "accounts.passwordOptional")}</span>
         <input type="password" autoComplete={signingInExisting ? "current-password" : "new-password"} value={form.password}
           onChange={(event) => setForm({ ...form, password: event.target.value })} />
       </label>
       {setup && !signingInExisting && (
-        <label style={fieldStyle}>
+        <label className="field">
           <span>{t("auth.confirmPassword")}</span>
           <input type="password" autoComplete="new-password" value={form.confirm}
             onChange={(event) => setForm({ ...form, confirm: event.target.value })} />
         </label>
       )}
       <div className="control-row">
-        <button className="primary-action" type="submit" disabled={busy || !form.login.trim()}>
-          <UserPlus size={15} /> {t(signingInExisting ? "auth.signIn" : setup ? "accounts.setupConfirm" : "accounts.create")}
-        </button>
         {!setup && (
           <button className="ghost-action" type="button" onClick={() => setCreating(false)}>{t("common.cancel")}</button>
         )}
+        <button className="primary-action" type="submit" disabled={busy || !form.login.trim()}>
+          <UserPlus size={15} /> {t(signingInExisting ? "auth.signIn" : setup ? "accounts.setupConfirm" : "accounts.create")}
+        </button>
       </div>
     </form>
   );
@@ -319,22 +318,26 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
           <h2>{t("accounts.title")}</h2>
           <p>{t("accounts.subtitle")}</p>
         </div>
-        <div className="table-actions">
+        <HeaderActions className="table-actions">
           <button className="ghost-action" onClick={() => void accounts.reload()}>
             <RefreshCw size={15} /> {t("common.refresh")}
           </button>
-          <button className="primary-action" onClick={() => setCreating(true)}>
+          <button className="action" onClick={() => setCreating(true)}>
             <Plus size={15} /> {t("accounts.create")}
           </button>
-        </div>
+        </HeaderActions>
       </div>
       {notice && <div className="surface-body error">{notice}</div>}
       {issued && <OneTimeSecret label={issued.label} value={issued.value} onClose={() => setIssued(null)} />}
-      {creating && form_}
+      <Drawer open={creating} onClose={() => setCreating(false)} className="agent-drawer" title={t("accounts.create")} subtitle={t("accounts.subtitle")}>
+        {form_}
+      </Drawer>
       {pending.length > 0 && (
-        <div className="surface-body" aria-label={t("accounts.pendingTitle")}>
-          <h3>{t("accounts.pendingTitle")}</h3>
-          <p className="muted">{t("accounts.pendingSubtitle")}</p>
+        <div className="accounts-pending-block" aria-label={t("accounts.pendingTitle")}>
+          <div className="accounts-pending-head">
+            <h3>{t("accounts.pendingTitle")}</h3>
+            <p className="muted">{t("accounts.pendingSubtitle")}</p>
+          </div>
           {pending.map((account) => (
             <article className="agent-registry-row" key={account.id}>
               <div className="agent-list-main">
@@ -350,7 +353,7 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
                 <span className="status-badge warning"><span className="status-dot" />{t("accounts.pending")}</span>
               </div>
               <div className="table-actions">
-                <button className="primary-action" disabled={busy} onClick={() => void run(() => api.saveAccount({
+                <button className="action" disabled={busy} onClick={() => void run(() => api.saveAccount({
                   id: account.id, status: "active",
                 }))}>
                   <Check size={14} /> {t("accounts.approve")}
@@ -456,7 +459,7 @@ function Devices() {
           <button className="ghost-action" onClick={() => void devices.reload()}>
             <RefreshCw size={15} /> {t("common.refresh")}
           </button>
-          <button className="primary-action" disabled={busy} onClick={() => void run(async () => {
+          <button className="action" disabled={busy} onClick={() => void run(async () => {
             setPairing(await api.createDevicePairingCode(""));
           })}>
             <Plus size={15} /> {t("accounts.pairDevice")}

@@ -1,8 +1,10 @@
+import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api";
 import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
 import { TargetBadge, targetKey } from "../components/TargetBadge";
+import { HeaderActions } from "../components/ui";
 
 export function GuardPanel() {
   const { t } = useI18n();
@@ -39,29 +41,16 @@ export function GuardPanel() {
 
       <section className="surface">
         <div className="surface-header">
-          <h2>{t("guard.evaluate")}</h2>
-        </div>
-        <div className="surface-body">
-          <div className="form-row">
-            <input placeholder={t("guard.toolPlaceholder")} value={tool} onChange={(e) => setTool(e.target.value)} />
-            <input placeholder={t("guard.actionPlaceholder")} value={action} onChange={(e) => setAction(e.target.value)} />
-            <button className="action" onClick={evaluate}>
-              {t("guard.evaluate")}
-            </button>
+          <div className="control-row">
+            <h2>{t("guard.policies")}</h2>
+            <span className="pill on">{policies.data?.length ?? 0}</span>
           </div>
-          {result && (
-            <p className="control-row">
-              <span className="muted">{t("guard.result")}</span>
-              {badge(result)}
-            </p>
-          )}
-        </div>
-      </section>
-
-      <section className="surface">
-        <div className="surface-header">
-          <h2>{t("guard.policies")}</h2>
-          <span className="pill on">{policies.data?.length ?? 0}</span>
+          <HeaderActions>
+            <button className="ghost-action" type="button" onClick={policies.reload}>
+              <RefreshCw size={15} />
+              {t("common.refresh")}
+            </button>
+          </HeaderActions>
         </div>
         {policies.error && <div className="surface-body error">{policies.error}</div>}
         <div className="table-wrap">
@@ -82,7 +71,7 @@ export function GuardPanel() {
                   <td>
                     <span className="pill">{policy.tool}</span>
                   </td>
-                  <td className="muted">{policy.action || "*"}</td>
+                  <td className="muted"><code>{policy.action || "*"}</code></td>
                   <td>{badge(policy.decision)}</td>
                   <td><TargetBadge target_id={policy.target_id} target_name={policy.target_name} /></td>
                 </tr>
@@ -96,6 +85,27 @@ export function GuardPanel() {
               )}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section className="surface">
+        <div className="surface-header">
+          <h2>{t("guard.evaluate")}</h2>
+        </div>
+        <div className="surface-body">
+          <form className="form-row" onSubmit={(event) => { event.preventDefault(); void evaluate(); }}>
+            <input placeholder={t("guard.toolPlaceholder")} value={tool} onChange={(e) => setTool(e.target.value)} />
+            <input placeholder={t("guard.actionPlaceholder")} value={action} onChange={(e) => setAction(e.target.value)} />
+            <button className="action" type="submit">
+              {t("guard.evaluate")}
+            </button>
+          </form>
+          {result && (
+            <p className="control-row">
+              <span className="muted">{t("guard.result")}</span>
+              {badge(result)}
+            </p>
+          )}
         </div>
       </section>
     </div>

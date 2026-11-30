@@ -12,7 +12,7 @@ import (
 
 func TestNormalizeInstallSettings(t *testing.T) {
 	got, err := NormalizeInstallSettings(InstallSettings{
-		DefaultRegistry: " https://bnpm.byted.org ",
+		DefaultRegistry: " https://registry.example.test ",
 		Frameworks: map[string]FrameworkOverride{
 			"gemini": {Registry: "https://registry.npmmirror.com", InstallCommand: "  npm i -g @google/gemini-cli@nightly  "},
 			"codex":  {},
@@ -21,7 +21,7 @@ func TestNormalizeInstallSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.DefaultRegistry != "https://bnpm.byted.org/" {
+	if got.DefaultRegistry != "https://registry.example.test/" {
 		t.Fatalf("default registry = %q", got.DefaultRegistry)
 	}
 	if _, kept := got.Frameworks["codex"]; kept || len(got.Frameworks) != 1 {
@@ -49,7 +49,7 @@ func TestPlanCommandAppliesRegistries(t *testing.T) {
 	gemini, _ := Lookup("gemini")
 	dsh, _ := Lookup("dsh")
 	claude, _ := Lookup("claudecode")
-	def := InstallSettings{DefaultRegistry: "https://bnpm.byted.org/"}
+	def := InstallSettings{DefaultRegistry: "https://registry.example.test/"}
 
 	for _, test := range []struct {
 		name     string
@@ -59,13 +59,13 @@ func TestPlanCommandAppliesRegistries(t *testing.T) {
 		want     string
 	}{
 		{"built-in without settings", gemini, "install", InstallSettings{}, "npm install -g @google/gemini-cli@latest"},
-		{"machine default", gemini, "update", def, "npm install -g @google/gemini-cli@latest --registry=https://bnpm.byted.org/"},
+		{"machine default", gemini, "update", def, "npm install -g @google/gemini-cli@latest --registry=https://registry.example.test/"},
 		{"catalog scope pin survives the default", dsh, "install", def,
-			"npm install -g @deepseek-ai/dsh@latest --@deepseek-ai:registry=https://registry.npmjs.org/ --replace-registry-host=never --registry=https://bnpm.byted.org/"},
+			"npm install -g @deepseek-ai/dsh@latest --@deepseek-ai:registry=https://registry.npmjs.org/ --replace-registry-host=never --registry=https://registry.example.test/"},
 		{"framework registry replaces the catalog pin", dsh, "install", InstallSettings{Frameworks: map[string]FrameworkOverride{"dsh": {Registry: "https://registry.npmmirror.com/"}}},
 			"npm install -g @deepseek-ai/dsh@latest --registry=https://registry.npmmirror.com/"},
 		{"native updater ignores registries", claude, "update", def, "claude update"},
-		{"npm install of a native-update CLI", claude, "install", def, "npm install -g @anthropic-ai/claude-code@latest --registry=https://bnpm.byted.org/"},
+		{"npm install of a native-update CLI", claude, "install", def, "npm install -g @anthropic-ai/claude-code@latest --registry=https://registry.example.test/"},
 	} {
 		plan, err := PlanCommand(test.spec, test.action, test.settings)
 		if err != nil || plan.Custom || plan.Command != test.want || strings.Join(plan.Argv, " ") != test.want {
@@ -74,7 +74,7 @@ func TestPlanCommandAppliesRegistries(t *testing.T) {
 	}
 
 	custom := InstallSettings{
-		DefaultRegistry: "https://bnpm.byted.org/",
+		DefaultRegistry: "https://registry.example.test/",
 		Frameworks:      map[string]FrameworkOverride{"gemini": {UpdateCommand: "pnpm add -g @google/gemini-cli"}},
 	}
 	plan, err := PlanCommand(gemini, "update", custom)
@@ -85,7 +85,7 @@ func TestPlanCommandAppliesRegistries(t *testing.T) {
 		t.Fatalf("custom argv = %q", plan.Argv)
 	}
 	// The install command is still built in, with the machine default.
-	if plan, _ := PlanCommand(gemini, "install", custom); plan.Custom || !strings.HasSuffix(plan.Command, "--registry=https://bnpm.byted.org/") {
+	if plan, _ := PlanCommand(gemini, "install", custom); plan.Custom || !strings.HasSuffix(plan.Command, "--registry=https://registry.example.test/") {
 		t.Fatalf("install plan with only a custom update = %+v", plan)
 	}
 }
@@ -142,7 +142,7 @@ func TestLatestVersionReadsTheFrameworkRegistry(t *testing.T) {
 
 	// Without a framework registry the catalog's official endpoint decides,
 	// even when the machine has a default registry.
-	check := CheckUpdateWithSettings(context.Background(), "dsh", InstallSettings{DefaultRegistry: "https://bnpm.byted.org/"})
+	check := CheckUpdateWithSettings(context.Background(), "dsh", InstallSettings{DefaultRegistry: "https://registry.example.test/"})
 	if check.Error != "" || check.LatestVersion != "0.2.1-rc.5" {
 		t.Fatalf("dsh check with default registry = %+v", check)
 	}

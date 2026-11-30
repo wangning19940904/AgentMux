@@ -1,6 +1,6 @@
 // Package cliagent provides a reusable subprocess-based agent adapter for
 // coding CLIs that support a non-interactive "print one turn as JSON/stream"
-// mode (Cursor, Gemini, Qoder, OpenCode, TRAE, iFlow, Kimi). Each concrete
+// mode (Cursor, Gemini, Qoder, OpenCode, iFlow, Kimi). Each concrete
 // agent registers itself by supplying a Spec describing its binary, args and
 // output parsing.
 package cliagent

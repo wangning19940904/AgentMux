@@ -1,52 +1,23 @@
-import { useState } from "react";
 import { CheckCircle2, Download, ExternalLink, RefreshCw } from "lucide-react";
-import {
-  api,
-  checkDesktopUpdate,
-  installDesktopUpdate,
-  isDesktopApp,
-  openExternalURL,
-  type DesktopUpdateStatus,
-} from "../api";
+import { api, isDesktopApp } from "../api";
+import { applyAppUpdate, checkAppUpdate, useAppUpdate } from "../desktopUpdate";
 import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
 
 export function AboutSettings() {
   const { t } = useI18n();
   const appStatus = useAsync(() => api.localStatus(), []);
-  const [updateInfo, setUpdateInfo] = useState<DesktopUpdateStatus | null>(null);
-  const [updatePhase, setUpdatePhase] = useState<"idle" | "checking" | "installing" | "error">("idle");
-  const [updateError, setUpdateError] = useState("");
+  const { status: updateInfo, phase: updatePhase, error: updateError } = useAppUpdate();
 
+  const desktop = isDesktopApp();
   const currentVersion = (appStatus.data?.version || updateInfo?.current_version || "").replace(/^v/, "");
 
   const checkForUpdates = async () => {
-    setUpdatePhase("checking");
-    setUpdateError("");
-    try {
-      setUpdateInfo(await checkDesktopUpdate(currentVersion));
-      setUpdatePhase("idle");
-    } catch (updateCheckError) {
-      setUpdatePhase("error");
-      setUpdateError(updateCheckError instanceof Error ? updateCheckError.message : String(updateCheckError));
-    }
+    await checkAppUpdate(currentVersion, { force: true });
   };
 
   const applyUpdate = async () => {
-    if (!updateInfo) return;
-    if (!updateInfo.supported) {
-      if (updateInfo.release_url) await openExternalURL(updateInfo.release_url);
-      return;
-    }
-    setUpdatePhase("installing");
-    setUpdateError("");
-    try {
-      const installed = await installDesktopUpdate();
-      setUpdateInfo(installed);
-    } catch (installError) {
-      setUpdatePhase("error");
-      setUpdateError(installError instanceof Error ? installError.message : String(installError));
-    }
+    await applyAppUpdate();
   };
 
   return (
@@ -59,7 +30,7 @@ export function AboutSettings() {
         <button
           className="ghost-action"
           type="button"
-          disabled={!currentVersion || updatePhase === "checking" || updatePhase === "installing"}
+          disabled={(!desktop && !currentVersion) || updatePhase === "checking" || updatePhase === "installing"}
           onClick={() => void checkForUpdates()}
         >
           <RefreshCw size={14} className={updatePhase === "checking" ? "spin" : ""} />
@@ -80,7 +51,7 @@ export function AboutSettings() {
           {updateInfo?.update_available && (
             <span>{t("settings.updateAvailable", { version: `v${updateInfo.latest_version ?? ""}` })}</span>
           )}
-          {!isDesktopApp() && <small>{t("settings.webUpdateHint")}</small>}
+          {!desktop && <small>{t("settings.webUpdateHint")}</small>}
         </div>
         {updateInfo?.update_available && (
           <button

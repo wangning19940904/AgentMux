@@ -16,7 +16,7 @@ export type MobileNavItem<T extends string> = { id: T; labelKey: string; icon: I
 export type MobileNavGroup<T extends string> = { id: string; labelKey: string; icon: Icon; items: MobileNavItem<T>[]; standalone?: boolean };
 
 // The tab bar shows these destinations, in this order, when they exist.
-export const MOBILE_TAB_IDS = ["agents", "super-agents", "usage", "machines"] as const;
+export const MOBILE_TAB_IDS = ["overview", "agents", "usage", "machines"] as const;
 
 // A badge is a small count on a destination, such as unread messages.
 export type MobileNavBadges = Partial<Record<string, number>>;
@@ -92,6 +92,8 @@ export function MobileTabBar<T extends string>({
 
 export function MobileDrawer<T extends string>({
   open,
+  overview,
+  topItems,
   groups,
   active,
   badges,
@@ -101,6 +103,9 @@ export function MobileDrawer<T extends string>({
   children,
 }: {
   open: boolean;
+  // Omitted where the overview is not available, such as for a member.
+  overview?: MobileNavItem<T>;
+  topItems?: MobileNavItem<T>[];
   groups: MobileNavGroup<T>[];
   active: T;
   badges?: MobileNavBadges;
@@ -131,6 +136,8 @@ export function MobileDrawer<T extends string>({
   }, [open, onClose]);
 
   if (!open) return null;
+
+  const standaloneItems = topItems ?? (overview ? [overview] : []);
 
   const renderItem = (item: MobileNavItem<T>) => {
     const Icon = item.icon;
@@ -171,6 +178,11 @@ export function MobileDrawer<T extends string>({
         </header>
         <div className="mobile-drawer-body">
           <nav aria-label={t("nav.primary")}>
+            {standaloneItems.length > 0 && (
+              <div className="mobile-drawer-group">
+                {standaloneItems.map(renderItem)}
+              </div>
+            )}
             {groups.map((group) => (
               <section key={group.id} className="mobile-drawer-group" aria-label={t(group.labelKey)}>
                 {!group.standalone && <h2>{t(group.labelKey)}</h2>}

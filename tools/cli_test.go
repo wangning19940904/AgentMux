@@ -76,26 +76,6 @@ func TestCLICatalogIncludesAgentBrowser(t *testing.T) {
 	}
 }
 
-func TestCLICatalogIncludesCISCLIWithVersionMatchedSkill(t *testing.T) {
-	spec, ok := LookupCLI("cis-cli")
-	if !ok {
-		t.Fatal("cis-cli missing from CLI catalog")
-	}
-	if spec.Bin != "cis-cli" || spec.Package != "@byted/cis-cli" || spec.Registry != "https://bnpm.byted.org/" {
-		t.Fatalf("spec = %+v", spec)
-	}
-	if len(spec.LinkedSkills) != 1 {
-		t.Fatalf("linked skills = %+v", spec.LinkedSkills)
-	}
-	linked := spec.LinkedSkills[0]
-	if linked.ID != "cis-cli" || !linked.MatchCLIVersion || linked.Source != "skills.byted.org/default/public/cis-cli" {
-		t.Fatalf("linked skill = %+v", linked)
-	}
-	if strings.Join(linked.InstallCommand, " ") != "cis-cli install-skills --dir {agentmux_skills_dir} --force" {
-		t.Fatalf("skill install command = %v", linked.InstallCommand)
-	}
-}
-
 func TestCLICatalogIncludesGitHubCLI(t *testing.T) {
 	spec, ok := LookupCLI("github-cli")
 	if !ok {
@@ -310,24 +290,46 @@ func TestLatestCLIVersionUsesReleaseEndpoint(t *testing.T) {
 	}
 }
 
+func addCatalogTool(t *testing.T, spec CLISpec) {
+	t.Helper()
+	previous := cliCatalog
+	cliCatalog = append(append([]CLISpec(nil), cliCatalog...), spec)
+	t.Cleanup(func() { cliCatalog = previous })
+}
+
+func workspaceFixture(t *testing.T) {
+	t.Helper()
+	addCatalogTool(t, CLISpec{
+		ID: "sample-workspace-cli", Name: "Sample Workspace CLI", Bin: "sample-workspace-cli",
+		Package: "@sample/workspace-cli", InternalOnly: true,
+		InstallCommand: []string{"npm", "install", "-g", "@sample/workspace-cli@latest"},
+		LinkedSkills: []CLILinkedSkillSpec{{
+			ID: "sample-workspace-cli", Name: "Sample Workspace Skill",
+			InstallCommand:  []string{"sample-workspace-cli", "install-skills", "--dir", agentMuxSkillsDirToken, "--force"},
+			MatchCLIVersion: true,
+		}},
+	})
+}
+
 func TestDetectCLIReportsLinkedSkillVersionDrift(t *testing.T) {
+	workspaceFixture(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test")
 	}
 	home := t.TempDir()
 	bin := t.TempDir()
-	writeExecutable(t, filepath.Join(bin, "cis-cli"), "#!/bin/sh\necho '0.41.0'\n")
+	writeExecutable(t, filepath.Join(bin, "sample-workspace-cli"), "#!/bin/sh\necho '0.41.0'\n")
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	skillDir := filepath.Join(home, ".agentmux", "tools", "skills", "cis-cli")
+	skillDir := filepath.Join(home, ".agentmux", "tools", "skills", "sample-workspace-cli")
 	if err := os.MkdirAll(skillDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: cis-cli\nversion: \"0.40.0\"\n---\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: sample-workspace-cli\nversion: \"0.40.0\"\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	spec, _ := LookupCLI("cis-cli")
+	spec, _ := LookupCLI("sample-workspace-cli")
 	st := DetectCLI(context.Background(), spec)
 	if len(st.LinkedSkills) != 1 || !st.LinkedSkills[0].Installed || st.LinkedSkills[0].InSync {
 		t.Fatalf("status = %+v", st)
@@ -338,6 +340,7 @@ func TestDetectCLIReportsLinkedSkillVersionDrift(t *testing.T) {
 }
 
 func TestSyncCLILinkedSkillsInstallsIntoAgentMuxLibrary(t *testing.T) {
+	workspaceFixture(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test")
 	}
@@ -345,26 +348,26 @@ func TestSyncCLILinkedSkillsInstallsIntoAgentMuxLibrary(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	writeExecutable(t, filepath.Join(bin, "cis-cli"), `#!/bin/sh
+	writeExecutable(t, filepath.Join(bin, "sample-workspace-cli"), `#!/bin/sh
 if [ "$1" = "--version" ]; then
   echo '0.41.0'
   exit 0
 fi
 if [ "$1" = "install-skills" ] && [ "$2" = "--dir" ]; then
-  mkdir -p "$3/cis-cli"
-  printf '%s\n' '---' 'name: cis-cli' 'version: "0.41.0"' '---' > "$3/cis-cli/SKILL.md"
+  mkdir -p "$3/sample-workspace-cli"
+  printf '%s\n' '---' 'name: sample-workspace-cli' 'version: "0.41.0"' '---' > "$3/sample-workspace-cli/SKILL.md"
   echo 'skills-synced'
   exit 0
 fi
 exit 1
 `)
 
-	res := SyncCLILinkedSkills(context.Background(), "cis-cli")
+	res := SyncCLILinkedSkills(context.Background(), "sample-workspace-cli")
 	if !res.OK || res.Action != "sync-skills" || len(res.LinkedSkills) != 1 || !res.LinkedSkills[0].OK {
 		t.Fatalf("sync result = %+v", res)
 	}
 	wantDir := filepath.Join(home, ".agentmux", "tools", "skills")
-	if !strings.Contains(res.Command, "cis-cli install-skills --dir "+wantDir+" --force") {
+	if !strings.Contains(res.Command, "sample-workspace-cli install-skills --dir "+wantDir+" --force") {
 		t.Fatalf("command = %q", res.Command)
 	}
 	if res.LinkedSkills[0].Version != "0.41.0" {
@@ -504,26 +507,21 @@ func TestInstallCLIRejectsUnknownAction(t *testing.T) {
 }
 
 func TestInternalCLIsRequireAcknowledgement(t *testing.T) {
-	for _, id := range []string{"bytedcli", "cis-cli"} {
-		spec, ok := LookupCLI(id)
-		if !ok || !spec.InternalOnly {
-			t.Fatalf("internal CLI spec %q = %+v", id, spec)
-		}
-		res := InstallCLIWithProgressOptions(context.Background(), id, "install", CLIInstallOptions{}, nil)
-		if res.OK || !strings.Contains(res.Error, "explicit acknowledgement") {
-			t.Fatalf("install %s = %+v", id, res)
-		}
+	workspaceFixture(t)
+	res := InstallCLIWithProgressOptions(context.Background(), "sample-workspace-cli", "install", CLIInstallOptions{}, nil)
+	if res.OK || !strings.Contains(res.Error, "explicit acknowledgement") {
+		t.Fatalf("install result = %+v", res)
 	}
 }
 
-func TestByteDanceBundleInstallsAllMissingComponents(t *testing.T) {
+func TestBundleInstallsAllMissingComponents(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test")
 	}
-	prepareInternalBundleInstall(t, false)
+	spec := prepareBundleTest(t, false)
 
-	res := InstallBundle(context.Background(), "bytedance-internal", BundleInstallOptions{AcknowledgeInternal: true})
-	if !res.OK || res.Error != "" || len(res.Components) != 3 {
+	res := InstallBundle(context.Background(), spec.ID, BundleInstallOptions{AcknowledgeInternal: true})
+	if !res.OK || res.Error != "" || len(res.Components) != len(spec.Components) {
 		t.Fatalf("bundle result = %+v", res)
 	}
 	for _, component := range res.Components {
@@ -531,13 +529,12 @@ func TestByteDanceBundleInstallsAllMissingComponents(t *testing.T) {
 			t.Fatalf("component = %+v", component)
 		}
 	}
-	status, _ := LookupBundle("bytedance-internal")
-	detected := DetectBundle(context.Background(), status)
-	if !detected.Installed || detected.ReadyComponents != 3 {
+	detected := DetectBundle(context.Background(), spec)
+	if !detected.Installed || detected.ReadyComponents != len(spec.Components) {
 		t.Fatalf("bundle status = %+v", detected)
 	}
 
-	retry := InstallBundle(context.Background(), "bytedance-internal", BundleInstallOptions{AcknowledgeInternal: true})
+	retry := InstallBundle(context.Background(), spec.ID, BundleInstallOptions{AcknowledgeInternal: true})
 	if !retry.OK {
 		t.Fatalf("retry = %+v", retry)
 	}
@@ -548,77 +545,81 @@ func TestByteDanceBundleInstallsAllMissingComponents(t *testing.T) {
 	}
 }
 
-func TestByteDanceBundleContinuesAfterComponentFailure(t *testing.T) {
+func TestBundleContinuesAfterComponentFailure(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script test")
 	}
-	prepareInternalBundleInstall(t, true)
-	res := InstallBundle(context.Background(), "bytedance-internal", BundleInstallOptions{AcknowledgeInternal: true})
-	if res.OK || len(res.Components) != 3 || res.Components[0].OK || !res.Components[1].OK || !res.Components[2].OK {
+	spec := prepareBundleTest(t, true)
+	res := InstallBundle(context.Background(), spec.ID, BundleInstallOptions{AcknowledgeInternal: true})
+	if res.OK || len(res.Components) != len(spec.Components) || res.Components[0].OK || !res.Components[1].OK {
 		t.Fatalf("partial bundle result = %+v", res)
 	}
 }
 
-func TestByteDanceBundleRejectsMissingAcknowledgementAndWindows(t *testing.T) {
-	res := InstallBundle(context.Background(), "bytedance-internal", BundleInstallOptions{})
+func TestBundleRejectsMissingAcknowledgementAndWindows(t *testing.T) {
+	spec := prepareBundleTest(t, false)
+	res := InstallBundle(context.Background(), spec.ID, BundleInstallOptions{})
 	if res.OK || !strings.Contains(res.Error, "explicit acknowledgement") {
 		t.Fatalf("unacknowledged result = %+v", res)
 	}
-	spec, _ := LookupBundle("bytedance-internal")
-	if bundlePlatformSupported(spec, "windows") || !strings.Contains(bundlePlatformError(spec, "windows"), "WSL") {
+	if bundlePlatformSupported(spec, "windows") || !strings.Contains(bundlePlatformError(spec, "windows"), "windows") {
 		t.Fatalf("Windows platform policy = %+v", spec)
 	}
 }
 
-func prepareInternalBundleInstall(t *testing.T, failByted bool) {
+func prepareBundleTest(t *testing.T, failFirst bool) BundleSpec {
 	t.Helper()
-	home := t.TempDir()
-	bin := t.TempDir()
-	bytedPath := filepath.Join(bin, "bytedcli")
-	cisPath := filepath.Join(bin, "cis-cli")
-	traePath := filepath.Join(bin, "traecli")
-	failCommand := ""
-	if failByted {
-		failCommand = "echo bytedcli-install-failed >&2; exit 17"
+	workspaceFixture(t)
+	addCatalogTool(t, CLISpec{
+		ID: "sample-dev-cli", Name: "Sample Dev CLI", Bin: "sample-dev-cli",
+		Package: "@sample/dev-cli", InstallCommand: []string{"npm", "install", "-g", "@sample/dev-cli@latest"},
+	})
+	previous := bundleCatalog
+	spec := BundleSpec{
+		ID: "fixture-package", Name: "Fixture package", InternalOnly: true, InstallPlatforms: []string{"darwin", "linux"},
+		Components: []BundleComponentSpec{
+			{Kind: BundleComponentCLI, ID: "sample-dev-cli", Name: "Sample Dev CLI"},
+			{Kind: BundleComponentCLI, ID: "sample-workspace-cli", Name: "Sample Workspace CLI"},
+		},
+	}
+	bundleCatalog = []BundleSpec{spec}
+	t.Cleanup(func() { bundleCatalog = previous })
+	home, bin := t.TempDir(), t.TempDir()
+	devPath := filepath.Join(bin, "sample-dev-cli")
+	workspacePath := filepath.Join(bin, "sample-workspace-cli")
+	firstInstall := ""
+	if failFirst {
+		firstInstall = "exit 17"
 	}
 	npmScript := fmt.Sprintf(`#!/bin/sh
-case " $* " in
-  *" @bytedance-dev/bytedcli@latest "*)
+case "$3" in
+  @sample/dev-cli@latest)
     %s
     /bin/cat > %q <<'EOS'
 #!/bin/sh
-echo 'bytedcli 1.2.3'
+echo '1.2.3'
 EOS
     /bin/chmod +x %q
     ;;
-  *" @byted/cis-cli@latest "*)
+  @sample/workspace-cli@latest)
     /bin/cat > %q <<'EOS'
 #!/bin/sh
 if [ "$1" = "install-skills" ] && [ "$2" = "--dir" ]; then
-  /bin/mkdir -p "$3/cis-cli"
-  /usr/bin/printf '%%s\n' '---' 'name: cis-cli' 'version: "0.41.0"' '---' > "$3/cis-cli/SKILL.md"
-  echo skills-synced
+  /bin/mkdir -p "$3/sample-workspace-cli"
+  /usr/bin/printf '%%s\n' '---' 'name: sample-workspace-cli' 'version: "0.41.0"' '---' > "$3/sample-workspace-cli/SKILL.md"
   exit 0
 fi
-echo 'cis-cli 0.41.0'
+echo '0.41.0'
 EOS
     /bin/chmod +x %q
     ;;
-  *) echo '{}';;
+  *) exit 2;;
 esac
-`, failCommand, bytedPath, bytedPath, cisPath, cisPath)
+`, firstInstall, devPath, devPath, workspacePath, workspacePath)
 	writeExecutable(t, filepath.Join(bin, "npm"), npmScript)
-	bashScript := fmt.Sprintf(`#!/bin/sh
-/bin/cat > %q <<'EOS'
-#!/bin/sh
-echo 'traecli 0.201.6(internal edition)'
-EOS
-/bin/chmod +x %q
-echo trae-installed
-`, traePath, traePath)
-	writeExecutable(t, filepath.Join(bin, "bash"), bashScript)
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", bin)
+	return spec
 }
 
 func writeExecutable(t *testing.T, path, body string) {

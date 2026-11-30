@@ -95,7 +95,7 @@ func toolsInstallCmd(action string) *cobra.Command {
 			spec, known := toolpkg.LookupCLI(args[0])
 			if action == "install" && known && spec.InternalOnly && !yes {
 				if jsonOut {
-					return errors.New("--yes is required to install ByteDance-internal tools with --json")
+					return errors.New("--yes is required to install restricted tools with --json")
 				}
 				if err := confirmInternalInstall(cmd, spec.Name); err != nil {
 					return err
@@ -161,7 +161,7 @@ func toolsBundleInstallCmd() *cobra.Command {
 			spec, known := toolpkg.LookupBundle(args[0])
 			if known && spec.InternalOnly && !yes {
 				if jsonOut {
-					return errors.New("--yes is required to install ByteDance-internal bundles with --json")
+					return errors.New("--yes is required to install restricted bundles with --json")
 				}
 				if err := confirmInternalInstall(cmd, spec.Name); err != nil {
 					return err
@@ -210,10 +210,10 @@ func confirmInternalInstall(cmd *cobra.Command, name string) error {
 	if file, ok := cmd.InOrStdin().(*os.File); ok {
 		info, err := file.Stat()
 		if err != nil || info.Mode()&os.ModeCharDevice == 0 {
-			return errors.New("--yes is required for non-interactive ByteDance-internal installation")
+			return errors.New("--yes is required for non-interactive restricted installation")
 		}
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "%s is only available inside ByteDance and requires internal accounts, network, and registries. Continue? [y/N] ", name)
+	fmt.Fprintf(cmd.ErrOrStderr(), "%s requires access to its provider environment. Continue? [y/N] ", name)
 	answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	if err != nil && strings.TrimSpace(answer) == "" {
 		return errors.New("installation cancelled; use --yes to acknowledge internal-only availability")

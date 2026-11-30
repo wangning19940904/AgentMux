@@ -7,17 +7,15 @@ import {
   Boxes,
   Brain,
   ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  ExternalLink,
   Gauge,
   HeartPulse,
+  Languages,
   LayoutGrid,
   ListChecks,
+  Moon,
   PanelTop,
   RefreshCw,
   Plus,
-  Search,
   ServerCog,
   MessageSquareText,
   MonitorDot,
@@ -25,17 +23,20 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Store,
+  Sun,
   UsersRound,
   Zap,
 } from "lucide-react";
 import { MeetingInvitationOverlay } from "./MeetingControls";
 import { MeetingProvider } from "./MeetingContext";
 import { prefetchPanel, RegisteredPanel } from "./panelRegistry";
-import { SidebarSearchPopover } from "./components/SidebarSearchPopover";
 import { SidebarGroup, SidebarLink } from "./components/SidebarGroup";
 import { SETTINGS_SECTIONS, settingsSectionFromHash, type SettingsSection } from "./settingsNavigation";
 import { MobileDrawer, MobileTabBar, mobileTabItems } from "./MobileNavigation";
 import { ConnectionBanner } from "./pwa/ConnectionBanner";
+import { DesktopUpdateBanner } from "./components/DesktopUpdateBanner";
+import { startAutoAppUpdateChecks } from "./desktopUpdate";
 
 const SettingsPanel = lazy(() => import("./panels/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
 const RemoteHostsPanel = lazy(() => import("./panels/RemoteHostsPanel").then((m) => ({ default: m.RemoteHostsPanel })));
@@ -47,13 +48,11 @@ import {
   currentFleetWarnings,
   isFleetStaleNotice,
   isDesktopApp,
-  openLocalWebUI,
   setActiveMachineScope,
   type AuthSession,
 } from "./api";
 import { currentOfflineTargets, resetFleetWarnings } from "./api/fleetWarnings";
 import {
-  accountLabel,
   AUTH_CHANGED_EVENT,
   consoleRole,
   loadSessionWithRetry,
@@ -66,18 +65,11 @@ import {
   navigationForRole,
   navigationGroupForTab,
   primaryGroupDestination,
-  searchNavigationItems,
   tabAllowedForRole,
 } from "./navigationModel";
-import {
-  NAVIGATION_GROUP_SEARCH_ALIASES,
-  NAVIGATION_SEARCH_ALIASES,
-  type NavigationTabID,
-} from "./navigationSearchAliases";
+import type { NavigationTabID } from "./navigationSearchAliases";
 import {
   clampSidebarWidth,
-  PRIMARY_SIDEBAR_COLLAPSED_KEY,
-  PRIMARY_SIDEBAR_COLLAPSED_WIDTH,
   PRIMARY_SIDEBAR_STORAGE_KEY,
   PRIMARY_SIDEBAR_WIDTH,
   readSidebarWidth,
@@ -89,6 +81,10 @@ type NavItem = { id: Tab; labelKey: string; icon: typeof LayoutGrid };
 // A standalone group is a top-level destination of its own: the sidebar shows
 // it as one link rather than a group to open.
 type NavGroup = { id: string; labelKey: string; icon: typeof LayoutGrid; items: NavItem[]; standalone?: boolean };
+
+const OVERVIEW_ITEM: NavItem = { id: "overview", labelKey: "nav.overview", icon: LayoutGrid };
+const MARKETPLACE_ITEM: NavItem = { id: "marketplace", labelKey: "nav.marketplace", icon: Store };
+const TOP_NAV_ITEMS: NavItem[] = [OVERVIEW_ITEM, MARKETPLACE_ITEM];
 
 const NAV_GROUPS: NavGroup[] = [
   {
@@ -140,7 +136,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const TABS: NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
+const TABS: NavItem[] = [...TOP_NAV_ITEMS, ...NAV_GROUPS.flatMap((group) => group.items)];
 
 function initialLanguage(): Language {
   const stored = localStorage.getItem("agentmux:language");
@@ -165,13 +161,11 @@ function tabFromHash(): Tab | null {
   if (value === "subscriptions") return "events";
   // Tenants are gone; account management took their place.
   if (value === "tenants") return "accounts";
-  // The Overview page became the Usage and Health dashboards.
-  if (value === "overview") return "usage";
   return TABS.some((item) => item.id === value) ? value as Tab : null;
 }
 
 function initialTab(): Tab {
-  return tabFromHash() ?? "agents";
+  return tabFromHash() ?? "overview";
 }
 
 export function App() {
@@ -180,6 +174,10 @@ export function App() {
   const activeRouteRef = useRef(tab);
   const [language, setLanguage] = useState<Language>(initialLanguage);
   const [themeMode, setThemeMode] = useState<ThemeMode>(initialThemeMode);
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">(() => {
+    if (themeMode === "light" || themeMode === "dark") return themeMode;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
 
   useEffect(() => {
     localStorage.setItem("agentmux:language", language);
@@ -190,6 +188,7 @@ export function App() {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const applyTheme = () => {
       const resolved = themeMode === "system" ? (media.matches ? "dark" : "light") : themeMode;
+      setResolvedTheme(resolved);
       document.documentElement.dataset.theme = resolved;
       document.documentElement.dataset.themeMode = themeMode;
     };
@@ -242,6 +241,7 @@ export function App() {
           language={language}
           setLanguage={setLanguage}
           themeMode={themeMode}
+          resolvedTheme={resolvedTheme}
           setThemeMode={setThemeMode}
         />
         <HubApprovalPrompt />
@@ -258,6 +258,7 @@ function Shell({
   language,
   setLanguage,
   themeMode,
+  resolvedTheme,
   setThemeMode,
 }: {
   tab: Tab;
@@ -266,6 +267,7 @@ function Shell({
   language: Language;
   setLanguage: (language: Language) => void;
   themeMode: ThemeMode;
+  resolvedTheme: "light" | "dark";
   setThemeMode: (mode: ThemeMode) => void;
 }) {
   const { t } = useI18n();
@@ -282,11 +284,10 @@ function Shell({
     ? { ...group, items: group.items.map((item) => item.id === "accounts" ? { ...item, labelKey: "nav.myAccount" } : item) }
     : group), [role]);
   const navTabs = useMemo(
-    () => navGroups.flatMap((group) => group.items),
-    [navGroups],
+    () => [...(identityIsAdmin ? TOP_NAV_ITEMS : []), ...navGroups.flatMap((group) => group.items)],
+    [identityIsAdmin, navGroups],
   );
   const mobileTabs = useMemo(() => mobileTabItems(navTabs), [navTabs]);
-  const identityName = session?.account ? accountLabel(session.account) : t("app.admin");
   const navigationLocked = identity.state !== "ready" && !nativeDesktopAdmin;
   const visibleTab = tabAllowedForRole(tab, role) ? tab : MEMBER_LANDING_TAB;
   const active = useMemo(
@@ -305,12 +306,8 @@ function Shell({
     readSidebarWidth(localStorage, PRIMARY_SIDEBAR_STORAGE_KEY, PRIMARY_SIDEBAR_WIDTH.default,
       PRIMARY_SIDEBAR_WIDTH.min, PRIMARY_SIDEBAR_WIDTH.max),
   );
-  const [primaryCollapsed, setPrimaryCollapsed] = useState(() =>
-    localStorage.getItem(PRIMARY_SIDEBAR_COLLAPSED_KEY) === "true",
-  );
-  const expandedGroupId = !primaryCollapsed && activeGroupId !== closedGroupId ? activeGroupId : undefined;
+  const expandedGroupId = activeGroupId !== closedGroupId ? activeGroupId : undefined;
   const mainRef = useRef<HTMLElement>(null);
-  const [quickActionError, setQuickActionError] = useState("");
   const [fleetWarnings, setFleetWarnings] = useState<string[]>(currentFleetWarnings);
   const [dismissedFleetWarnings, setDismissedFleetWarnings] = useState("");
   const fleetWarningKey = JSON.stringify(fleetWarnings);
@@ -320,11 +317,6 @@ function Shell({
   const [machineScopeVersion, setMachineScopeVersion] = useState(0);
   const [createAgentRequested, setCreateAgentRequested] = useState(false);
   const handleCreateAgentRequest = useCallback(() => setCreateAgentRequested(false), []);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [activeSearchIndex, setActiveSearchIndex] = useState(0);
-  const searchAnchorRef = useRef<HTMLDivElement>(null);
-  const closeSearchResults = useCallback(() => setSearchOpen(false), []);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
   const desktop = isDesktopApp();
@@ -336,24 +328,8 @@ function Shell({
     return () => window.clearTimeout(timer);
   }, [prefetchKey]);
   const shellStyle = {
-    "--primary-sidebar-width": `${primaryCollapsed ? PRIMARY_SIDEBAR_COLLAPSED_WIDTH : primarySidebarWidth}px`,
+    "--primary-sidebar-width": `${primarySidebarWidth}px`,
   } as CSSProperties;
-  const searchResults = useMemo(() => {
-    const searchableTabs = navTabs
-      .filter(() => !navigationLocked)
-      .map((item) => {
-        const group = navigationGroupForTab(navGroups, item.id);
-        return {
-          ...item,
-          label: t(item.labelKey),
-          groupLabel: group ? t(group.labelKey) : "",
-          keywords: [item.labelKey, ...NAVIGATION_SEARCH_ALIASES[item.id]],
-          groupKeywords: group ? NAVIGATION_GROUP_SEARCH_ALIASES[group.id] ?? [] : [],
-        };
-      });
-    return searchNavigationItems(searchableTabs, searchQuery);
-  }, [language, navGroups, navTabs, navigationLocked, searchQuery, t]);
-  const showSearchResults = searchOpen && searchQuery.trim().length > 0;
 
   useEffect(() => {
     // Members reach only this hub; a remote machine selection left over from
@@ -384,15 +360,6 @@ function Shell({
   useEffect(() => {
     localStorage.setItem(PRIMARY_SIDEBAR_STORAGE_KEY, String(primarySidebarWidth));
   }, [primarySidebarWidth]);
-
-  useEffect(() => {
-    localStorage.setItem(PRIMARY_SIDEBAR_COLLAPSED_KEY, String(primaryCollapsed));
-    if (primaryCollapsed) setSearchOpen(false);
-  }, [primaryCollapsed]);
-
-  useEffect(() => {
-    setActiveSearchIndex((current) => Math.min(current, Math.max(0, searchResults.length - 1)));
-  }, [searchResults.length]);
 
   useEffect(() => {
     const receiveWarnings = (event: Event) => {
@@ -442,6 +409,17 @@ function Shell({
     return () => window.removeEventListener("agentmux:machine-scope-changed", refreshScope);
   }, []);
 
+  useEffect(() => {
+    return startAutoAppUpdateChecks({
+      enabled: adminReady,
+      resolveCurrentVersion: async () => {
+        if (isDesktopApp()) return "";
+        const status = await api.localStatus();
+        return status.version ?? "";
+      },
+    });
+  }, [adminReady]);
+
   function requestNewAgent() {
     setCreateAgentRequested(true);
     setTab("agents");
@@ -452,7 +430,6 @@ function Shell({
       setClosedGroupId(id);
       return;
     }
-    setPrimaryCollapsed(false);
     setClosedGroupId(null);
     if (destination) setTab(destination);
   }
@@ -461,165 +438,34 @@ function Shell({
     setTab("settings", section);
   }
 
-  function openWebUI() {
-    setQuickActionError("");
-    openLocalWebUI().catch((error) => {
-      setQuickActionError(error instanceof Error ? error.message : String(error));
-    });
-  }
-
-  function selectSearchResult(item: NavItem) {
-    setSearchQuery("");
-    setSearchOpen(false);
-    setActiveSearchIndex(0);
-    setTab(item.id);
-  }
-
-  function handleSearchKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Escape") {
-      setSearchQuery("");
-      setSearchOpen(false);
-      setActiveSearchIndex(0);
-      return;
-    }
-    if (!searchResults.length) return;
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setSearchOpen(true);
-      setActiveSearchIndex((current) => (current + 1) % searchResults.length);
-      return;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setSearchOpen(true);
-      setActiveSearchIndex((current) => (current - 1 + searchResults.length) % searchResults.length);
-      return;
-    }
-    if (event.key === "Enter") {
-      event.preventDefault();
-      selectSearchResult(searchResults[activeSearchIndex] ?? searchResults[0]);
-    }
-  }
-
   return (
     <MeetingProvider enabled={adminReady}>
     <div
-      className={`app-shell${primaryCollapsed ? " primary-collapsed" : ""}${desktop ? " native-desktop" : ""}`}
+      className={`app-shell${desktop ? " native-desktop" : ""}`}
       style={shellStyle}
     >
       <aside className="sidebar">
-        <div className="brand-actions titlebar-actions">
-          {desktop && (
-            <button
-              className="brand-action-button"
-              type="button"
-              title={t("app.openLocalWebUI")}
-              aria-label={t("app.openLocalWebUI")}
-              onClick={openWebUI}
-            >
-              <ExternalLink size={17} />
-              <span>{t("nav.openWeb")}</span>
-            </button>
-          )}
-          <button
-            className="brand-action-button primary-collapse"
-            type="button"
-            title={t(primaryCollapsed ? "nav.expandPrimary" : "nav.collapsePrimary")}
-            aria-label={t(primaryCollapsed ? "nav.expandPrimary" : "nav.collapsePrimary")}
-            aria-expanded={!primaryCollapsed}
-            aria-controls="primary-navigation"
-            onClick={() => setPrimaryCollapsed((collapsed) => !collapsed)}
-          >
-            {primaryCollapsed ? <ChevronsRight size={17} /> : <ChevronsLeft size={17} />}
-            <span>{t("nav.collapsePrimary")}</span>
-          </button>
-        </div>
-        <div className="brand">
-          <img className="brand-logo" src="/agentmux-logo.png" alt="" aria-hidden="true" />
-          <div className="brand-copy">
-            <strong>AgentMux</strong>
-          </div>
-        </div>
-
-        <div
-          ref={searchAnchorRef}
-          className="sidebar-search-container"
-        >
-          <div className="sidebar-search search-box">
-            <Search size={15} aria-hidden="true" />
-            <input
-              type="search"
-              role="combobox"
-              aria-label={t("app.search")}
-              aria-autocomplete="list"
-              aria-controls="sidebar-search-results"
-              aria-expanded={showSearchResults}
-              aria-activedescendant={showSearchResults && searchResults.length
-                ? `sidebar-search-result-${searchResults[activeSearchIndex]?.id ?? searchResults[0].id}`
-                : undefined}
-              autoComplete="off"
-              placeholder={t("app.search")}
-              value={searchQuery}
-              onChange={(event) => {
-                setSearchQuery(event.target.value);
-                setSearchOpen(true);
-                setActiveSearchIndex(0);
-              }}
-              onFocus={() => setSearchOpen(true)}
-              onKeyDown={handleSearchKeyDown}
-            />
-            {searchQuery && (
-              <button
-                className="sidebar-search-clear"
-                type="button"
-                title={t("app.searchClear")}
-                aria-label={t("app.searchClear")}
-                onClick={() => {
-                  setSearchQuery("");
-                  setSearchOpen(false);
-                  setActiveSearchIndex(0);
-                }}
-              >
-                <span aria-hidden="true">×</span>
-              </button>
-            )}
-          </div>
-          {showSearchResults && !primaryCollapsed && (
-            <SidebarSearchPopover
-              anchorRef={searchAnchorRef}
-              layoutKey={`${primarySidebarWidth}:${primaryCollapsed}`}
-              onClose={closeSearchResults}
-              id="sidebar-search-results"
-              aria-label={t("app.searchResults")}
-            >
-              {searchResults.length ? searchResults.map((item, index) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    id={`sidebar-search-result-${item.id}`}
-                    key={item.id}
-                    className={index === activeSearchIndex ? "active" : ""}
-                    type="button"
-                    role="option"
-                    aria-selected={index === activeSearchIndex}
-                    onMouseEnter={() => setActiveSearchIndex(index)}
-                    onClick={() => selectSearchResult(item)}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    <span>
-                      <strong>{item.label}</strong>
-                      {item.groupLabel && <small>{item.groupLabel}</small>}
-                    </span>
-                  </button>
-                );
-              }) : (
-                <div className="sidebar-search-empty" role="status">{t("app.searchEmpty")}</div>
-              )}
-            </SidebarSearchPopover>
-          )}
-        </div>
-
         <nav id="primary-navigation" className="nav primary-nav" aria-label={t("nav.primary")}>
+          {identityIsAdmin && TOP_NAV_ITEMS.map((item) => {
+            const ItemIcon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`nav-item nav-primary-item${visibleTab === item.id ? " active" : ""}`}
+                onClick={() => setTab(item.id)}
+                onFocus={() => prefetchPanel(item.id)}
+                onMouseEnter={() => prefetchPanel(item.id)}
+                title={t(item.labelKey)}
+                aria-label={t(item.labelKey)}
+                aria-current={visibleTab === item.id ? "page" : undefined}
+                disabled={navigationLocked}
+              >
+                <ItemIcon size={17} aria-hidden="true" />
+                <span>{t(item.labelKey)}</span>
+              </button>
+            );
+          })}
           {sidebarGroups.map((group) => group.standalone ? (
             <SidebarLink
               key={group.id}
@@ -671,28 +517,44 @@ function Shell({
           onOpenMore={() => setMobileNavOpen((open) => !open)}
         />
 
-        <button
-          type="button"
-          className="account primary-account"
-          data-initial={(identityName.trim()[0] ?? "A").toUpperCase()}
-          title={identityName}
-          aria-label={t("app.openAccount", { name: identityName })}
-          aria-current={visibleTab === "accounts" ? "page" : undefined}
-          onClick={() => setTab("accounts")}
-        >
-          <strong>{identityName}</strong>
-        </button>
+        <footer className="sidebar-footer">
+          <div className="sidebar-footer-brand">
+            <img className="brand-logo" src="/agentmux-logo.png" alt="" aria-hidden="true" />
+            <strong>AgentMux</strong>
+          </div>
+          <div className="sidebar-footer-actions">
+            <button
+              type="button"
+              className="sidebar-footer-icon-button"
+              title={t(resolvedTheme === "dark" ? "theme.switchToLight" : "theme.switchToDark")}
+              aria-label={t(resolvedTheme === "dark" ? "theme.switchToLight" : "theme.switchToDark")}
+              onClick={() => setThemeMode(resolvedTheme === "dark" ? "light" : "dark")}
+            >
+              {resolvedTheme === "dark" ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className="sidebar-footer-icon-button"
+              title={t(language === "zh" ? "lang.switchToEn" : "lang.switchToZh")}
+              aria-label={t(language === "zh" ? "lang.switchToEn" : "lang.switchToZh")}
+              onClick={() => setLanguage(language === "zh" ? "en" : "zh")}
+            >
+              <Languages size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </footer>
 
-        {!primaryCollapsed && <SidebarResizeHandle
+        <SidebarResizeHandle
           label={t("nav.resizePrimary")}
           value={primarySidebarWidth}
           limits={PRIMARY_SIDEBAR_WIDTH}
           onChange={setPrimarySidebarWidth}
-        />}
+        />
       </aside>
 
       <MobileDrawer
         open={mobileNavOpen}
+        topItems={identityIsAdmin ? TOP_NAV_ITEMS : undefined}
         groups={navGroups}
         active={visibleTab}
         isDisabled={() => navigationLocked}
@@ -723,7 +585,7 @@ function Shell({
                 : fleetWarnings.every(isFleetStaleNotice) ? "app.statusStale" : "app.statusWarning")}
             </span>
           </div>
-		    <div className="workspace-header-actions">
+		    <div id="workspace-header-actions" className="workspace-header-actions">
               {visibleTab === "agents" && (
                 <>
                   <button
@@ -740,10 +602,10 @@ function Shell({
           </header>
 
         <ConnectionBanner />
+        {adminReady && <DesktopUpdateBanner />}
         <MeetingInvitationOverlay />
 
         <main ref={mainRef} className={`main main-${visibleTab}`}>
-          {quickActionError && <small className="brand-action-error" role="status">{quickActionError}</small>}
           {fleetWarnings.length > 0 && dismissedFleetWarnings !== fleetWarningKey && fleetRecovered === fleetWarningKey && (
             <div className="session-notice" role="status">
               <strong>{t("remote.fleetRecovered")}</strong>

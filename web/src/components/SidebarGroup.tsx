@@ -1,4 +1,4 @@
-import { ChevronDown, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { DisclosurePanel } from "./RowDisclosure";
 import { SlidingSelection } from "./SlidingSelection";
 
@@ -31,7 +31,6 @@ export function SidebarGroup<T extends string>({
       >
         <Icon size={17} aria-hidden="true" />
         <span>{label}</span>
-        <ChevronDown className="sidebar-chevron" size={14} aria-hidden="true" />
       </button>
       <DisclosurePanel id={panelId} expanded={expanded}>
         <SlidingSelection className="sidebar-subnav-list" selected={current} previewOnHover role="group" aria-label={label}>

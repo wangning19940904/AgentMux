@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n";
 import { targetKey } from "../../components/TargetBadge";
 import { EMPTY_TRIGGER } from "./connectShared";
 import { TriggerCard, TriggerEditor } from "./TriggerEditor";
+import { Drawer, HeaderActions } from "../../components/ui";
 
 type TriggerKind = "cron" | "webhook" | "event";
 
@@ -22,6 +23,7 @@ export function TriggerList({
   newLabel,
   emptyLabel,
   newTrigger = {},
+  portalAction = false,
   onChanged,
   children,
 }: {
@@ -38,6 +40,7 @@ export function TriggerList({
   // Fields a new trigger starts with, such as the agent and machine of the
   // page it is made on; null leaves out the new button.
   newTrigger?: Partial<Trigger> | null;
+  portalAction?: boolean;
   onChanged: () => Promise<unknown>;
   children?: ReactNode;
 }) {
@@ -70,6 +73,18 @@ export function TriggerList({
       setDraft(null);
     }, t("connect.triggerSaved"));
 
+  const createButton = newTrigger ? (
+    <button
+      className="action"
+      onClick={() => setDraft(kinds[0] === "cron"
+        ? { ...EMPTY_TRIGGER, ...newTrigger }
+        : { ...EMPTY_TRIGGER, kind: kinds[0], cron_expr: undefined, ...newTrigger })}
+    >
+      <Plus size={16} />
+      {newLabel}
+    </button>
+  ) : null;
+
   return (
     <div className="surface">
       <div className="surface-header">
@@ -77,32 +92,10 @@ export function TriggerList({
           <h2>{title}</h2>
           {help && <p className="subtle-copy">{help}</p>}
         </div>
-        {newTrigger && (
-          <button
-            className="action"
-            onClick={() => setDraft(kinds[0] === "cron"
-              ? { ...EMPTY_TRIGGER, ...newTrigger }
-              : { ...EMPTY_TRIGGER, kind: kinds[0], cron_expr: undefined, ...newTrigger })}
-          >
-            <Plus size={16} />
-            {newLabel}
-          </button>
-        )}
+        {createButton && (portalAction ? <HeaderActions>{createButton}</HeaderActions> : createButton)}
       </div>
       <div className="surface-body agent-mini-list">
         {notice && <div className={`session-notice${noticeError ? " error" : ""}`} role={noticeError ? "alert" : "status"}>{notice}</div>}
-        {draft && (
-          <TriggerEditor
-            draft={draft}
-            setDraft={setDraft}
-            channels={channels}
-            agents={agents}
-            allowedKinds={kinds}
-            busy={busy === "save-trigger"}
-            onSave={() => draft && save(draft)}
-            onCancel={() => setDraft(null)}
-          />
-        )}
         {loading && items.length === 0 && <div className="empty-state">{t("common.loading")}</div>}
         {!loading && items.length === 0 && !children && !draft && emptyLabel && (
           <div className="empty-state">{emptyLabel}</div>
@@ -120,6 +113,25 @@ export function TriggerList({
         ))}
         {children}
       </div>
+      <Drawer
+        open={Boolean(draft)}
+        onClose={() => setDraft(null)}
+        className="agent-drawer"
+        title={draft?.id ? (draft.name || t("common.edit")) : newLabel}
+      >
+        {draft && (
+          <TriggerEditor
+            draft={draft}
+            setDraft={setDraft}
+            channels={channels}
+            agents={agents}
+            allowedKinds={kinds}
+            busy={busy === "save-trigger"}
+            onSave={() => draft && save(draft)}
+            onCancel={() => setDraft(null)}
+          />
+        )}
+      </Drawer>
     </div>
   );
 }

@@ -1,8 +1,26 @@
 import { SlidingSelection } from "../SlidingSelection";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { createPortal } from "react-dom";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from "react";
 import { useI18n } from "../../i18n";
+
+/**
+ * HeaderActions portals page-level primary/utility actions into the top
+ * .workspace-header bar when mounted inside App, falling back inline in
+ * standalone panel renders (e.g. unit tests).
+ */
+export function HeaderActions({ children, className }: { children: ReactNode; className?: string }) {
+  const [target, setTarget] = useState<HTMLElement | null>(() =>
+    typeof document !== "undefined" ? document.getElementById("workspace-header-actions") : null,
+  );
+  useLayoutEffect(() => {
+    setTarget(document.getElementById("workspace-header-actions"));
+  }, []);
+  if (target) {
+    return createPortal(children, target);
+  }
+  return <div className={className ? `control-row ${className}` : "control-row"}>{children}</div>;
+}
 
 /** Surface is the standard card container: header row + body. */
 export function Surface({
@@ -102,17 +120,31 @@ export function Drawer({
   onClose,
   children,
   className,
+  title,
+  subtitle,
+  headerActions,
+  titleId,
 }: {
   open: boolean;
   onClose: () => void;
   children: ReactNode;
   className?: string;
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  headerActions?: ReactNode;
+  titleId?: string;
 }) {
+  const { t } = useI18n();
+  const generatedTitleId = useId();
+  const headingId = titleId ?? generatedTitleId;
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape") return;
+      if (document.querySelector(".confirm-dialog-layer, .meeting-dialog-layer, .remote-directory-picker")) return;
+      event.preventDefault();
+      onClose();
     };
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", handleKeyDown);
@@ -122,11 +154,39 @@ export function Drawer({
     };
   }, [open, onClose]);
   if (!open) return null;
-  return createPortal(
+  const hasFrame = title !== undefined;
+  const usePortal = typeof document !== "undefined" && Boolean(document.getElementById("workspace-header-actions"));
+  const layer = (
     <div className="provider-drawer-layer">
-      <div className="provider-drawer-backdrop" onClick={onClose} />
-      <aside className={className ? `provider-drawer ${className}` : "provider-drawer"}>{children}</aside>
-    </div>,
-    document.body,
+      <button className="provider-drawer-backdrop" type="button" aria-label={t("common.close")} onClick={onClose} />
+      <aside
+        className={className ? `provider-drawer ${className}` : "provider-drawer"}
+        role={hasFrame ? "dialog" : undefined}
+        aria-modal={hasFrame ? "true" : undefined}
+        aria-labelledby={hasFrame ? headingId : undefined}
+      >
+        {hasFrame ? (
+          <>
+            <div className="provider-builder-head">
+              <div className="provider-form-title">
+                <div>
+                  <h2 id={headingId}>{title}</h2>
+                  {subtitle && <span className="muted">{subtitle}</span>}
+                </div>
+              </div>
+              <div className="table-actions">
+                {headerActions}
+                <button className="ghost-action drawer-close" type="button" onClick={onClose}>
+                  <X size={15} aria-hidden="true" />
+                  {t("common.close")}
+                </button>
+              </div>
+            </div>
+            <div className="surface-body provider-builder-body agent-drawer-body">{children}</div>
+          </>
+        ) : children}
+      </aside>
+    </div>
   );
+  return usePortal ? createPortal(layer, document.body) : layer;
 }

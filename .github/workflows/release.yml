@@ -109,7 +109,11 @@ jobs:
         run: |
           ARCH="$(go env GOARCH)"
           ASSET="agentmux-desktop_darwin_${ARCH}.zip"
-          ditto -c -k --sequesterRsrc --keepParent desktop/build/bin/agentmux-desktop.app "$ASSET"
+          STAGE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$STAGE_DIR"' EXIT
+          ditto desktop/build/bin/agentmux-desktop.app "$STAGE_DIR/AgentMux.app"
+          codesign --verify --deep --strict "$STAGE_DIR/AgentMux.app"
+          ditto -c -k --sequesterRsrc --keepParent "$STAGE_DIR/AgentMux.app" "$ASSET"
           shasum -a 256 "$ASSET" >"$ASSET.sha256"
           echo "ASSET=$ASSET" >>"$GITHUB_ENV"
 

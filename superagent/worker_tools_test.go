@@ -60,8 +60,8 @@ func TestABrowserCLIGivesEveryFrameworkTheBrowser(t *testing.T) {
 		}
 		return "", errors.New("not found")
 	}}
-	got := probe.detect([]string{"codex", "traecli"}).Runtimes
-	if !slices.Equal(got["codex"], []string{WorkerToolBrowser}) || !slices.Equal(got["traecli"], []string{WorkerToolBrowser}) {
+	got := probe.detect([]string{"codex", "claudecode"}).Runtimes
+	if !slices.Equal(got["codex"], []string{WorkerToolBrowser}) || !slices.Equal(got["claudecode"], []string{WorkerToolBrowser}) {
 		t.Fatalf("tools = %v", got)
 	}
 }

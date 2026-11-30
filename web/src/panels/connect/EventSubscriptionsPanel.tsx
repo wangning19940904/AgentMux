@@ -10,6 +10,7 @@ import {
 import { useAsync } from "../../useAsync";
 import { usePolling } from "../../hooks/usePolling";
 import { useI18n } from "../../i18n";
+import { Drawer } from "../../components/ui";
 
 const FILTERS = ["chat_id", "file_token", "table_id", "agent_id"] as const;
 export function splitEventValues(value: string): string[] {
@@ -177,7 +178,13 @@ function Subscriptions({ scoped, picker }: { scoped: Scoped; picker: ReactNode }
               </button>
             </div>
           )}
-          {draft && (
+          <Drawer
+            open={Boolean(draft)}
+            onClose={() => setDraft(null)}
+            className="agent-drawer"
+            title={draft?.id ? (draft.name || t("common.edit")) : t("events.new")}
+          >
+            {draft && (
             <form
               className="event-subscription-form"
               onSubmit={(event) => {
@@ -301,21 +308,22 @@ function Subscriptions({ scoped, picker }: { scoped: Scoped; picker: ReactNode }
               </div>
               <div className="table-actions">
                 <button
-                  className="action"
-                  disabled={busy || draft.source_refs.length === 0}
-                >
-                  {t("common.save")}
-                </button>
-                <button
                   type="button"
                   className="ghost-action"
                   onClick={() => setDraft(null)}
                 >
                   {t("common.cancel")}
                 </button>
+                <button
+                  className="action"
+                  disabled={busy || draft.source_refs.length === 0}
+                >
+                  {t("common.save")}
+                </button>
               </div>
             </form>
-          )}
+            )}
+          </Drawer>
           {subscriptions.loading && <p>{t("common.loading")}</p>}
           {!subscriptions.loading && subscriptions.data?.length === 0 && (
             <p className="empty-state">{t("events.empty")}</p>

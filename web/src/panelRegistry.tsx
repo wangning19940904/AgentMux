@@ -7,6 +7,8 @@ import { prefetchFrameworks } from "./panels/frameworks/frameworkPageCache";
 const AgentsPanel = lazy(() => import("./panels/AgentsPanel").then((module) => ({ default: module.AgentsPanel })));
 
 const STATIC_PANELS: Partial<Record<NavigationTabID, LazyExoticComponent<ComponentType>>> = {
+  overview: lazy(() => loadOverviewPanel().then((module) => ({ default: module.OverviewPanel }))),
+  marketplace: lazy(() => import("./panels/MarketplacePanel").then((module) => ({ default: module.MarketplacePanel }))),
   work: lazy(() => import("./panels/WorkPanel").then((module) => ({ default: module.WorkPanel }))),
   frameworks: lazy(() => loadFrameworksPanel().then((module) => ({ default: module.FrameworksPanel }))),
   observability: lazy(() => import("./panels/ObservabilityPanel").then((module) => ({ default: module.ObservabilityPanel }))),
@@ -24,6 +26,10 @@ const STATIC_PANELS: Partial<Record<NavigationTabID, LazyExoticComponent<Compone
   accounts: lazy(() => import("./panels/AccountsPanel").then((module) => ({ default: module.AccountsPanel }))),
 };
 
+function loadOverviewPanel() {
+  return import("./panels/OverviewPanel");
+}
+
 function loadFrameworksPanel() {
   return import("./panels/FrameworksPanel");
 }
@@ -39,6 +45,9 @@ function loadHealthPanel() {
 // Pages whose data takes a while to gather (every machine is asked) start
 // loading their code and data as soon as their navigation entry is pointed at.
 const PREFETCHERS: Partial<Record<NavigationTabID, () => void>> = {
+  overview: () => {
+    void loadOverviewPanel().then((module) => module.prefetchOverview());
+  },
   frameworks: () => {
     void loadFrameworksPanel();
     prefetchFrameworks();

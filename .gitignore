@@ -41,3 +41,6 @@ config.toml
 
 # OS
 .DS_Store
+
+# Local screenshots and verification results
+/artifacts/

@@ -326,7 +326,7 @@ func cliAuthCommand(ctx context.Context, spec CLISpec, args []string, overrides 
 	}
 	cmd := exec.CommandContext(ctx, executable, args...)
 	procutil.Prepare(cmd)
-	cmd.Env = authflow.MergeEnvironment(cliEnv(spec), overrides)
+	cmd.Env = authflow.MergeEnvironment(os.Environ(), overrides)
 	cmd.Dir = durableCLICommandDir()
 	return cmd
 }

@@ -45,14 +45,12 @@ type Runtime struct {
 	Engine      *core.Engine
 	Connect     *core.ConnectService
 
-	mu          sync.Mutex
-	started     bool
-	errCh       chan runtimeResult
-	stop        sync.Once
-	authRefresh func(context.Context)
-	authWG      sync.WaitGroup
-	listener    net.Listener
-	proxyWG     sync.WaitGroup
+	mu       sync.Mutex
+	started  bool
+	errCh    chan runtimeResult
+	stop     sync.Once
+	listener net.Listener
+	proxyWG  sync.WaitGroup
 }
 
 // NewRuntime assembles the complete daemon under one cancellable lifecycle.
@@ -198,7 +196,6 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	return &Runtime{
 		ctx: ctx, cancel: cancel, log: log, Server: srv, EventRelay: relay, SuperAgents: superAgents,
 		Usage: usageEngine, Engine: engine, Connect: connect, listener: listener,
-		authRefresh: func(ctx context.Context) { maintainFrameworkAuth(ctx, st, log) },
 	}, nil
 }
 
@@ -215,13 +212,6 @@ func (r *Runtime) Start() error {
 	}
 	r.started = true
 	r.errCh = make(chan runtimeResult, 2)
-	if r.authRefresh != nil {
-		r.authWG.Add(1)
-		go func() {
-			defer r.authWG.Done()
-			r.authRefresh(r.ctx)
-		}()
-	}
 	r.mu.Unlock()
 
 	if r.EventRelay != nil {
@@ -292,7 +282,6 @@ func (r *Runtime) Stop() {
 	}
 	r.stop.Do(func() {
 		r.cancel()
-		r.authWG.Wait()
 		r.proxyWG.Wait()
 		if r.SuperAgents != nil {
 			r.SuperAgents.Stop()

@@ -277,6 +277,7 @@ describe("usage dashboard", () => {
       cloud_ignored_events: 0, estimated_tokens: 0, total_tokens: 0,
     }] as Awaited<ReturnType<typeof api.usageSources>>);
     await mount();
+    await click(button("数据源与币种"));
     const card = container.querySelector(".cursor-source-card")!;
     const states = Array.from(card.querySelectorAll(".cursor-source-status-grid strong"), (node) => node.textContent);
     expect(states[3]).toBe("—");

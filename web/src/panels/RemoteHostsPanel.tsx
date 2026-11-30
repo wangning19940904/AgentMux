@@ -1,4 +1,5 @@
 import { SlidingSelection } from "../components/SlidingSelection";
+import { Drawer, HeaderActions } from "../components/ui";
 import {
   CheckCircle2,
   Fingerprint,
@@ -897,8 +898,8 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
             <h2>{t("remote.title")}</h2>
             <span className="pill">{hosts.length + (localMachine ? 1 : 0)}</span>
           </div>
-          <div className="remote-machines-toolbar">
-            <button className="action" type="button" aria-expanded={phoneOpen} onClick={() => setPhoneOpen((open) => !open)}>
+          <HeaderActions>
+            <button className="ghost-action" type="button" aria-expanded={phoneOpen} onClick={() => setPhoneOpen((open) => !open)}>
               <Smartphone size={15} />
               {t("remote.connectPhone")}
             </button>
@@ -906,6 +907,8 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
               <Server size={15} />
               {t("remote.connectServer")}
             </button>
+          </HeaderActions>
+          <div className="remote-machines-toolbar">
             <button className="ghost-action" type="button" onClick={() => setPairingOpen(true)} title={t("remote.linkHint")}>
               <Link2 size={14} />
               {t("remote.linkAdd")}
@@ -943,8 +946,10 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
             {error || message}
           </div>
         )}
-        {phoneOpen && <PhoneAppLink inline onClose={() => setPhoneOpen(false)} />}
-        {pairingOpen && (
+        <Drawer open={phoneOpen} onClose={() => setPhoneOpen(false)} className="agent-drawer" title={t("remote.connectPhone")}>
+          <PhoneAppLink inline onClose={() => setPhoneOpen(false)} />
+        </Drawer>
+        <Drawer open={pairingOpen} onClose={closePairing} className="agent-drawer" title={t("remote.linkAdd")} subtitle={t("remote.linkHint")}>
           <div className="remote-pairing" role="group" aria-label={t("remote.linkAdd")}>
             <header>
               <div>
@@ -1008,7 +1013,7 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
             )}
             {pairingError && <div className="remote-feedback error" role="alert">{pairingError}</div>}
           </div>
-        )}
+        </Drawer>
         <div className="remote-host-list">
           {loading && <div className="empty-state">{t("common.loading")}</div>}
           {localMachine && (

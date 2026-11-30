@@ -7,15 +7,13 @@ const companies: Record<string, string> = {
   gemini: "Google",
   qoder: "Alibaba",
   opencode: "Anomaly",
-  traecli: "ByteDance",
   iflow: "iFlow AI",
   kimi: "Moonshot AI",
-  doubao: "ByteDance",
   antigravity: "Google",
   deepagents: "LangChain",
 };
 
-const browserLoginFrameworks = new Set(["claudecode", "codex", "cursor", "traecli"]);
+const browserLoginFrameworks = new Set(["claudecode", "codex", "cursor"]);
 
 export function frameworkCompanyName(spec: FrameworkSpec) {
   return spec.company?.trim() || companies[spec.kind] || spec.display;
