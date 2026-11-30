@@ -198,14 +198,6 @@ func TestSuperAgentHistoryQueries(t *testing.T) {
 		}
 		return out
 	}
-	first, err := st.ListFinishedSuperAgentTickets(ctx, time.Time{}, "", 2)
-	if err != nil || len(first) != 2 || first[0].ID != "tk_new" || first[1].ID != "tk_a" {
-		t.Fatalf("first=%v err=%v", ids(first), err)
-	}
-	rest, err := st.ListFinishedSuperAgentTickets(ctx, first[1].CreatedAt, first[1].ID, 10)
-	if err != nil || len(rest) != 2 || rest[0].ID != "tk_b" || rest[1].ID != "tk_old" {
-		t.Fatalf("rest=%v err=%v: every agent's finished Tickets after the cursor, none in hand", ids(rest), err)
-	}
 
 	for index, at := range []time.Time{now.Add(-time.Hour), now, now.Add(time.Hour)} {
 		trigger := core.SuperAgentTrigger{
@@ -231,6 +223,37 @@ func TestSuperAgentHistoryQueries(t *testing.T) {
 	}
 	if timers, err := st.ListSuperAgentTimersCreatedBetween(ctx, "sa", now, now.Add(time.Hour), 10); err != nil || len(timers) != 2 || timers[0].ID != "tm2" || timers[1].ID != "tm1" {
 		t.Fatalf("timers=%+v err=%v", timers, err)
+	}
+
+	// Changes are found by the second they were made in, whatever fraction
+	// of a second the stored time carries.
+	for _, ticket := range []core.SuperAgentTicket{
+		{ID: "tk_changed", SuperAgentID: "sa", Status: core.SuperAgentTicketReady, CreatedAt: now, UpdatedAt: now.Add(10*time.Hour + 500*time.Millisecond)},
+		{ID: "tk_whole", SuperAgentID: "other", Status: core.SuperAgentTicketReady, CreatedAt: now, UpdatedAt: now.Add(10 * time.Hour)},
+	} {
+		if err := st.UpsertSuperAgentTicket(ctx, ticket); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if changed, err := st.ListSuperAgentTicketsChangedSince(ctx, now.Add(10*time.Hour+900*time.Millisecond)); err != nil || len(changed) != 2 {
+		t.Fatalf("changed=%v err=%v", ids(changed), err)
+	}
+	if all, err := st.ListSuperAgentTicketsChangedSince(ctx, time.Time{}); err != nil || len(all) != 8 {
+		t.Fatalf("all=%v err=%v", ids(all), err)
+	}
+	if byID, err := st.ListSuperAgentTriggersByIDs(ctx, []string{"tr0", "tr2", "nope"}); err != nil || len(byID) != 2 {
+		t.Fatalf("by id=%+v err=%v", byID, err)
+	}
+	handed := core.SuperAgentTrigger{ID: "tr_hand", SuperAgentID: "sa", SourceID: "src", DedupeKey: "hand", ThreadKey: "thread",
+		Disposition: core.SuperAgentDispositionFollowUp, ReceivedAt: now, UpdatedAt: now.Add(time.Hour)}
+	if _, err := st.InsertSuperAgentTrigger(ctx, handed); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := st.ListSuperAgentTriggersWithDisposition(ctx, core.SuperAgentDispositionFollowUp, now.Add(30*time.Minute)); err != nil || len(list) != 1 || list[0].ID != "tr_hand" {
+		t.Fatalf("handed=%+v err=%v", list, err)
+	}
+	if list, _ := st.ListSuperAgentTriggersWithDisposition(ctx, core.SuperAgentDispositionFollowUp, now.Add(2*time.Hour)); len(list) != 0 {
+		t.Fatalf("handed later=%+v", list)
 	}
 }
 

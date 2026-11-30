@@ -3,11 +3,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api";
-import type { MachineWork, SuperAgentWorkEvent, SuperAgentWorkTicket, SuperAgentWorkTimer } from "../api";
+import type { MachineWork, SuperAgentTaskRow, SuperAgentWorkEvent, SuperAgentWorkTicket, SuperAgentWorkTimer } from "../api";
 import * as confirm from "../components/ConfirmDialog";
 import { I18nProvider } from "../i18n";
 import { WorkPanel } from "./WorkPanel";
-import { boardCounts, buildTasks, filterBoard, flattenWork, formatDuration, withHistory, workAgents } from "./workModel";
+import { boardCounts, buildTasks, filterBoard, flattenWork, formatDuration, workAgents } from "./workModel";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -59,6 +59,7 @@ const machines: MachineWork[] = [
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.spyOn(api, "superAgentTaskPage").mockResolvedValue({ tasks: [], total: 0 });
   vi.spyOn(Date, "now").mockReturnValue(now);
   container = document.createElement("div");
   document.body.append(container);
@@ -194,6 +195,8 @@ it("formats spans compactly", () => {
 const cardOf = (title: string) => [...container.querySelectorAll<HTMLElement>(".work-task")].find((card) => card.querySelector(".work-task-title")?.textContent?.includes(title))!;
 const nodeOf = (card: HTMLElement, text: string) => [...card.querySelectorAll<HTMLElement>(".work-node")].find((node) => node.textContent?.includes(text))!;
 const timerRow = (title: string) => [...container.querySelectorAll<HTMLElement>(".work-timer-row")].find((row) => row.querySelector("strong")?.textContent === title)!;
+const historyRows = () => [...container.querySelectorAll<HTMLElement>(".work-history-table tbody tr:not(.work-history-flow)")];
+const historyRow = (title: string) => historyRows().find((row) => row.querySelector(".work-history-title")?.textContent === title)!;
 const buttonOf = (scope: HTMLElement, text: string) => [...scope.querySelectorAll("button")].find((button) => button.textContent?.includes(text) || button.getAttribute("aria-label")?.includes(text))!;
 
 it("shows each task's workers and stops one on the machine that keeps it", async () => {
@@ -236,13 +239,8 @@ it("shows each task's workers and stops one on the machine that keeps it", async
   await settle();
   expect(stop).toHaveBeenLastCalledWith("tk_q", "dev_2");
 
-  const finished = container.querySelector<HTMLDetailsElement>(".work-finished")!;
-  expect(finished.textContent).toContain("Finished (1)");
-  expect(finished.textContent).toContain("Answer Li");
-  // A finished task keeps its flow closed until it is opened.
-  expect(cardOf("Answer Li").querySelector(".work-graph")).toBeNull();
-  await act(async () => buttonOf(cardOf("Answer Li"), "Show the flow of Answer Li").click());
-  expect(nodeOf(cardOf("Answer Li"), "Answer Li").textContent).toContain("Done");
+  // A finished task is not a card: it is a row of the table below.
+  expect(cardOf("Answer Li")).toBeUndefined();
 
   // A follow-up is one line: its title, its task and when it is due.
   const followUp = timerRow("Check again");
@@ -359,59 +357,85 @@ it("does not stop a ticket the operator declines to stop", async () => {
   expect(stop).not.toHaveBeenCalled();
 });
 
-it("adds loaded history to the work in hand, which wins for a Ticket both carry", () => {
-  const live = flattenWork([{ target_id: "local", work: { routing: [], tickets: [ticket({ id: "tk_1", status: "running" })], timers: [] } }]);
-  const past = flattenWork([
-    { target_id: "local", work: { routing: [], tickets: [ticket({ id: "tk_1", status: "ready" }), ticket({ id: "tk_0", status: "ready", created_at: minutesAgo(3000) })], timers: [timer({ id: "tm_0", status: "done" })] } },
-    // The same id on another machine is another Ticket.
-    { target_id: "dev_2", work: { routing: [], tickets: [ticket({ id: "tk_1", status: "failed" })], timers: [] } },
-  ]);
-  const all = withHistory(live, past);
-  expect(all.tickets.map((item) => `${item.target_id}:${item.id}:${item.status}`)).toEqual(["local:tk_1:running", "dev_2:tk_1:failed", "local:tk_0:ready"]);
-  expect(all.timers.map((item) => item.id)).toEqual(["tm_0"]);
-  expect(withHistory(live, flattenWork([]))).toBe(live);
-});
+function taskRow(overrides: Partial<SuperAgentTaskRow>): SuperAgentTaskRow {
+  return {
+    key: "tk", title: "Task", requester: "Alice", super_agent_id: "sa_1", super_agent_name: "Helper",
+    started_at: minutesAgo(600), ended_at: minutesAgo(590), tally: { total: 1, running: 0, queued: 0, done: 1, failed: 0, stopped: 0 },
+    ...overrides,
+  };
+}
 
-it("reads older finished tasks a page at a time when the finished tasks are opened", async () => {
-  const live: MachineWork[] = [{
-    target_id: "local", target_name: "Local machine",
-    work: {
-      routing: [], timers: [],
-      tickets: [
-        ticket({ id: "tk_run", title: "Fix the build" }),
-        ticket({ id: "tk_done", title: "Answer Li", status: "ready", finished_at: minutesAgo(30), created_at: minutesAgo(60) }),
-      ],
-    },
-  }];
-  const page = (tickets: SuperAgentWorkTicket[], next?: string) => ({ routing: [], timers: [], events: [], tickets, next });
-  vi.spyOn(api, "superAgentWork").mockResolvedValue(live);
-  const history = vi.spyOn(api, "superAgentWorkHistory").mockImplementation(async (_target, after) => ({
-    // The newest page holds only what the page already shows, so the next is read at once.
-    "": page([ticket({ id: "tk_done", title: "Answer Li", status: "ready", created_at: minutesAgo(60) })], "c1"),
-    c1: page([ticket({ id: "tk_old", title: "Migrate the database", status: "failed", created_at: minutesAgo(5 * 24 * 60) })], "c2"),
-    c2: page([ticket({ id: "tk_older", title: "Set up CI", status: "ready", created_at: minutesAgo(9 * 24 * 60) })]),
-  } as Record<string, ReturnType<typeof page>>)[after]);
+it("asks each machine for one page of finished tasks, merges them, and reads a flow when a row opens", async () => {
+  const days = (count: number) => minutesAgo(count * 24 * 60);
+  // Thirty on this machine and fifteen on the Linux box, interleaved in time.
+  const stored: Record<string, SuperAgentTaskRow[]> = {
+    local: Array.from({ length: 30 }, (_, index) => taskRow({ key: `tk_l${index}`, title: `Local task ${index}`, started_at: days(index * 2 + 1), ended_at: days(index * 2 + 1) })),
+    dev_2: Array.from({ length: 15 }, (_, index) => taskRow({ key: `tk_d${index}`, title: `Linux task ${index}`, super_agent_id: "sa_2", super_agent_name: "Writer", started_at: days(index * 2 + 2), ended_at: days(index * 2 + 2) })),
+  };
+  vi.spyOn(api, "superAgentWork").mockResolvedValue(machines.slice(0, 2));
+  const pages = vi.spyOn(api, "superAgentTaskPage").mockImplementation(async (target, query) => {
+    const matching = (stored[target] ?? []).filter((row) => (!query.agent || row.super_agent_id === query.agent) && (!query.q || row.title.toLowerCase().includes(query.q.toLowerCase())));
+    return { tasks: matching.slice(query.offset, query.offset + query.limit), total: matching.length };
+  });
+  const flow = vi.spyOn(api, "superAgentTaskWork").mockResolvedValue({
+    routing: [], timers: [], events: [],
+    tickets: [ticket({ id: "tk_l0", title: "Local task 0", status: "ready", request: "tidy the logs", requester_name: "Alice", trigger_id: "tr_l0", created_at: days(1) })],
+  });
   await act(async () => root.render(<I18nProvider language="en"><WorkPanel /></I18nProvider>));
   await settle();
-  expect(history).not.toHaveBeenCalled();
+  await settle();
 
-  const finished = container.querySelector<HTMLDetailsElement>(".work-finished")!;
+  const nav = () => container.querySelector<HTMLElement>(".work-history-pages")!;
+  const titles = () => historyRows().map((row) => row.querySelector(".work-history-title")?.textContent);
+  // Each machine is asked for no more than the page needs.
+  expect(pages.mock.calls.map(([target, query]) => [target, query.offset, query.limit])).toEqual([["local", 0, 20], ["dev_2", 0, 20]]);
+  expect(nav().textContent).toContain("45 tasks · page 1 of 3");
+  expect(titles()).toHaveLength(20);
+  expect(titles().slice(0, 4)).toEqual(["Local task 0", "Linux task 0", "Local task 1", "Linux task 1"]);
+  expect(historyRow("Linux task 0").textContent).toContain("Writer · Linux box");
+
+  pages.mockClear();
+  await act(async () => buttonOf(nav(), "Next").click());
+  await settle();
+  expect(pages.mock.calls.map(([target, query]) => [target, query.offset, query.limit])).toEqual([["local", 0, 40], ["dev_2", 0, 40]]);
+  expect(nav().textContent).toContain("page 2 of 3");
+  expect(titles()[0]).toBe("Local task 10");
+
+  // A row's flow is read when it is first opened.
+  await act(async () => buttonOf(nav(), "1").click());
+  await settle();
+  await act(async () => buttonOf(historyRow("Local task 0"), "Show the flow of Local task 0").click());
+  await settle();
+  expect(flow).toHaveBeenCalledWith("local", "tk_l0");
+  expect(container.querySelector(".work-history-flow")?.textContent).toContain("tidy the logs");
+
+  // One agent asks only its machine, for the page itself; a search goes to the server too.
+  pages.mockClear();
+  const select = container.querySelector<HTMLSelectElement>(".work-filters select")!;
   await act(async () => {
-    finished.open = true;
-    finished.dispatchEvent(new Event("toggle"));
+    select.value = "dev_2::sa_2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
   });
   await settle();
-  expect(history.mock.calls).toEqual([["local", ""], ["local", "c1"]]);
-  expect(finished.textContent).toContain("Finished (2)");
-  expect(finished.textContent).toContain("Migrate the database");
-  // The counts stay those of the work in hand.
-  expect(container.querySelector(".work-summary")?.textContent).not.toContain("failed");
-
-  await act(async () => buttonOf(finished, "Load older tasks").click());
+  expect(pages.mock.calls.map(([target, query]) => [target, query.offset, query.limit, query.agent])).toEqual([["dev_2", 0, 20, "sa_2"]]);
+  expect(nav().textContent).toContain("15 tasks · page 1 of 1");
+  const search = container.querySelector<HTMLInputElement>(".work-search input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "task 1");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
   await settle();
-  expect(history).toHaveBeenLastCalledWith("local", "c2");
-  expect(finished.textContent).toContain("Finished (3)");
-  expect(finished.textContent).toContain("Set up CI");
-  expect(finished.textContent).toContain("That is every finished task.");
-  expect(finished.textContent).not.toContain("Load older tasks");
+  expect(pages).toHaveBeenLastCalledWith("dev_2", { offset: 0, limit: 20, q: "task 1", agent: "sa_2" });
+  expect(titles()).toEqual(["Linux task 1", "Linux task 10", "Linux task 11", "Linux task 12", "Linux task 13", "Linux task 14"]);
+});
+
+it("says which machines are too old to list finished tasks", async () => {
+  vi.spyOn(api, "superAgentWork").mockResolvedValue(machines.slice(0, 2));
+  vi.spyOn(api, "superAgentTaskPage").mockImplementation(async (target) => (target === "dev_2" ? null : { tasks: [taskRow({ key: "tk_1", title: "Done here" })], total: 1 }));
+  await act(async () => root.render(<I18nProvider language="en"><WorkPanel /></I18nProvider>));
+  await settle();
+  await settle();
+  expect(historyRow("Done here")).toBeDefined();
+  expect(container.textContent).toContain("Linux box run an older AgentMux that cannot list finished tasks");
 });

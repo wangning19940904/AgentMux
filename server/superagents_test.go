@@ -33,7 +33,8 @@ func TestSuperAgentRoutesRequireRuntime(t *testing.T) {
 		{http.MethodDelete, "/api/v1/super-agents/routers?id=x"},
 		{http.MethodGet, "/api/v1/super-agents/activity?id=x"},
 		{http.MethodGet, "/api/v1/super-agents/work"},
-		{http.MethodGet, "/api/v1/super-agents/work/history"},
+		{http.MethodGet, "/api/v1/super-agents/work/tasks"},
+		{http.MethodGet, "/api/v1/super-agents/work/task?id=x"},
 		{http.MethodPost, "/api/v1/super-agents/setup"},
 		{http.MethodPost, "/api/v1/super-agents/trigger"},
 		{http.MethodPost, "/api/v1/super-agents/tickets/stop"},
@@ -70,7 +71,8 @@ func TestSuperAgentRoutesAreNotOpenToMembers(t *testing.T) {
 		{http.MethodPost, "/api/v1/super-agents/trigger"},
 		{http.MethodPost, "/api/v1/super-agents/routers"},
 		{http.MethodGet, "/api/v1/super-agents/work"},
-		{http.MethodGet, "/api/v1/super-agents/work/history"},
+		{http.MethodGet, "/api/v1/super-agents/work/tasks"},
+		{http.MethodGet, "/api/v1/super-agents/work/task?id=x"},
 		{http.MethodPost, "/api/v1/super-agents/tickets/stop"},
 		{http.MethodPost, "/api/v1/super-agents/timers/cancel"},
 		{http.MethodPost, "/api/v1/super-agents/daily-report/run"},
@@ -410,15 +412,15 @@ func TestSuperAgentTicketsRouteListsNothingOnAFreshMachine(t *testing.T) {
 	}
 }
 
-func TestSuperAgentWorkHistoryRoute(t *testing.T) {
+func TestSuperAgentTaskRoutes(t *testing.T) {
 	s, st := newTestServer(t)
 	s.SetSuperAgents(superagent.New(superagent.Options{Store: &agentRecords{Store: st, agents: map[string]core.SuperAgent{}}}), nil)
-	rec := doJSON(t, s, http.MethodGet, "/api/v1/super-agents/work/history?limit=5", nil)
-	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"routing":[],"tickets":[],"timers":[],"events":[]}` {
+	rec := doJSON(t, s, http.MethodGet, "/api/v1/super-agents/work/tasks?offset=0&limit=20&q=x", nil)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"tasks":[],"total":0}` {
 		t.Fatalf("code = %d body = %s", rec.Code, rec.Body.String())
 	}
-	if rec := doJSON(t, s, http.MethodGet, "/api/v1/super-agents/work/history?after=nonsense", nil); rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad cursor: code = %d body = %s", rec.Code, rec.Body.String())
+	if rec := doJSON(t, s, http.MethodGet, "/api/v1/super-agents/work/task?id=tk_missing", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing task: code = %d body = %s", rec.Code, rec.Body.String())
 	}
 }
 

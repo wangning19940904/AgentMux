@@ -87,7 +87,8 @@ func (s *Server) registerSuperAgentRoutes() {
 	s.mux.HandleFunc("GET /api/v1/super-agents/activity", s.handleSuperAgentActivity)
 	s.mux.HandleFunc("GET /api/v1/super-agents/tickets", s.handleSuperAgentTickets)
 	s.mux.HandleFunc("GET /api/v1/super-agents/work", s.handleSuperAgentWork)
-	s.mux.HandleFunc("GET /api/v1/super-agents/work/history", s.handleSuperAgentWorkHistory)
+	s.mux.HandleFunc("GET /api/v1/super-agents/work/tasks", s.handleSuperAgentTaskPage)
+	s.mux.HandleFunc("GET /api/v1/super-agents/work/task", s.handleSuperAgentTaskWork)
 	s.registerDispatchRoutes()
 	// Workers this machine keeps for agents that live on another machine.
 	s.mux.HandleFunc("POST /api/v1/super-agents/workers/launch", s.handleHostedWorkerLaunch)
@@ -680,17 +681,36 @@ func (s *Server) handleSuperAgentWork(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, work)
 }
 
-// handleSuperAgentWorkHistory lists a page of finished work, newest first:
-// after is the next of the page before, and limit how many Tickets a page
-// starts from.
-func (s *Server) handleSuperAgentWorkHistory(w http.ResponseWriter, r *http.Request) {
+// handleSuperAgentTaskPage lists a page of finished tasks, newest first:
+// offset and limit count tasks, agent keeps one agent's and q those that
+// mention it. total says how many match in all.
+func (s *Server) handleSuperAgentTaskPage(w http.ResponseWriter, r *http.Request) {
 	if !s.requireSuperAgents(w) {
 		return
 	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	history, err := s.superAgents.WorkHistory(r.Context(), r.URL.Query().Get("after"), limit)
-	if errors.Is(err, superagent.ErrBadHistoryCursor) {
-		writeErr(w, http.StatusBadRequest, err.Error())
+	values := r.URL.Query()
+	offset, _ := strconv.Atoi(values.Get("offset"))
+	limit, _ := strconv.Atoi(values.Get("limit"))
+	page, err := s.superAgents.TaskPage(r.Context(), superagent.TaskQuery{
+		Offset: offset, Limit: limit, Query: values.Get("q"), AgentID: values.Get("agent"),
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, page)
+}
+
+// handleSuperAgentTaskWork is the work of the task the Ticket id names
+// belongs to, for drawing its flow.
+func (s *Server) handleSuperAgentTaskWork(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperAgents(w) {
+		return
+	}
+	work, err := s.superAgents.TaskWork(r.Context(), r.URL.Query().Get("id"))
+	if errors.Is(err, superagent.ErrTaskNotFound) {
+		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
 	if err != nil {
@@ -698,7 +718,7 @@ func (s *Server) handleSuperAgentWorkHistory(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, history)
+	writeJSON(w, http.StatusOK, work)
 }
 
 // handleHostedWorkerLaunch keeps a worker here for an agent that lives on

@@ -3,7 +3,6 @@ package superagent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -181,7 +180,7 @@ func TestWorkLinksTicketsEventsAndFollowUpsIntoChains(t *testing.T) {
 	}
 }
 
-func TestWorkHistoryPagesThroughFinishedTicketsNewestFirst(t *testing.T) {
+func TestTaskWorkShowsAFinishedTaskWithItsRequestEventsAndFollowUps(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	now := *h.clock
@@ -224,45 +223,37 @@ func TestWorkHistoryPagesThroughFinishedTicketsNewestFirst(t *testing.T) {
 		}
 	}
 
-	ids := func(history *WorkHistory) []string {
-		var out []string
-		for _, ticket := range history.Tickets {
-			out = append(out, ticket.ID)
-		}
-		return out
-	}
-	first, err := h.service.WorkHistory(ctx, "", 2)
+	page, err := h.service.TaskPage(ctx, TaskQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ids(first); len(got) != 2 || got[0] != "tk_d" || got[1] != "tk_c" || first.Next == "" {
-		t.Fatalf("first page = %v next %q: the newest finished Tickets, none in hand", got, first.Next)
+	var keys []string
+	for _, row := range page.Tasks {
+		keys = append(keys, row.Key)
 	}
-	if request := first.Tickets[1].Request; request != "third request" {
-		t.Fatalf("request = %q", request)
-	}
-	if len(first.Events) != 1 || first.Events[0].ID != "tr_c_more" {
-		t.Fatalf("events = %+v", first.Events)
-	}
-	if len(first.Timers) != 1 || first.Timers[0].ID != "tm_c" || first.Timers[0].TicketTitle != "tk_c" {
-		t.Fatalf("timers = %+v: only the follow-ups of shown Tickets", first.Timers)
+	if len(keys) != 4 || keys[0] != "tk_d" || keys[1] != "tk_c" || keys[2] != "tk_b" || keys[3] != "tk_a" {
+		t.Fatalf("tasks = %v: the newest finished first, none in hand", keys)
 	}
 
-	second, err := h.service.WorkHistory(ctx, first.Next, 2)
+	third, err := h.service.TaskWork(ctx, "tk_c")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := ids(second); len(got) != 2 || got[0] != "tk_b" || got[1] != "tk_a" || second.Next != "" {
-		t.Fatalf("second page = %v next %q", got, second.Next)
+	if len(third.Tickets) != 1 || third.Tickets[0].Request != "third request" {
+		t.Fatalf("tickets = %+v", third.Tickets)
 	}
-	if old := second.Tickets[0]; old.Request != "old request" || old.RequesterName != "Bob" {
-		t.Fatalf("old = %+v: a request older than the page's events is still found", old)
+	if len(third.Events) != 1 || third.Events[0].ID != "tr_c_more" {
+		t.Fatalf("events = %+v", third.Events)
 	}
-	if len(second.Timers) != 0 || len(second.Events) != 0 {
-		t.Fatalf("second page timers %+v events %+v", second.Timers, second.Events)
+	if len(third.Timers) != 1 || third.Timers[0].ID != "tm_c" || third.Timers[0].TicketTitle != "tk_c" {
+		t.Fatalf("timers = %+v: only the follow-ups of the task's Tickets", third.Timers)
 	}
 
-	if _, err := h.service.WorkHistory(ctx, "not-a-cursor", 2); !errors.Is(err, ErrBadHistoryCursor) {
-		t.Fatalf("bad cursor err = %v", err)
+	old, err := h.service.TaskWork(ctx, "tk_b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ticket := old.Tickets[0]; ticket.Request != "old request" || ticket.RequesterName != "Bob" || len(old.Timers) != 0 || len(old.Events) != 0 {
+		t.Fatalf("old = %+v timers %+v events %+v: a request older than the task's events is still found", ticket, old.Timers, old.Events)
 	}
 }

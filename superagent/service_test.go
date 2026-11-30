@@ -168,6 +168,37 @@ func clonePointer[T any](p *T) *T {
 	return &v
 }
 
+func (m *memoryStore) ListSuperAgentTriggersByIDs(_ context.Context, ids []string) ([]core.SuperAgentTrigger, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []core.SuperAgentTrigger{}
+	for _, trigger := range m.triggers {
+		if slices.Contains(ids, trigger.ID) {
+			out = append(out, trigger)
+		}
+	}
+	return out, nil
+}
+func (m *memoryStore) ListSuperAgentTriggersWithDisposition(_ context.Context, disposition string, since time.Time) ([]core.SuperAgentTrigger, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []core.SuperAgentTrigger{}
+	for _, trigger := range m.triggers {
+		if trigger.Disposition == disposition && (since.IsZero() || !trigger.UpdatedAt.Before(since.Truncate(time.Second))) {
+			out = append(out, trigger)
+		}
+	}
+	return out, nil
+}
+func (m *memoryStore) ListSuperAgentTicketsChangedSince(_ context.Context, since time.Time) ([]core.SuperAgentTicket, error) {
+	out := []core.SuperAgentTicket{}
+	for _, ticket := range m.allTickets() {
+		if since.IsZero() || !ticket.UpdatedAt.Before(since.Truncate(time.Second)) {
+			out = append(out, ticket)
+		}
+	}
+	return out, nil
+}
 func (m *memoryStore) UpsertSuperAgentTicket(_ context.Context, ticket core.SuperAgentTicket) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -213,22 +244,6 @@ func (m *memoryStore) ListSuperAgentTicketsByStatus(_ context.Context, statuses 
 		}
 	}
 	return out, nil
-}
-func (m *memoryStore) ListFinishedSuperAgentTickets(_ context.Context, afterCreated time.Time, afterID string, limit int) ([]core.SuperAgentTicket, error) {
-	out := []core.SuperAgentTicket{}
-	for _, ticket := range m.allTickets() {
-		if ticket.Status == core.SuperAgentTicketQueued || ticket.Status == core.SuperAgentTicketRunning {
-			continue
-		}
-		if afterID != "" && !ticket.CreatedAt.Before(afterCreated) && (!ticket.CreatedAt.Equal(afterCreated) || ticket.ID <= afterID) {
-			continue
-		}
-		out = append(out, ticket)
-	}
-	slices.SortStableFunc(out, func(a, b core.SuperAgentTicket) int {
-		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
-	})
-	return out[:min(len(out), limit)], nil
 }
 func (m *memoryStore) UpsertSuperAgentTimer(_ context.Context, timer core.SuperAgentTimer) error {
 	m.mu.Lock()

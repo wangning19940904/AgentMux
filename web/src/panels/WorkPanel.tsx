@@ -1,11 +1,11 @@
-import { AlarmClock, ChevronDown, ChevronRight, Inbox, RefreshCw, Search, Square, TriangleAlert, Workflow, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlarmClock, ChevronDown, ChevronLeft, ChevronRight, Inbox, RefreshCw, Search, Square, TriangleAlert, Workflow, X } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { activeMachineScope, api, type MachineWork } from "../api";
 import { confirmAction } from "../components/ConfirmDialog";
 import { usePolling } from "../hooks/usePolling";
 import { useI18n } from "../i18n";
 import { ticketStatusClass, timerStatusClass } from "./superAgentCards";
-import { useWorkHistory } from "./useWorkHistory";
+import { type HistoryRow, useTaskTable } from "./useTaskTable";
 import { nodeDomID, WorkGraph } from "./WorkGraph";
 import {
   boardCounts,
@@ -16,10 +16,10 @@ import {
   isActiveTicket,
   ticketSince,
   timerTitle,
-  withHistory,
   workAgents,
   type TaskBoard,
   type TaskNode,
+  type WorkTally,
   type WorkRouting,
   type WorkTask,
   type WorkTicket,
@@ -27,6 +27,8 @@ import {
 } from "./workModel";
 
 const POLL_INTERVAL_MS = 5_000;
+// How many finished tasks one page of the table shows.
+const HISTORY_PAGE_SIZE = 20;
 const TALLY_STATES = ["running", "queued", "done", "failed", "stopped"] as const;
 
 // lastWork is the page's last answer for a machine scope, so coming back to
@@ -97,29 +99,37 @@ export function WorkPanel() {
   const [notice, setNotice] = useState("");
   // Which tasks are opened or closed by hand; the rest follow their state.
   const [opened, setOpened] = useState<Record<string, boolean>>({});
-  const [showFinished, setShowFinished] = useState(false);
+  // The page of the finished-task table, from 1.
+  const [page, setPage] = useState(1);
+  // The flows of opened table rows, read when a row is first opened.
+  const [flows, setFlows] = useState<Record<string, { task?: WorkTask; error?: string }>>({});
+  // A finished task a follow-up pointed at, shown above the table.
+  const [focused, setFocused] = useState("");
   const [selected, setSelected] = useState<{ task: string; node: string } | null>(null);
   // The follow-up whose details are open, by timerKey.
   const [openTimer, setOpenTimer] = useState("");
 
   const live = useMemo(() => flattenWork(machines.data ?? []), [machines.data]);
-  // The machines whose work loaded, for reading their history.
-  const answered = useMemo(() => (machines.data ?? []).filter((machine) => machine.work).map((machine) => ({ target_id: machine.target_id || "local", target_name: machine.target_name })), [machines.data]);
-  const shownTickets = useRef(new Set<string>());
-  const history = useWorkHistory(answered, (key) => shownTickets.current.has(key));
-  const past = useMemo(() => flattenWork(history.loaded), [history.loaded]);
-  const all = useMemo(() => withHistory(live, past), [live, past]);
-  shownTickets.current = new Set(all.tickets.map((ticket) => `${ticket.target_id}::${ticket.id}`));
+  const all = live;
   const agents = useMemo(() => workAgents(all), [all]);
   const board = useMemo(() => filterBoard(buildTasks(all), { agent, query }), [all, agent, query]);
-  // The counts are of the work in hand, however much history is loaded.
-  const counts = boardCounts(useMemo(() => filterBoard(buildTasks(live), { agent, query }), [live, agent, query]));
+  const counts = boardCounts(board);
   const activeTasks = board.tasks.filter((task) => task.active);
-  const finishedTasks = board.tasks.filter((task) => !task.active);
+  // The machines whose work loaded are asked for their finished tasks, again
+  // whenever a Ticket the page shows finishes.
+  const answered = useMemo(() => (machines.data ?? []).filter((machine) => machine.work).map((machine) => ({ target_id: machine.target_id || "local", target_name: machine.target_name })), [machines.data]);
+  const finishedKey = useMemo(() => live.tickets.filter((ticket) => !isActiveTicket(ticket)).map((ticket) => `${ticket.target_id}::${ticket.id}:${ticket.status}`).sort().join("\n"), [live]);
+  const table = useTaskTable(answered, page, HISTORY_PAGE_SIZE, query, agent, finishedKey);
+  const pageCount = Math.max(1, Math.ceil(table.total / HISTORY_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  useEffect(() => { if (table.loaded && page > pageCount) setPage(pageCount); }, [table.loaded, page, pageCount]);
+  const focusedTask = board.tasks.find((task) => task.key === focused && !task.active);
   const setTimers = board.timers.filter(({ timer }) => timer.status === "active");
   const pastTimers = board.timers.filter(({ timer }) => timer.status !== "active");
   const locale = language === "zh" ? "zh-CN" : "en-US";
   const time = (value?: string) => value ? new Date(value).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  // A time in the table's narrow columns, such as 11/26 13:05.
+  const shortTime = (value?: string) => value ? new Date(value).toLocaleString(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
   const since = (value?: string) => value ? formatDuration(Date.now() - Date.parse(value)) : "";
   const machineLabel = (targetID: string, name: string) => targetID === "local" ? t("remote.localMachine") : name || targetID;
   const multiMachine = new Set((machines.data ?? []).map((machine) => machine.target_id)).size > 1;
@@ -155,18 +165,14 @@ export function WorkPanel() {
 
   const isOpen = (task: WorkTask) => opened[task.key] ?? task.active;
 
-  // Opening the finished tasks the first time reads the newest page of
-  // history; later pages load on request.
-  function toggleFinished(open: boolean) {
-    setShowFinished(open);
-    if (open && !history.started && !history.loading && answered.length > 0) void history.loadMore();
-  }
+  // A new search or agent starts the table from its first page.
+  useEffect(() => { setPage(1); }, [agent, query]);
 
   // reveal opens a task and selects one of its steps, for a follow-up that
   // points back at where it came from.
   function reveal(task: WorkTask, nodeID: string) {
     setOpened((current) => ({ ...current, [task.key]: true }));
-    if (!task.active) setShowFinished(true);
+    if (!task.active) setFocused(task.key);
     setSelected({ task: task.key, node: nodeID });
     window.setTimeout(() => document.getElementById(nodeDomID(task, nodeID))?.scrollIntoView?.({ block: "center", inline: "center", behavior: "smooth" }), 0);
   }
@@ -352,49 +358,113 @@ export function WorkPanel() {
     </>
   );
 
+  // Workers by state, and follow-ups still set.
+  const tallyChips = (tally: WorkTally, followUps = 0) => (
+    <div className="work-tally" role="status">
+      <b>{tally.total === 1 ? t("work.tally.oneWorker") : t("work.tally.workers", { count: tally.total })}</b>
+      {TALLY_STATES.filter((state) => tally[state] > 0).map((state) => (
+        <span key={state} className={`work-tally-chip tone-${state}`}><i />{t(`work.tally.${state}`, { count: tally[state] })}</span>
+      ))}
+      {followUps > 0 && <span className="work-tally-chip"><AlarmClock size={12} />{t("work.tally.timers", { count: followUps })}</span>}
+    </div>
+  );
+  const taskTally = (task: WorkTask) => tallyChips(task.tally, task.timers.filter((timer) => timer.status === "active").length);
+
+  const toggleTask = (task: { key: string; title: string }, open: boolean, onOpen?: () => void) => (
+    <button
+      type="button"
+      className="work-task-toggle"
+      aria-expanded={open}
+      aria-label={t(open ? "work.hideTask" : "work.showTask", { title: task.title })}
+      onClick={() => {
+        setOpened((current) => ({ ...current, [task.key]: !open }));
+        if (!open) onOpen?.();
+      }}
+    >
+      {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+    </button>
+  );
+
+  // A task's flow, and the details of its selected step.
+  const taskFlow = (task: WorkTask) => {
+    const chosen = selected?.task === task.key ? task.nodes.find((node) => node.id === selected.node) : undefined;
+    return (
+      <>
+        <WorkGraph
+          task={task}
+          selected={chosen?.id ?? ""}
+          busy={Boolean(busy)}
+          onSelect={(node) => setSelected(selected?.task === task.key && selected.node === node ? null : { task: task.key, node })}
+          onStop={(ticket) => void stopTicket(ticket)}
+          onCancel={cancelTimer}
+          time={time}
+        />
+        {chosen && <div className="work-node-detail">{detail(task, chosen)}</div>}
+      </>
+    );
+  };
+
   const taskCard = (task: WorkTask) => {
     const open = isOpen(task);
-    const chosen = selected?.task === task.key ? task.nodes.find((node) => node.id === selected.node) : undefined;
-    const followUps = task.timers.filter((timer) => timer.status === "active").length;
     return (
       <article key={task.key} className={`work-task${task.active ? " active" : ""}`}>
         <header className="work-task-head">
-          <button
-            type="button"
-            className="work-task-toggle"
-            aria-expanded={open}
-            aria-label={t(open ? "work.hideTask" : "work.showTask", { title: task.title })}
-            onClick={() => setOpened((current) => ({ ...current, [task.key]: !open }))}
-          >
-            {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-          </button>
+          {toggleTask(task, open)}
           <div className="work-task-title">
             <strong>{task.title}</strong>
             <small>{[task.requester, owner(task), t("work.taskStarted", { duration: since(task.started_at) })].filter(Boolean).join(" · ")}</small>
           </div>
-          <div className="work-tally" role="status">
-            <b>{task.tally.total === 1 ? t("work.tally.oneWorker") : t("work.tally.workers", { count: task.tally.total })}</b>
-            {TALLY_STATES.filter((state) => task.tally[state] > 0).map((state) => (
-              <span key={state} className={`work-tally-chip tone-${state}`}><i />{t(`work.tally.${state}`, { count: task.tally[state] })}</span>
-            ))}
-            {followUps > 0 && <span className="work-tally-chip"><AlarmClock size={12} />{t("work.tally.timers", { count: followUps })}</span>}
-          </div>
+          {taskTally(task)}
         </header>
-        {open && (
-          <WorkGraph
-            task={task}
-            selected={chosen?.id ?? ""}
-            busy={Boolean(busy)}
-            onSelect={(node) => setSelected(selected?.task === task.key && selected.node === node ? null : { task: task.key, node })}
-            onStop={(ticket) => void stopTicket(ticket)}
-            onCancel={cancelTimer}
-            time={time}
-          />
-        )}
-        {open && chosen && <div className="work-node-detail">{detail(task, chosen)}</div>}
+        {open && taskFlow(task)}
       </article>
     );
   };
+
+  // Reads the flow of a table row the first time it is opened.
+  async function loadFlow(row: HistoryRow, key: string) {
+    if (flows[key]?.task) return;
+    setFlows((current) => ({ ...current, [key]: {} }));
+    try {
+      const work = await api.superAgentTaskWork(row.target_id, row.key);
+      const task = work && buildTasks(flattenWork([{ target_id: row.target_id, target_name: row.target_name, work }])).tasks
+        .find((item) => item.tickets.some((ticket) => ticket.id === row.key));
+      setFlows((current) => ({ ...current, [key]: task ? { task } : { error: t("work.history.flowMissing") } }));
+    } catch (error) {
+      setFlows((current) => ({ ...current, [key]: { error: error instanceof Error ? error.message : String(error) } }));
+    }
+  }
+
+  // A finished task as a row of the table; opened, its flow spans the row below.
+  const historyRow = (row: HistoryRow) => {
+    const key = `${row.target_id}::${row.key}`;
+    const open = opened[key] ?? false;
+    const flow = flows[key];
+    return (
+      <Fragment key={key}>
+        <tr className={open ? "open" : undefined}>
+          <td className="work-history-toggle">{toggleTask({ key, title: row.title }, open, () => void loadFlow(row, key))}</td>
+          <td className="work-history-title" title={row.title}><strong>{row.title}</strong></td>
+          <td className="work-history-text" title={row.requester}>{row.requester}</td>
+          <td className="work-history-text" title={owner(row)}>{owner(row)}</td>
+          <td>{tallyChips(row.tally)}</td>
+          <td className="work-history-time" title={time(row.started_at)}>{shortTime(row.started_at)}</td>
+          <td className="work-history-time" title={time(row.ended_at)}>{shortTime(row.ended_at)}</td>
+        </tr>
+        {open && (
+          <tr className="work-history-flow">
+            <td colSpan={7}>
+              {flow?.task ? taskFlow(flow.task) : flow?.error ? <span className="error">{flow.error}</span> : <span className="muted">{t("common.loading")}</span>}
+            </td>
+          </tr>
+        )}
+      </Fragment>
+    );
+  };
+
+  // Page buttons: the first, the last, and two on each side of this one.
+  const pageNumbers = Array.from({ length: pageCount }, (_, index) => index + 1)
+    .filter((number) => number === 1 || number === pageCount || Math.abs(number - currentPage) <= 2);
 
   // The task a follow-up belongs to, and the step in its graph to point at.
   const timerPlace = ({ timer, task, ticket }: TimerEntry) => ({
@@ -568,21 +638,70 @@ export function WorkPanel() {
             <div className="surface-body work-task-list">
               {activeTasks.length === 0 && <p className="muted">{t("work.noActiveTasks")}</p>}
               {activeTasks.map(taskCard)}
-              <details className="work-finished" open={showFinished} onToggle={(event) => toggleFinished(event.currentTarget.open)}>
-                <summary><ChevronDown size={13} /> {t("work.finishedTasks", { count: finishedTasks.length })}</summary>
-                {finishedTasks.length > 0 && <div className="work-task-list">{finishedTasks.map(taskCard)}</div>}
-                <div className="work-history-more">
-                  {history.error && <span className="error" role="alert">{t("work.historyError", { error: history.error })}</span>}
-                  {history.done
-                    ? <span className="muted">{finishedTasks.length > 0 ? t("work.historyEnd") : t("work.noFinishedTasks")}</span>
-                    : (
-                      <button type="button" className="ghost-action" disabled={history.loading || answered.length === 0} onClick={() => void history.loadMore()}>
-                        {history.loading ? t("work.historyLoading") : t("work.loadOlder")}
-                      </button>
-                    )}
-                  {!history.done && (query.trim() || agent) && <small className="muted">{t("work.historyFilterHint")}</small>}
+            </div>
+          </section>
+
+          <section className="surface">
+            <div className="surface-header">
+              <div><h3>{t("work.historyTitle")}</h3><p>{t("work.historyHelp", { size: HISTORY_PAGE_SIZE })}</p></div>
+              {table.loading && table.loaded && <span className="muted work-history-status" role="status">{t("common.loading")}</span>}
+            </div>
+            {table.error && <div className="surface-body session-notice error" role="alert">{t("work.historyError", { error: table.error })}</div>}
+            {table.unsupported.length > 0 && (
+              <div className="surface-body work-unreachable" role="status">
+                <TriangleAlert size={14} />
+                <span>{t("work.historyOldBuild", { machines: table.unsupported.join(", ") })}</span>
+              </div>
+            )}
+            {focusedTask && (
+              <div className="surface-body work-history-focus">
+                <div className="control-row work-history-focus-head">
+                  <span className="muted">{t("work.history.focused")}</span>
+                  <button type="button" className="ghost-action" aria-label={t("common.close")} onClick={() => setFocused("")}><X size={13} /></button>
                 </div>
-              </details>
+                {taskCard(focusedTask)}
+              </div>
+            )}
+            <div className="surface-body">
+              {table.rows.length === 0
+                ? <p className="muted">{table.loaded ? (query.trim() || agent ? t("work.history.noMatch") : t("work.noFinishedTasks")) : t("common.loading")}</p>
+                : (
+                  <div className="work-history-scroll">
+                    <table className="work-history-table">
+                      <colgroup>
+                        <col className="col-toggle" /><col className="col-title" /><col className="col-requester" /><col className="col-agent" />
+                        <col className="col-workers" /><col className="col-time" /><col className="col-time" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th aria-label={t("work.history.flow")} />
+                          <th>{t("work.history.task")}</th>
+                          <th>{t("work.requester")}</th>
+                          <th>{t("work.agent")}</th>
+                          <th>{t("work.history.workers")}</th>
+                          <th>{t("work.history.started")}</th>
+                          <th>{t("work.history.ended")}</th>
+                        </tr>
+                      </thead>
+                      <tbody className={table.loading ? "loading" : undefined}>{table.rows.map(historyRow)}</tbody>
+                    </table>
+                  </div>
+                )}
+              {table.total > 0 && (
+                <nav className="work-history-pages" aria-label={t("work.history.pages")}>
+                  <span className="muted">{t("work.history.summary", { count: table.total, page: currentPage, pages: pageCount })}</span>
+                  <span className="control-row">
+                    <button type="button" className="ghost-action" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={14} /> {t("work.history.previous")}</button>
+                    {pageNumbers.map((number, index) => (
+                      <Fragment key={number}>
+                        {index > 0 && number - pageNumbers[index - 1] > 1 && <span className="muted">…</span>}
+                        <button type="button" className={`ghost-action work-history-page${number === currentPage ? " current" : ""}`} aria-current={number === currentPage ? "page" : undefined} onClick={() => setPage(number)}>{number}</button>
+                      </Fragment>
+                    ))}
+                    <button type="button" className="ghost-action" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>{t("work.history.next")} <ChevronRight size={14} /></button>
+                  </span>
+                </nav>
+              )}
             </div>
           </section>
 
