@@ -39,6 +39,19 @@ func isFeishuOpenID(actor string) bool {
 	return strings.HasPrefix(strings.TrimSpace(actor), "ou_")
 }
 
+func isSlackUserID(actor string) bool {
+	actor = strings.TrimSpace(actor)
+	if len(actor) < 6 || (actor[0] != 'U' && actor[0] != 'W') {
+		return false
+	}
+	for _, char := range actor[1:] {
+		if (char < 'A' || char > 'Z') && (char < '0' || char > '9') {
+			return false
+		}
+	}
+	return true
+}
+
 // replyPlace reads the channel and chat a Trigger replies to.
 func replyPlace(reply json.RawMessage) (channelID, chatID string) {
 	if len(reply) == 0 {
@@ -52,7 +65,11 @@ func replyPlace(reply json.RawMessage) (channelID, chatID string) {
 }
 
 func needsNaming(trigger core.SuperAgentTrigger) bool {
-	if !isFeishuOpenID(trigger.Actor) {
+	actor := strings.TrimSpace(trigger.Actor)
+	if actor == "" || actor == "agentmux" {
+		return false
+	}
+	if !isFeishuOpenID(actor) && trigger.SourceKind != core.SuperAgentSourceSlackMessage && !isSlackUserID(actor) {
 		return false
 	}
 	return trigger.ActorName == "" || trigger.ActorName == trigger.Actor || trigger.ActorAvatar == ""

@@ -16,18 +16,18 @@ function cli(
   return {
     spec: {
       id,
-      name: id === "cis-cli" ? "CIS CLI" : id,
+      name: id === "example-workspace-cli" ? "Example Workspace CLI" : id,
       bin: id,
       package: id,
       note: `${id} description`,
       uninstall_supported: true,
-      linked_skills: linked === null ? [] : [{ id: "cis-cli", name: "cis-cli Skill" }],
+      linked_skills: linked === null ? [] : [{ id: "example-workspace-cli", name: "example-workspace-cli Skill" }],
     },
     installed,
     target_id: targetID,
     target_name: targetID === "local" ? "Local" : "Remote",
     linked_skills: linked === null ? [] : [{
-      spec: { id: "cis-cli", name: "cis-cli Skill" },
+      spec: { id: "example-workspace-cli", name: "example-workspace-cli Skill" },
       installed: linked.installed,
       in_sync: linked.in_sync,
     }],
@@ -66,28 +66,28 @@ describe("installed tool rows", () => {
     const rows = buildInstalledToolRows([
       cli("opencli", "local", true),
       cli("opencli", "remote", true),
-      cli("cis-cli", "local", true, { installed: true, in_sync: false }),
+      cli("example-workspace-cli", "local", true, { installed: true, in_sync: false }),
       cli("broken", "local", true),
       cli("unchecked", "local", true),
-    ], [skill("pdf", "local"), skill("cis-cli", "local")]);
+    ], [skill("pdf", "local"), skill("example-workspace-cli", "local")]);
     const candidates = toolUpdateCandidates(rows, {
       "local::cli::opencli": { id: "opencli", installed: true, update_available: true },
       "remote::cli::opencli": { id: "opencli", installed: true, update_available: false },
-      "local::cli::cis-cli": { id: "cis-cli", installed: true, update_available: false },
+      "local::cli::example-workspace-cli": { id: "example-workspace-cli", installed: true, update_available: false },
       "local::cli::broken": { id: "broken", installed: true, update_available: true, error: "unreachable" },
     });
-    expect(candidates.map((row) => row.key)).toEqual(["local::cli::cis-cli", "local::cli::opencli"]);
+    expect(candidates.map((row) => row.key)).toEqual(["local::cli::example-workspace-cli", "local::cli::opencli"]);
   });
 
   it("shows installed items only and merges linked Skills on the same machine", () => {
     const rows = buildInstalledToolRows(
-      [cli("cis-cli", "local", true, { installed: true, in_sync: true }), cli("opencli", "remote", false)],
-      [skill("cis-cli", "local"), skill("cis-cli", "remote"), skill("pdf", "local")],
+      [cli("example-workspace-cli", "local", true, { installed: true, in_sync: true }), cli("opencli", "remote", false)],
+      [skill("example-workspace-cli", "local"), skill("example-workspace-cli", "remote"), skill("pdf", "local")],
     );
 
     expect(rows.map((row) => row.key)).toEqual([
-      "local::cli::cis-cli",
-      "remote::skill::cis-cli",
+      "local::cli::example-workspace-cli",
+      "remote::skill::example-workspace-cli",
       "local::skill::pdf",
     ]);
     expect(rows[0]).toMatchObject({ hasLinkedSkills: true, needsRepair: false });
@@ -95,8 +95,8 @@ describe("installed tool rows", () => {
   });
 
   it("marks a CLI row for repair when its linked Skill is missing or stale", () => {
-    const missing = buildInstalledToolRows([cli("cis-cli", "local", true, { installed: false, in_sync: false })], []);
-    const stale = buildInstalledToolRows([cli("cis-cli", "local", true, { installed: true, in_sync: false })], [skill("cis-cli", "local")]);
+    const missing = buildInstalledToolRows([cli("example-workspace-cli", "local", true, { installed: false, in_sync: false })], []);
+    const stale = buildInstalledToolRows([cli("example-workspace-cli", "local", true, { installed: true, in_sync: false })], [skill("example-workspace-cli", "local")]);
     expect(missing[0].needsRepair).toBe(true);
     expect(stale[0].needsRepair).toBe(true);
   });

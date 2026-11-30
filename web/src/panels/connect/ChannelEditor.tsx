@@ -29,6 +29,7 @@ import {
 } from "./connectShared";
 import { shouldAutoStartChannelSetup } from "./channelSetupModel";
 import { useFeishuAutomation, useFeishuRegistration } from "./feishuScan";
+import { SlackSetupGuide } from "./SlackSetupGuide";
 
 export function ChannelEditor({
   draft,
@@ -54,7 +55,7 @@ export function ChannelEditor({
   const isFeishuLike = draft.type === "feishu" || draft.type === "lark";
   const isRichChannel = isFeishuLike || draft.type === "slack";
   const selectedAgent = agents.find((agent) => agent.id === draft.agent_id);
-	const isCodexAgent = selectedAgent?.runtime_id === "codex" || selectedAgent?.runtime_id === "codex-app" || selectedAgent?.runtime_id === "traecli";
+	const isCodexAgent = selectedAgent?.runtime_id === "codex" || selectedAgent?.runtime_id === "codex-app";
   const autoSetupPlatformRef = useRef("");
   const draftRef = useRef<Partial<Channel>>(draft);
   const setup = useFeishuRegistration(async (res) => {
@@ -199,6 +200,9 @@ export function ChannelEditor({
             </div>
           )}
         </>
+      )}
+      {draft.type === "slack" && (
+        <SlackSetupGuide draft={draft} onFillName={(name) => update({ name })} />
       )}
       {isRichChannel && (
         <FeishuChannelOptions draft={draft} updateConfig={updateConfig} codexAgent={isCodexAgent} />

@@ -8,7 +8,7 @@ let root: Root;
 let container: HTMLDivElement;
 const onChange = vi.fn();
 const defaults = {
-  value: "codex", options: ["codex", "cursor", "traecli"], disabled: false,
+  value: "codex", options: ["codex", "cursor", "qoder"], disabled: false,
   label: "Runtime", emptyLabel: "No installed runtime", unavailableLabel: "Not installed", onChange,
 };
 
@@ -56,13 +56,13 @@ it("supports keyboard navigation, typeahead, and cancellation without changing t
   expect(onChange).not.toHaveBeenCalled();
   await key("End");
   await key("Enter");
-  expect(onChange).toHaveBeenLastCalledWith("traecli");
+  expect(onChange).toHaveBeenLastCalledWith("qoder");
   await key("Home");
   await key(" ");
   expect(onChange).toHaveBeenLastCalledWith("codex");
-  await key("t");
+  await key("q");
   await key("Enter");
-  expect(onChange).toHaveBeenLastCalledWith("traecli");
+  expect(onChange).toHaveBeenLastCalledWith("qoder");
   await act(async () => control().click());
   await act(async () => document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
   expect(control().getAttribute("aria-expanded")).toBe("false");

@@ -39,23 +39,43 @@ export function SuperAgentChat({ agent, context, declineNotes, onDeclineNote, av
   const fallback = conversations.find((item) => item.kind !== "console" && item.items.length > 0) ?? conversations[0];
   const selected = conversations.find((item) => item.key === selectedKey) ?? fallback;
 
-  // Feishu groups are named by the bot's chat list; a chat not on it is a
+  // Feishu groups and Slack channels are named by the bot's chat list; a chat not on it is a
   // direct chat, named after the person in it.
-  const channelIDs = useMemo(() => [...new Set(conversations.map((item) => item.channelID).filter((id): id is string => Boolean(id)))], [conversations]);
+  const channelLookups = useMemo(() => {
+    const byID = new Map<string, "slack" | "feishu">();
+    for (const source of agent.sources) {
+      const id = source.config?.channel_id?.trim();
+      if (!id) continue;
+      if (source.kind === "slack_message" || source.config?.channel_type === "slack") byID.set(id, "slack");
+      else if (!byID.has(id)) byID.set(id, "feishu");
+    }
+    for (const item of conversations) {
+      if (!item.channelID) continue;
+      if (item.sourceKind === "slack_message") byID.set(item.channelID, "slack");
+      else if (!byID.has(item.channelID)) byID.set(item.channelID, "feishu");
+    }
+    return [...new Set(conversations.map((item) => item.channelID).filter((id): id is string => Boolean(id)))].map((id) => ({
+      id,
+      kind: byID.get(id) ?? "feishu",
+    }));
+  }, [agent.sources, conversations]);
   useEffect(() => {
     let cancelled = false;
-    for (const channelID of channelIDs) {
-      api.feishuChats(channelID).then((list) => {
+    for (const { id: channelID, kind } of channelLookups) {
+      const req = kind === "slack"
+        ? api.slackChats(channelID).then((list) => (list.items ?? []).map((chat) => ({ chat_id: chat.chat_id, name: chat.name ? `#${chat.name}` : "" })))
+        : api.feishuChats(channelID).then((list) => (list.items ?? []).map((chat) => ({ chat_id: chat.chat_id, name: chat.name })));
+      req.then((items) => {
         if (cancelled) return;
         setChatNames((current) => {
           const next = { ...current };
-          for (const chat of list.items ?? []) if (chat.name) next[chat.chat_id] = chat.name;
+          for (const chat of items) if (chat.name) next[chat.chat_id] = chat.name;
           return next;
         });
       }).catch(() => undefined);
     }
     return () => { cancelled = true; };
-  }, [channelIDs.join("\n")]);
+  }, [channelLookups.map((item) => `${item.kind}:${item.id}`).join("\n")]);
 
   const kindLabel = (kind: string) => kind ? t(`superAgents.kind.${kind}`) : "";
   const sourceFor = (conversation: Conversation) => agent.sources.find((source) => source.id === conversation.sourceID);

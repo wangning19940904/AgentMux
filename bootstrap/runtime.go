@@ -45,14 +45,12 @@ type Runtime struct {
 	Engine      *core.Engine
 	Connect     *core.ConnectService
 
-	mu          sync.Mutex
-	started     bool
-	errCh       chan runtimeResult
-	stop        sync.Once
-	authRefresh func(context.Context)
-	authWG      sync.WaitGroup
-	listener    net.Listener
-	proxyWG     sync.WaitGroup
+	mu       sync.Mutex
+	started  bool
+	errCh    chan runtimeResult
+	stop     sync.Once
+	listener net.Listener
+	proxyWG  sync.WaitGroup
 }
 
 // NewRuntime assembles the complete daemon under one cancellable lifecycle.
@@ -147,6 +145,8 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	// default, when it only counts running turns.
 	engine.SetTurnScheduler(srv.TurnScheduler())
 	feishuAPI := &superagent.FeishuAPI{Channels: st.GetChannel, Grants: st}
+	slackAPI := &superagent.SlackAPI{Channels: st.GetChannel}
+	chatDirectory := &superagent.ChatDirectory{Channels: st.GetChannel, Feishu: feishuAPI, Slack: slackAPI}
 	// Push notifications: agents waiting for a person, and Tickets that
 	// finished or failed. A nil push service passes both through unchanged.
 	var superAgentStore superagent.Store = st
@@ -164,8 +164,9 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		Mail:             &superagent.IMAPClient{},
 		GitHub:           &superagent.GitHubClient{},
 		Docs:             feishuAPI,
-		Directory:        feishuAPI,
+		Directory:        chatDirectory,
 		Scopes:           feishuAPI,
+		SlackScopes:      slackAPI,
 		RuntimeAvailable: server.AgentRuntimeAvailable,
 		DetectTools:      superagent.DetectWorkerTools,
 		MCP:              mcpRegistry,
@@ -180,6 +181,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	engine.SetBrainHook(superAgents)
 	relay.SetLocalConsumer(superAgents)
 	srv.SetSuperAgents(superAgents, feishuAPI)
+	srv.SetSlackDirectory(slackAPI)
 	if cfg.Observability.Enabled {
 		if obsErr := attachObservability(ctx, log, cfg, st, srv, engine, usageEngine, history); obsErr != nil {
 			if strictObservability {
@@ -194,7 +196,6 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	return &Runtime{
 		ctx: ctx, cancel: cancel, log: log, Server: srv, EventRelay: relay, SuperAgents: superAgents,
 		Usage: usageEngine, Engine: engine, Connect: connect, listener: listener,
-		authRefresh: func(ctx context.Context) { maintainFrameworkAuth(ctx, st, log) },
 	}, nil
 }
 
@@ -211,13 +212,6 @@ func (r *Runtime) Start() error {
 	}
 	r.started = true
 	r.errCh = make(chan runtimeResult, 2)
-	if r.authRefresh != nil {
-		r.authWG.Add(1)
-		go func() {
-			defer r.authWG.Done()
-			r.authRefresh(r.ctx)
-		}()
-	}
 	r.mu.Unlock()
 
 	if r.EventRelay != nil {
@@ -288,7 +282,6 @@ func (r *Runtime) Stop() {
 	}
 	r.stop.Do(func() {
 		r.cancel()
-		r.authWG.Wait()
 		r.proxyWG.Wait()
 		if r.SuperAgents != nil {
 			r.SuperAgents.Stop()

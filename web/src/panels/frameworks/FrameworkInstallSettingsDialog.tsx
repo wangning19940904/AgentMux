@@ -49,6 +49,17 @@ export function FrameworkInstallSettingsDialog({ onClose, onSaved }: { onClose: 
     }
   }
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !saving) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, saving]);
+
   return (
     <div className="meeting-dialog-layer" role="presentation">
       <button className="meeting-dialog-backdrop internal-dialog-backdrop" aria-label={t("common.close")} disabled={saving} onClick={onClose} type="button" />
@@ -156,6 +167,17 @@ export function CustomCommandConfirmDialog({ entries, onCancel, onConfirm }: {
   onConfirm: () => void;
 }) {
   const { t } = useI18n();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onCancel]);
   return (
     <div className="meeting-dialog-layer" role="presentation">
       <button className="meeting-dialog-backdrop internal-dialog-backdrop" aria-label={t("common.cancel")} onClick={onCancel} type="button" />

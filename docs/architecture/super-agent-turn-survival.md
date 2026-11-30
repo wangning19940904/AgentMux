@@ -5,7 +5,7 @@ local Claude Code (phase 2b) proposed.
 
 ## Problem
 
-The user's Feishu bot runs on bytedance-macmini, whose headless `amux client`
+A Feishu bot runs on a machine whose headless `amux client`
 is the primary hub. It updates by binary swap and restart, and it can crash.
 Before this change, each restart cut every worker turn in flight:
 
@@ -66,7 +66,7 @@ event stream, which is what a Ticket needs to get its answer.
    checks, restart only when idle after a Codex update), a "rejoin" entry in
    the Codex adapter that does not start a turn, and a core invocation path
    that adopts a running turn rather than calling `Send`. It covers the
-   bot's local Codex workers on bytedance-macmini.
+   bot's local Codex workers.
 3. **Spooled local Claude Code (phase 2b).** Run `claude -p` detached with
    stream-json going to a file in the Ticket's directory. Record the pid and
    process start time. On restart, tail the file from the start and wait for
@@ -158,7 +158,7 @@ Detached app-server (`agent/cliagents/codex_detached.go`):
   `active` (`thread/loaded/list`, then `thread/read`). A server with a running
   turn is kept until a later acquire finds it idle. A stale pid is checked
   against the process's command line before it is signalled.
-- Codex Desktop threads (`codex-app`), Trae and Windows keep the stdio child.
+- Codex Desktop threads (`codex-app`) and Windows keep the stdio child.
 
 Codex adapter:
 

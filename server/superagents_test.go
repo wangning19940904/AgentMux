@@ -46,6 +46,10 @@ func TestSuperAgentRoutesRequireRuntime(t *testing.T) {
 		{http.MethodGet, "/api/v1/super-agents/feishu/chats?channel_id=c"},
 		{http.MethodGet, "/api/v1/super-agents/feishu/members?channel_id=c"},
 		{http.MethodPost, "/api/v1/super-agents/feishu/users?channel_id=c"},
+		{http.MethodGet, "/api/v1/super-agents/slack/chats?channel_id=c"},
+		{http.MethodGet, "/api/v1/super-agents/slack/members?channel_id=c"},
+		{http.MethodPost, "/api/v1/super-agents/slack/users?channel_id=c"},
+		{http.MethodGet, "/api/v1/super-agents/slack/scopes?channel_id=c"},
 		{http.MethodGet, "/api/v1/super-agents/github/setup"},
 		{http.MethodPost, "/api/v1/super-agents/github/account"},
 		{http.MethodGet, "/api/v1/super-agents/github/operator"},
@@ -77,6 +81,10 @@ func TestSuperAgentRoutesAreNotOpenToMembers(t *testing.T) {
 		{http.MethodPost, "/api/v1/super-agents/timers/cancel"},
 		{http.MethodPost, "/api/v1/super-agents/daily-report/run"},
 		{http.MethodGet, "/api/v1/super-agents/feishu/members"},
+		{http.MethodGet, "/api/v1/super-agents/slack/chats"},
+		{http.MethodGet, "/api/v1/super-agents/slack/members"},
+		{http.MethodPost, "/api/v1/super-agents/slack/users"},
+		{http.MethodGet, "/api/v1/super-agents/slack/scopes"},
 		{http.MethodPost, "/api/v1/super-agents/github/account"},
 		{http.MethodPost, "/api/v1/super-agents/github/login"},
 		{http.MethodPost, "/api/v1/super-agents/github/invite"},
@@ -430,5 +438,81 @@ func TestSuperAgentWorkRouteListsNothingOnAFreshMachine(t *testing.T) {
 	rec := doJSON(t, s, http.MethodGet, "/api/v1/super-agents/work", nil)
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"routing":[],"tickets":[],"timers":[],"events":[]}` {
 		t.Fatalf("code = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+type fakeSlackDirectory struct {
+	chatIDs []string
+	userIDs []string
+	emails  []string
+	err     error
+}
+
+func (f *fakeSlackDirectory) Chats(_ context.Context, _ string) (superagent.SlackChatList, error) {
+	if f.err != nil {
+		return superagent.SlackChatList{}, f.err
+	}
+	botIn := true
+	return superagent.SlackChatList{Items: []superagent.SlackChat{{ChatID: "C_ENG", Name: "engineering", BotIn: &botIn}}}, nil
+}
+
+func (f *fakeSlackDirectory) Members(_ context.Context, _ string, chatIDs []string) (superagent.SlackUserList, error) {
+	f.chatIDs = chatIDs
+	if f.err != nil {
+		return superagent.SlackUserList{}, f.err
+	}
+	return superagent.SlackUserList{Items: []superagent.SlackUser{{UserID: "U01ALICE", DisplayName: "Alice", ChatIDs: []string{"C_ENG"}}}}, nil
+}
+
+func (f *fakeSlackDirectory) Users(_ context.Context, _ string, userIDs, emails []string) ([]superagent.SlackUser, error) {
+	f.userIDs, f.emails = userIDs, emails
+	if f.err != nil {
+		return nil, f.err
+	}
+	return []superagent.SlackUser{{UserID: "U02DAN", DisplayName: "Dan", Email: "dan@acme.com"}}, nil
+}
+
+func (f *fakeSlackDirectory) ScopeStatus(_ context.Context, _ string) (superagent.SlackScopeStatus, error) {
+	if f.err != nil {
+		return superagent.SlackScopeStatus{}, f.err
+	}
+	return superagent.SlackScopeStatus{Granted: []string{"chat:write"}, Missing: []string{"channels:history"}, BotName: "agentmux", Team: "Acme"}, nil
+}
+
+func TestSlackDirectoryRoutes(t *testing.T) {
+	srv, st := newTestServer(t)
+	directory := &fakeSlackDirectory{}
+	srv.SetSlackDirectory(directory)
+	for _, channel := range []core.Channel{{ID: "fs", Name: "Team bot", Type: "feishu"}, {ID: "sl", Name: "Slack bot", Type: "slack"}} {
+		if err := st.UpsertChannel(context.Background(), &channel); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		method, path string
+		body         any
+		status       int
+		contains     string
+	}{
+		{http.MethodGet, "/api/v1/super-agents/slack/chats", nil, http.StatusBadRequest, "channel_id is required"},
+		{http.MethodGet, "/api/v1/super-agents/slack/chats?channel_id=missing", nil, http.StatusNotFound, "channel not found"},
+		{http.MethodGet, "/api/v1/super-agents/slack/chats?channel_id=fs", nil, http.StatusBadRequest, "not a Slack channel"},
+		{http.MethodGet, "/api/v1/super-agents/slack/chats?channel_id=sl", nil, http.StatusOK, `"name":"engineering"`},
+		{http.MethodGet, "/api/v1/super-agents/slack/members?channel_id=sl&chat_ids=C_1,C_2,C_1", nil, http.StatusOK, `"user_id":"U01ALICE"`},
+		{http.MethodPost, "/api/v1/super-agents/slack/users?channel_id=sl", map[string]any{"user_ids": []string{"U01ALICE"}, "emails": []string{"dan@acme.com"}}, http.StatusOK, `"user_id":"U02DAN"`},
+		{http.MethodGet, "/api/v1/super-agents/slack/scopes?channel_id=sl", nil, http.StatusOK, `"missing":["channels:history"]`},
+	} {
+		recorder := doJSON(t, srv, tc.method, tc.path, tc.body)
+		if recorder.Code != tc.status || !strings.Contains(recorder.Body.String(), tc.contains) {
+			t.Errorf("%s %s: %d %s", tc.method, tc.path, recorder.Code, recorder.Body.String())
+		}
+	}
+	if strings.Join(directory.chatIDs, ",") != "C_1,C_2" || strings.Join(directory.userIDs, ",") != "U01ALICE" || strings.Join(directory.emails, ",") != "dan@acme.com" {
+		t.Fatalf("captured = %+v", directory)
+	}
+	directory.err = &superagent.SlackScopeError{Method: "conversations.list", Needed: "channels:read"}
+	recorder := doJSON(t, srv, http.MethodGet, "/api/v1/super-agents/slack/chats?channel_id=sl", nil)
+	if recorder.Code != http.StatusBadGateway || !strings.Contains(recorder.Body.String(), `"scopes":["channels:read"]`) {
+		t.Fatalf("scope error = %d %s", recorder.Code, recorder.Body.String())
 	}
 }

@@ -44,6 +44,31 @@ export function TriggerCard({
     <RowDisclosure
       className="connect-row"
       name={trigger.name}
+      quickActions={
+        <>
+          {trigger.kind !== "event" && (
+            <button
+              className="ghost-action icon-action"
+              type="button"
+              disabled={busy === `run-${trigger.id}`}
+              title={t("connect.runNow")}
+              aria-label={t("connect.runNow")}
+              onClick={onRun}
+            >
+              <Play size={14} />
+            </button>
+          )}
+          <button
+            className="ghost-action icon-action"
+            type="button"
+            title={t("common.edit")}
+            aria-label={t("common.edit")}
+            onClick={onEdit}
+          >
+            <Pencil size={14} />
+          </button>
+        </>
+      }
       summary={
         <div className="connect-row-summary">
           <div className="agent-list-main">

@@ -1,10 +1,12 @@
 import { Cable, Network, Pencil, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { api, setMachineOverride, type AgentInstance, type SuperAgent } from "../../api";
 import { useI18n } from "../../i18n";
 import { useCachedResource } from "../../useCachedResource";
 import { TargetBadge, targetKey } from "../../components/TargetBadge";
 import { RowDisclosure } from "../../components/RowDisclosure";
+import { HeaderActions } from "../../components/ui";
 import {
   EMPTY_AGENT,
   agentChannels,
@@ -102,6 +104,7 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
   // The open channels-and-automation view: a row's key (subjectKey), or
   // "unassigned" for what belongs to no agent.
   const [connections, setConnections] = useState<{ key: string; section: ConnectionSection } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
   const createRequestHandled = useRef(false);
 
   const allInstances = agents.data ?? [];
@@ -150,17 +153,24 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
   );
   const visibleItems = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
-    if (!query) return items;
-    return items.filter((item) =>
-      [item.name, item.id, item.runtime_id]
+    return items.filter((item) => {
+      if (statusFilter === "enabled" && !item.enabled) return false;
+      if (statusFilter === "disabled" && item.enabled) return false;
+      if (!query) return true;
+      return [item.name, item.id, item.runtime_id]
         .filter(Boolean)
-        .some((value) => String(value).toLocaleLowerCase().includes(query)),
-    );
-  }, [items, searchQuery]);
+        .some((value) => String(value).toLocaleLowerCase().includes(query));
+    });
+  }, [items, searchQuery, statusFilter]);
   const visibleRouted = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
-    return query ? routedAgents.filter((agent) => [agent.name, agent.id].some((value) => value.toLocaleLowerCase().includes(query))) : routedAgents;
-  }, [routedAgents, searchQuery]);
+    return routedAgents.filter((agent) => {
+      if (statusFilter === "enabled" && !agent.enabled) return false;
+      if (statusFilter === "disabled" && agent.enabled) return false;
+      if (!query) return true;
+      return [agent.name, agent.id].some((value) => value.toLocaleLowerCase().includes(query));
+    });
+  }, [routedAgents, searchQuery, statusFilter]);
   const workAgent = unifiedItems.find((agent) => targetKey(agent.target_id, agent.id) === workAgentKey);
   // The chat shows the agent with the portrait its row has.
   const workAgentRow = workAgent
@@ -458,9 +468,36 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
   );
   const noticeClass = noticeIsError ? " error" : "";
 
+  useEffect(() => {
+    if (!drawerOpen && !workAgent) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (document.querySelector(".confirm-dialog-layer, .meeting-dialog-layer, .remote-directory-picker")) return;
+      if (drawerOpen) {
+        event.preventDefault();
+        closeDrawer();
+      } else if (workAgent) {
+        event.preventDefault();
+        closeWork();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [drawerOpen, workAgent]);
+
+  const maybePortal = (node: ReactNode) =>
+    typeof document !== "undefined" && document.getElementById("workspace-header-actions")
+      ? createPortal(node, document.body)
+      : node;
+
   return (
     <div className="page-stack agents-page">
-      {drawerOpen && (
+      {drawerOpen && maybePortal(
         <div className="provider-drawer-layer">
           <button
             className="provider-drawer-backdrop"
@@ -540,7 +577,7 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
         />
       )}
 
-      {workAgent && (
+      {workAgent && maybePortal(
         <div className="provider-drawer-layer">
           <button className="provider-drawer-backdrop" type="button" aria-label={t("common.close")} onClick={closeWork} />
           <aside className="provider-drawer agent-drawer agent-work-drawer" role="dialog" aria-modal="true" aria-labelledby="agent-work-title">
@@ -647,12 +684,25 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
             <span className="agent-filter-chip">{t("agents.metricMachines", { count: registryMetrics.machineCount })}</span>
             <span className="agent-filter-chip">{t("agents.metricChannels", { count: registryMetrics.channelCount })}</span>
           </div>
-          <div className="table-actions">
+          <div className="agent-status-filter" role="group" aria-label={t("common.status")}>
+            {(["all", "enabled", "disabled"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                className={`ghost-action agent-status-filter-btn${statusFilter === option ? " active" : ""}`}
+                aria-pressed={statusFilter === option}
+                onClick={() => setStatusFilter(option)}
+              >
+                {option === "all" ? t("usage.filterAll") : t(option === "enabled" ? "common.enabled" : "common.disabled")}
+              </button>
+            ))}
+          </div>
+          <HeaderActions className="table-actions">
             <button className="ghost-action" onClick={() => void refreshAll()} disabled={refreshing} title={t("common.refresh")}>
               <RefreshCw size={15} />
               {t("common.refresh")}
             </button>
-          </div>
+          </HeaderActions>
         </div>
         {!drawerOpen && notice && <div className={`surface-body session-notice${noticeClass}`}>{notice}</div>}
         {bindingError && <div className="surface-body session-notice error" role="alert">
@@ -683,6 +733,31 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
                 key={itemKey}
                 name={item.name}
                 onDoubleClick={() => editAgent(item)}
+                quickActions={
+                  <>
+                    {itemUnified && (
+                      <button
+                        className="ghost-action icon-action"
+                        type="button"
+                        title={t("agents.work.open")}
+                        aria-label={t("agents.work.open")}
+                        onClick={() => openAgent(itemUnified, "work")}
+                      >
+                        <Network size={14} />
+                      </button>
+                    )}
+                    <button
+                      className="ghost-action icon-action"
+                      type="button"
+                      disabled={!bindingsReady}
+                      title={!bindingsReady ? (bindingError ? t("agents.bindingsLoadFailed") : t("agents.channelsLoading")) : t("common.edit")}
+                      aria-label={t("common.edit")}
+                      onClick={() => editAgent(item)}
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  </>
+                }
                 preview={
                   <div className="agent-list-meta">
                     <TargetBadge target_id={resourceTargetID(item)} target_name={item.target_name} />
@@ -783,6 +858,28 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
                 key={`agent:${agentKey}`}
                 name={agent.name}
                 onDoubleClick={() => openAgent(agent, "work")}
+                quickActions={
+                  <>
+                    <button
+                      className="ghost-action icon-action"
+                      type="button"
+                      title={t("agents.work.open")}
+                      aria-label={t("agents.work.open")}
+                      onClick={() => openAgent(agent, "work")}
+                    >
+                      <Network size={14} />
+                    </button>
+                    <button
+                      className="ghost-action icon-action"
+                      type="button"
+                      title={t("common.edit")}
+                      aria-label={t("common.edit")}
+                      onClick={() => openAgent(agent, "edit")}
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  </>
+                }
                 preview={
                   <div className="agent-list-meta">
                     <TargetBadge target_id={resourceTargetID(agent)} target_name={agent.target_name} />
@@ -810,7 +907,10 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
                     <span>
                       <span className="agent-list-title-row">
                         <strong>{agent.name}</strong>
-                        <span className={`status-badge status-${agent.enabled ? "running" : "cancelled"}`}>{t(agent.enabled ? "common.enabled" : "common.disabled")}</span>
+                        <span className={`status-badge ${agent.enabled ? "success" : ""}`}>
+                          <span className="status-dot" />
+                          {t(agent.enabled ? "common.enabled" : "common.disabled")}
+                        </span>
                       </span>
                       <small className="agent-runtime"><RuntimeBadge runtime={router?.runtime_id ?? ""} emptyLabel={t("agents.noRuntime")} /></small>
                     </span>
@@ -890,6 +990,17 @@ function DeleteAgentDialog({
   onConfirm: () => Promise<void>;
 }) {
   const { t } = useI18n();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [busy, onClose]);
   return (
     <div className="meeting-dialog-layer" role="presentation">
       <button

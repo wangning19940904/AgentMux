@@ -29,6 +29,11 @@ import type {
   FeishuUserAuthPoll,
   FeishuUserAuthStart,
   FeishuUserList,
+  SlackChatList,
+  SlackScopeStatus,
+  SlackUser,
+  SlackUserList,
+  SlackVerifyResult,
   SuperAgent,
   SuperAgentActivity,
   SuperAgentWork,
@@ -979,8 +984,8 @@ export const api = {
 
   // AgentMux Guard
   guardPolicies: () => fleetMode() ? fleetReadArray<GuardPolicy>("/api/v1/guard/policies") : get<GuardPolicy[] | null>("/api/v1/guard/policies"),
-	evaluateGuard: async (req: { agent_id?: string; runtime_id?: string; tool: string; action?: string }, targetIDs?: string[]) =>
-    (await fleetCall<{ decision: string }>({ key: "guard", method: "POST", path: "/api/v1/guard/evaluate", body: req }, targetIDs ?? writeTargetIDs())).first,
+  evaluateGuard: async (req: { agent_id?: string; runtime_id?: string; tool: string; action?: string }, targetIDs?: string[]) =>
+    (await fleetCall<{ decision: string }>({ key: "guard", method: "POST", path: "/api/v1/guard/evaluate", body: req }, targetIDs ?? writeTargetIDs(), { confirm: false })).first,
 
   // Claude Code / Codex Sessions
   sessions: (provider = "", surface = "") =>
@@ -1191,6 +1196,25 @@ export const api = {
     postChecked<FeishuAddBotResult>(`/api/v1/super-agents/feishu/my-chats/add-bot?channel_id=${encodeURIComponent(channelID)}`, { chat_id: chatID }),
   feishuContacts: (channelID: string, lookup: { query?: string; open_ids?: string[] }) =>
     postChecked<FeishuUserList>(`/api/v1/super-agents/feishu/contacts?channel_id=${encodeURIComponent(channelID)}`, lookup),
+  slackChats: (channelID: string) =>
+    getChecked<SlackChatList>(`/api/v1/super-agents/slack/chats?channel_id=${encodeURIComponent(channelID)}`),
+  slackMembers: (channelID: string, chatIDs: string[]) =>
+    getChecked<SlackUserList>(`/api/v1/super-agents/slack/members?channel_id=${encodeURIComponent(channelID)}&chat_ids=${encodeURIComponent(chatIDs.join(","))}`),
+  slackUsers: (channelID: string, lookup: { user_ids?: string[]; emails?: string[] }) =>
+    postChecked<SlackUser[]>(`/api/v1/super-agents/slack/users?channel_id=${encodeURIComponent(channelID)}`, lookup),
+  slackScopeStatus: (channelID: string) =>
+    getChecked<SlackScopeStatus>(`/api/v1/super-agents/slack/scopes?channel_id=${encodeURIComponent(channelID)}`),
+  verifySlackSetup: (body: { channel_id?: string; bot_token?: string; app_token?: string }, targetID?: string) => {
+    const target = targetID?.trim();
+    if (target && target !== "local") {
+      return fleetCall<SlackVerifyResult>(
+        { key: "verify", method: "POST", path: "/api/v1/setup/slack/verify", body },
+        [target],
+        { confirm: false },
+      ).then((result) => result.first);
+    }
+    return postChecked<SlackVerifyResult>("/api/v1/setup/slack/verify", body, target === "local" ? { local: true } : {});
+  },
   remoteAgentInstances: (hostID: string) => getLocal<AgentInstance[] | null>(`/api/v1/remote/proxy/${encodeURIComponent(hostID)}/agent-instances`),
   orchestrations: (active = false) =>
     fleetMode() ? fleetReadArray<Orchestration>(`/api/v1/orchestrations?active=${active}`) : get<Orchestration[] | null>(`/api/v1/orchestrations?active=${active}`),

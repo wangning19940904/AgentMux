@@ -17,13 +17,13 @@ func TestToolProgressRenderEmptyPassthrough(t *testing.T) {
 
 func TestToolProgressRendersCompactSummaryAfterAnswer(t *testing.T) {
 	var tp toolProgress
-	tp.addWithID("", "执行命令", "bytedcli codebase list --format json")
-	tp.attachResultForID("", "found 12 codebases", false)
+	tp.addWithID("", "执行命令", "example-cli project list --format json")
+	tp.attachResultForID("", "found 12 projects", false)
 
 	out := tp.render("", "这是笑话", true)
 	for _, want := range []string{
 		"这是笑话", "工具执行 (1，详情已折叠)", "✓ 1 · ✗ 0 · ⏳ 0", "最近：执行命令",
-		"调用摘要：bytedcli codebase list --format json", "结果摘要：found 12 codebases",
+		"调用摘要：example-cli project list --format json", "结果摘要：found 12 projects",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("render missing %q:\n%s", want, out)

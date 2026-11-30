@@ -1,5 +1,6 @@
 import { BellOff, Bot, ChevronRight, FolderOpen, HardDrive, Plus, Save, Server, Trash2, X, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../../api";
 import { isDesktopApp } from "../../api/desktop";
 import type { MachineTarget, SuperAgent, SuperAgentDelivery, SuperAgentMachine, SuperAgentRouter, SuperAgentSource, SuperAgentSourceKind, SuperAgentWorker } from "../../api";
@@ -101,6 +102,7 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
   const [routerError, setRouterError] = useState("");
 
   const feishuChannels = useMemo(() => (channels.data ?? []).filter((channel) => isLocal(channel) && (channel.type === "feishu" || channel.type === "lark")), [channels.data]);
+  const slackChannels = useMemo(() => (channels.data ?? []).filter((channel) => isLocal(channel) && channel.type === "slack"), [channels.data]);
   const frameworkOptions: FrameworkOption[] = useMemo(() => (frameworks.data?.frameworks ?? [])
     .filter((item) => item.installed && item.spec.supported && item.registered && isLocal(item))
     .map((item) => ({ kind: item.spec.kind, display: item.spec.display })), [frameworks.data]);
@@ -218,7 +220,24 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
   if (!draft.name.trim()) problems.unshift("superAgentForm.problem.name");
   if (promptProblems(promptParts.data ?? [], draft.prompts)) problems.push("superAgentPrompts.problem");
 
-  return (
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (document.querySelector(".confirm-dialog-layer, .meeting-dialog-layer, .remote-directory-picker, .model-picker-popover")) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  const usePortal = typeof document !== "undefined" && Boolean(document.getElementById("workspace-header-actions"));
+  const drawerLayer = (
     <div className="provider-drawer-layer">
       <button className="provider-drawer-backdrop" type="button" aria-label={t("common.close")} onClick={onClose} />
       <aside className="provider-drawer agent-drawer" role="dialog" aria-modal="true" aria-labelledby="super-agent-drawer-title">
@@ -419,6 +438,7 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
                 source={source}
                 superAgentID={draft.id}
                 feishuChannels={feishuChannels}
+                slackChannels={slackChannels}
                 onFeishuChannelCreated={async () => { await channels.reload(); }}
                 onChange={(patch) => updateSource(index, patch)}
                 onRemove={() => onChange({ ...draft, sources: draft.sources.filter((_, position) => position !== index) })}
@@ -537,6 +557,7 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
       </aside>
     </div>
   );
+  return usePortal ? createPortal(drawerLayer, document.body) : drawerLayer;
 }
 
 function DailyReportFields({ draft, machine, onChange }: { draft: SuperAgent; machine: string; onChange: (draft: SuperAgent) => void }) {

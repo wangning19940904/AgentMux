@@ -239,7 +239,7 @@ func TestAGitHubPlanGoesToItsApprovalChat(t *testing.T) {
 	}
 	h.ingest("alice", "github:o/r#1", "fix it", true)
 	h.settle()
-	if prompt := h.router.prompts[0]; !strings.Contains(prompt, "AgentMux sends the plan for approval to the Feishu approval chat set on this trigger, not to this thread") {
+	if prompt := h.router.prompts[0]; !strings.Contains(prompt, "AgentMux sends the plan for approval to the approval chat set on this trigger, not to this thread") {
 		t.Fatalf("prompt:\n%s", prompt)
 	}
 	if len(cards.posted) != 1 || cards.chats[0] != "ch1/oc_team" {

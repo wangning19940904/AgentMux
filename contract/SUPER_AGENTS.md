@@ -741,8 +741,6 @@ stay apart.
   With `channel_id` and `notify_chat_id` the agent reports in that Feishu chat;
   without them results are only recorded. The daemon listens on loopback by default,
   so the caller runs on the same machine unless `/hook/` is exposed as for GitHub.
-  [`integrations/meego-todo`](../integrations/meego-todo/README.md) is a caller that
-  turns a person's new Meego to-dos into requests.
 
 ### Events that arrive together
 

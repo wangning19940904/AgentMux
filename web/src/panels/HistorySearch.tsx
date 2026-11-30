@@ -82,7 +82,7 @@ export function HistorySearch() {
           <p className="subtle-copy">{t("history.subtitle")}</p>
         </div>
       </div>
-      <form className="inline-editor" onSubmit={(event) => { event.preventDefault(); void search(); }}>
+      <form className="surface-body history-search-form" onSubmit={(event) => { event.preventDefault(); void search(); }}>
         <div className="control-row">
           <label className="field">
             <span>{t("history.agent")}</span>
@@ -102,7 +102,18 @@ export function HistorySearch() {
         </div>
         <label className="field">
           <span>{t("history.queries")}</span>
-          <textarea rows={3} value={text} placeholder={t("history.queriesPlaceholder")} onChange={(event) => setText(event.target.value)} />
+          <textarea
+            rows={3}
+            value={text}
+            placeholder={t("history.queriesPlaceholder")}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                event.preventDefault();
+                void search();
+              }
+            }}
+          />
         </label>
         {(from || to) && <p className="subtle-copy">{t("history.timeHint")}</p>}
         <div className="control-row">

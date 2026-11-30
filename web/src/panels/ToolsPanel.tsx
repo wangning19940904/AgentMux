@@ -31,6 +31,7 @@ import { OperationProgress as OperationProgressView } from "../components/Operat
 import { MachineInstances } from "../components/MachineInstances";
 import { groupResources, selectedGroupMember } from "../components/resourceGroups";
 import { TargetBadge } from "../components/TargetBadge";
+import { HeaderActions } from "../components/ui";
 import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
 import { ToolDescriptionEditor } from "./tools/ToolDescriptionEditor";
@@ -452,7 +453,9 @@ export function ToolsPanel() {
           <div className="catalog-bulk-actions">
             <BulkUpdateButton count={updateCandidates.length} progress={bulkProgress} disabled={updateAllBlocked}
               hint={t("tools.updateAllHint")} onClick={() => void updateTools(updateCandidates)} />
-            <button className="action" disabled={Boolean(bulkProgress)} onClick={() => setInstallerOpen(true)} type="button"><Plus size={15} />{t("tools.installTools")}</button>
+            <HeaderActions>
+              <button className="action" disabled={Boolean(bulkProgress)} onClick={() => setInstallerOpen(true)} type="button"><Plus size={15} />{t("tools.installTools")}</button>
+            </HeaderActions>
           </div>
         </div>
         {rows.some((row) => row.skill) && <p className="subtle-copy tools-bulk-hint">{t("tools.updateAllSkillHint")}</p>}
@@ -614,6 +617,16 @@ function ToolInstallDialog({
   onClose: () => void;
   t: (key: string, values?: Record<string, string | number>) => string;
 }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const targetByID = new Map(targets.map((target) => [target.id, target]));
   return (
     <div className="meeting-dialog-layer framework-install-dialog-layer">

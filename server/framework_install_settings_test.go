@@ -48,7 +48,7 @@ func isolateFrameworkDetection(t *testing.T) string {
 func TestFrameworkInstallSettingsRoundTrip(t *testing.T) {
 	s, _ := newTestServer(t)
 	rec := doJSON(t, s, http.MethodPut, "/api/v1/frameworks/install-settings", framework.InstallSettings{
-		DefaultRegistry: "https://bnpm.byted.org",
+		DefaultRegistry: "https://registry.example.test",
 		Frameworks: map[string]framework.FrameworkOverride{
 			"dsh":    {Registry: "https://registry.npmjs.org"},
 			"gemini": {UpdateCommand: " pnpm add -g @google/gemini-cli "},
@@ -63,7 +63,7 @@ func TestFrameworkInstallSettingsRoundTrip(t *testing.T) {
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
 		t.Fatalf("get: code = %d body = %s", rec.Code, rec.Body.String())
 	}
-	if got.Settings.DefaultRegistry != "https://bnpm.byted.org/" ||
+	if got.Settings.DefaultRegistry != "https://registry.example.test/" ||
 		got.Settings.Frameworks["dsh"].Registry != "https://registry.npmjs.org/" ||
 		got.Settings.Frameworks["gemini"].UpdateCommand != "pnpm add -g @google/gemini-cli" {
 		t.Fatalf("stored settings = %+v", got.Settings)

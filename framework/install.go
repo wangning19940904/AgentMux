@@ -427,15 +427,11 @@ func install(ctx context.Context, kind string, options InstallOptions, progress 
 		return res
 	}
 	if spec.InternalOnly && !options.AcknowledgeInternal {
-		res.Error = fmt.Sprintf("framework %q is only available inside ByteDance; explicit acknowledgement is required", kind)
+		res.Error = fmt.Sprintf("framework %q is restricted to its provider environment; explicit acknowledgement is required", kind)
 		return res
 	}
 	if !installPlatformSupported(spec, runtime.GOOS) {
-		if runtime.GOOS == "windows" && spec.Kind == "traecli" {
-			res.Error = "TRAE CLI automatic installation is unsupported on native Windows; run AgentMux inside WSL"
-		} else {
-			res.Error = fmt.Sprintf("framework %q cannot be installed automatically on %s", kind, runtime.GOOS)
-		}
+		res.Error = fmt.Sprintf("framework %q cannot be installed automatically on %s", kind, runtime.GOOS)
 		return res
 	}
 	if spec.KindType != KindCLI {

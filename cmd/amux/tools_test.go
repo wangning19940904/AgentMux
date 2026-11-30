@@ -14,10 +14,10 @@ func TestConfirmInternalInstallAcceptsExplicitYes(t *testing.T) {
 	cmd.SetIn(strings.NewReader("yes\n"))
 	var stderr bytes.Buffer
 	cmd.SetErr(&stderr)
-	if err := confirmInternalInstall(cmd, "ByteDance Internal Toolkit"); err != nil {
+	if err := confirmInternalInstall(cmd, "Restricted toolkit"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stderr.String(), "only available inside ByteDance") {
+	if !strings.Contains(stderr.String(), "requires access to its provider environment") {
 		t.Fatalf("prompt = %q", stderr.String())
 	}
 }
@@ -37,15 +37,6 @@ func TestConfirmInternalInstallRejectsNonInteractiveInput(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetIn(input)
 	if err := confirmInternalInstall(cmd, "Internal"); err == nil || !strings.Contains(err.Error(), "--yes") {
-		t.Fatalf("error = %v", err)
-	}
-}
-
-func TestBundleJSONInstallRequiresYes(t *testing.T) {
-	cmd := toolsBundleInstallCmd()
-	cmd.SilenceUsage = true
-	cmd.SetArgs([]string{"bytedance-internal", "--json"})
-	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--yes") {
 		t.Fatalf("error = %v", err)
 	}
 }

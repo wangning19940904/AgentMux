@@ -8,9 +8,11 @@ import type { Channel, FeishuSetupPollResponse, GitHubAccount, GitHubAccountRequ
 import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
 import { completeFeishuDraft, sleep } from "./connect/connectShared";
+import { slackCreateAppURL } from "./connect/slackManifest";
 import { useFeishuAutomation, useFeishuRegistration } from "./connect/feishuScan";
 import { FeishuActorPicker, FeishuChatPicker, FeishuScopeCheck, FeishuUserAuthorize, useFeishuDirectory } from "./superAgentFeishu";
-import { callbackExample, callbackPath, generateSecret, githubPolls, githubWebhookPath, isFeishuSource, parseActors, requiredKeys, sourceField } from "./superAgentModel";
+import { SlackActorPicker, SlackChatPicker, SlackScopeCheck, useSlackDirectory } from "./superAgentSlack";
+import { callbackExample, callbackPath, generateSecret, githubPolls, githubWebhookPath, isFeishuSource, isSlackSource, parseActors, requiredKeys, sourceField } from "./superAgentModel";
 import {
   EMAIL_PROVIDERS, REDACTED, emailProviderByID, emailProviderConfig, emailProviderForAddress, emailProviderForConfig,
   githubForwardCommand, githubHookSettingsURL, githubPublicBase, githubTokenURL, githubWebBase, isReachableOrigin, isRepoName, tokenCanComment,
@@ -26,15 +28,17 @@ type SourceProps = {
   onChange: (patch: Partial<SuperAgentSource>) => void;
 };
 
-export function SourceEditor({ source, superAgentID, feishuChannels, onChange, onRemove, onFeishuChannelCreated }: SourceProps & {
+export function SourceEditor({ source, superAgentID, feishuChannels, slackChannels = [], onChange, onRemove, onFeishuChannelCreated }: SourceProps & {
   // Empty until the Super Agent is saved.
   superAgentID: string;
   feishuChannels: Channel[];
+  slackChannels?: Channel[];
   onRemove: () => void;
   // Called with a channel the guide just created, once it is saved.
   onFeishuChannelCreated: (channel: Channel) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const chatChannels = [...feishuChannels, ...slackChannels];
   return (
     <div className="super-agent-card">
       <div className="super-agent-section-head">
@@ -47,14 +51,16 @@ export function SourceEditor({ source, superAgentID, feishuChannels, onChange, o
       <p className="muted">{t(`superAgents.kindHelp.${source.kind}`)}</p>
       {isFeishuSource(source.kind) ? (
         <FeishuSteps source={source} onChange={onChange} channels={feishuChannels} onChannelCreated={onFeishuChannelCreated} />
+      ) : isSlackSource(source.kind) ? (
+        <SlackSteps source={source} onChange={onChange} channels={slackChannels} />
       ) : source.kind === "email" ? (
         <EmailSteps source={source} onChange={onChange} />
       ) : source.kind === "callback" ? (
-        <CallbackSteps source={source} onChange={onChange} channels={feishuChannels} />
+        <CallbackSteps source={source} onChange={onChange} channels={chatChannels} />
       ) : (
         <GitHubSteps source={source} superAgentID={superAgentID} onChange={onChange} />
       )}
-      <TriggerApproval source={source} onChange={onChange} channels={feishuChannels} />
+      <TriggerApproval source={source} onChange={onChange} channels={chatChannels} />
     </div>
   );
 }
@@ -75,7 +81,10 @@ function TriggerApproval({ source, onChange, channels }: SourceProps & { channel
   // Systems that report in bursts can have their events answered together.
   const batches = source.kind === "callback" || source.kind === "github_webhook" || source.kind === "email";
   const channelID = config.approval_channel_id ?? "";
-  const directory = useFeishuDirectory(channelID, parseActors(config.approval_chat_id ?? ""), []);
+  const selectedChannel = channels.find((item) => item.id === channelID);
+  const isSlackChannel = selectedChannel?.type === "slack";
+  const feishuDirectory = useFeishuDirectory(isSlackChannel ? "" : channelID, parseActors(config.approval_chat_id ?? ""), []);
+  const slackDirectory = useSlackDirectory(isSlackChannel ? channelID : "", parseActors(config.approval_chat_id ?? ""), []);
   const channelLabels = feishuChannelLabels(channels);
   const setConfig = (patch: Record<string, string>) => onChange({ config: { ...config, ...patch } });
   return (
@@ -105,8 +114,13 @@ function TriggerApproval({ source, onChange, channels }: SourceProps & { channel
             </select>
           </label>
           {channelID && (
-            <FeishuChatPicker label={t("superAgents.field.approvalChat")} required single value={config.approval_chat_id ?? ""}
-              channelID={channelID} directory={directory} onChange={(value) => setConfig({ approval_chat_id: value })} />
+            isSlackChannel ? (
+              <SlackChatPicker label={t("superAgents.field.approvalChat")} required single value={config.approval_chat_id ?? ""}
+                channelID={channelID} botName={selectedChannel?.name} directory={slackDirectory} onChange={(value) => setConfig({ approval_chat_id: value })} />
+            ) : (
+              <FeishuChatPicker label={t("superAgents.field.approvalChat")} required single value={config.approval_chat_id ?? ""}
+                channelID={channelID} directory={feishuDirectory} onChange={(value) => setConfig({ approval_chat_id: value })} />
+            )
           )}
         </>
       )}
@@ -912,6 +926,67 @@ export function sourceHookAddress(source: SuperAgentSource): string {
   return `${githubPublicBase(source, window.location.origin)}${githubWebhookPath(source)}`;
 }
 
+// --- Slack ------------------------------------------------------------------
+
+function SlackSteps({ source, onChange, channels }: SourceProps & { channels: Channel[] }) {
+  const { t } = useI18n();
+  const channelID = source.config.channel_id ?? "";
+  const channel = channels.find((item) => item.id === channelID);
+  const memberChats = parseActors(source.config.chat_ids ?? "");
+  const directory = useSlackDirectory(channelID, memberChats, source.allowed_actors);
+  const bot = channel?.name ?? "AgentMux";
+  const setConfig = (key: string, value: string) => onChange({ config: { ...source.config, [key]: value } });
+  const channelLabels = feishuChannelLabels(channels);
+  let index = 0;
+  return (
+    <Steps>
+      <Step index={++index} title={t("superAgents.setup.slack.botTitle")} done={Boolean(channel)}>
+        {channels.length > 0 ? (
+          <label className="field">
+            <span>{t("superAgents.field.slackChannel")} *</span>
+            <select value={channelID} onChange={(event) => setConfig("channel_id", event.target.value)}>
+              <option value="">{t("superAgents.chooseChannel")}</option>
+              {channels.map((item) => <option key={item.id} value={item.id}>{channelLabels.get(item.id)}</option>)}
+            </select>
+          </label>
+        ) : (
+          <div className="setup-scan">
+            <p>{t("superAgents.setup.slack.noChannels")}</p>
+            <button type="button" className="ghost-action" onClick={() => openExternalURL(slackCreateAppURL())}>
+              <ExternalLink size={14} /> {t("connect.slackCreateApp")}
+            </button>
+          </div>
+        )}
+      </Step>
+      <Step index={++index} title={t("superAgents.setup.slack.scopesTitle")}>
+        {channel ? <SlackScopeCheck channelID={channelID} /> : <p>{t("superAgents.setup.slack.pickFirst")}</p>}
+      </Step>
+      <Step index={++index} title={t("superAgents.setup.slack.channelTitle")}>
+        <p>{t("superAgents.setup.slack.channelHelp", { bot })}</p>
+        <SlackChatPicker
+          label={t("superAgents.field.slackChatIDs")}
+          value={source.config.chat_ids ?? ""}
+          channelID={channelID}
+          botName={bot}
+          directory={directory}
+          onChange={(value) => setConfig("chat_ids", value)}
+        />
+      </Step>
+      <Step index={++index} title={t("superAgents.setup.whoTitle")} done={source.allowed_actors.length > 0}>
+        <SlackActorPicker
+          label={t("superAgents.allowedActors")}
+          values={source.allowed_actors}
+          scoped={memberChats.length > 0}
+          help={t("superAgents.actorsHelp.slack_message")}
+          channelID={channelID}
+          directory={directory}
+          onChange={(allowed_actors) => onChange({ allowed_actors })}
+        />
+      </Step>
+    </Steps>
+  );
+}
+
 // --- Custom callback --------------------------------------------------------
 
 // CallbackSteps shows the address and secret another system posts to, then
@@ -923,7 +998,10 @@ function CallbackSteps({ source, onChange, channels }: SourceProps & { channels:
   const secret = config.webhook_secret ?? "";
   const secretHidden = secret === REDACTED;
   const channelID = config.channel_id ?? "";
-  const directory = useFeishuDirectory(channelID, parseActors(config.notify_chat_id ?? ""), []);
+  const selectedChannel = channels.find((item) => item.id === channelID);
+  const isSlackChannel = selectedChannel?.type === "slack";
+  const feishuDirectory = useFeishuDirectory(isSlackChannel ? "" : channelID, parseActors(config.notify_chat_id ?? ""), []);
+  const slackDirectory = useSlackDirectory(isSlackChannel ? channelID : "", parseActors(config.notify_chat_id ?? ""), []);
   const channelLabels = feishuChannelLabels(channels);
   const setConfig = (key: string, value: string) => onChange({ config: { ...config, [key]: value } });
   const address = `${setup.data?.local_url ?? "http://127.0.0.1:8765"}${callbackPath(source)}`;
@@ -959,8 +1037,13 @@ function CallbackSteps({ source, onChange, channels }: SourceProps & { channels:
           </label>
         )}
         {channelID && (
-          <FeishuChatPicker label={t("superAgents.field.notifyChat")} single value={config.notify_chat_id ?? ""}
-            channelID={channelID} directory={directory} onChange={(value) => setConfig("notify_chat_id", value)} />
+          isSlackChannel ? (
+            <SlackChatPicker label={t("superAgents.field.notifyChat")} single value={config.notify_chat_id ?? ""}
+              channelID={channelID} botName={selectedChannel?.name} directory={slackDirectory} onChange={(value) => setConfig("notify_chat_id", value)} />
+          ) : (
+            <FeishuChatPicker label={t("superAgents.field.notifyChat")} single value={config.notify_chat_id ?? ""}
+              channelID={channelID} directory={feishuDirectory} onChange={(value) => setConfig("notify_chat_id", value)} />
+          )
         )}
         <Field source={source} name="instructions" onChange={onChange} />
       </Step>

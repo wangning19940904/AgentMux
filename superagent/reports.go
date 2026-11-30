@@ -249,7 +249,7 @@ func (s *Service) sendReport(ctx context.Context, agent core.SuperAgent, trigger
 	if place, ok := reportCardPlace(source, trigger.Reply); ok && s.cards != nil && reportHasParts(report) {
 		placed := report
 		placed.Card = &core.SuperAgentReportCard{SourceID: trigger.SourceID, ChannelID: place.ChannelID, ChatID: place.ChatID}
-		messageID, err := s.cards.PostChatCard(ctx, place.ChannelID, place.ChatID, place.MessageID, s.reportCard(agent, placed))
+		messageID, err := s.cards.PostChatCard(ctx, place.ChannelID, place.ChatID, place.threadTarget(), s.reportCard(agent, placed))
 		if err == nil {
 			placed.Card.MessageID = messageID
 			if _, _, err := s.changeReport(ctx, agent.ID, func(kept core.SuperAgentReport) bool { return kept.ID == report.ID }, func(kept *core.SuperAgentReport) error {
@@ -287,7 +287,7 @@ func (s *Service) sendReport(ctx context.Context, agent core.SuperAgent, trigger
 // chat.
 func reportCardPlace(source core.SuperAgentSource, target []byte) (feishuReply, bool) {
 	switch source.Kind {
-	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceChannel, core.SuperAgentSourceCallback:
+	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceSlackMessage, core.SuperAgentSourceChannel, core.SuperAgentSourceCallback:
 	default:
 		return feishuReply{}, false
 	}
@@ -735,7 +735,7 @@ func (s *Service) reportCard(agent core.SuperAgent, report core.SuperAgentReport
 	if len(report.Lessons) > 0 {
 		decide := false
 		if report.Card != nil {
-			if source := s.agentSource(agent, report.Card.SourceID); source != nil && source.Kind == core.SuperAgentSourceFeishuMessage {
+			if source := s.agentSource(agent, report.Card.SourceID); source != nil && isChatMessageSource(source.Kind) {
 				decide = true
 			}
 		}

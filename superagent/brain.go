@@ -117,7 +117,13 @@ func (s *Service) briefedAgent(ctx context.Context, brainID string, msg *core.Me
 func chatTrigger(agent core.SuperAgent, msg *core.Message) core.SuperAgentTrigger {
 	key := firstNonEmpty(msg.ConversationKey, core.ResolveConversationKey(msg))
 	messageID := firstNonEmpty(msg.SourceMessageID, msg.ID)
-	reply, _ := json.Marshal(feishuReply{ChannelID: msg.ChannelID, ChatID: msg.ChatID, MessageID: messageID})
+	threadID := ""
+	if msg.Platform == "slack" {
+		if root := firstNonEmpty(msg.RootID, msg.ThreadID); root != "" && root != messageID {
+			threadID = root
+		}
+	}
+	reply, _ := json.Marshal(feishuReply{ChannelID: msg.ChannelID, ChatID: msg.ChatID, MessageID: messageID, ThreadID: threadID})
 	text := msg.Text
 	if msg.DisplayText != nil {
 		text = *msg.DisplayText

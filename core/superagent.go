@@ -10,6 +10,7 @@ import (
 const (
 	SuperAgentSourceFeishuMessage = "feishu_message"
 	SuperAgentSourceFeishuDoc     = "feishu_doc"
+	SuperAgentSourceSlackMessage  = "slack_message"
 	SuperAgentSourceEmail         = "email"
 	SuperAgentSourceGitHub        = "github_webhook"
 	// SuperAgentSourceCallback is an address any system can post a request to,
@@ -110,6 +111,9 @@ type SuperAgentProgress struct {
 	ChatID    string `json:"chat_id"`
 	// RequestID is the person's message, which carries the reaction.
 	RequestID  string `json:"request_id"`
+	// ThreadID is the thread root when outbound replies must target a parent
+	// message distinct from RequestID (for example Slack thread replies).
+	ThreadID   string `json:"thread_id,omitempty"`
 	Reaction   string `json:"reaction,omitempty"`
 	ReactionID string `json:"reaction_id,omitempty"`
 	// MessageID is the status message; Header the agent's reply it opens with.

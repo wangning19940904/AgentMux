@@ -53,7 +53,7 @@ type Replies struct {
 
 func (r *Replies) Send(ctx context.Context, source core.SuperAgentSource, target []byte, text string) (string, error) {
 	switch source.Kind {
-	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceChannel, core.SuperAgentSourceCallback:
+	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceSlackMessage, core.SuperAgentSourceChannel, core.SuperAgentSourceCallback:
 		var reply feishuReply
 		if err := json.Unmarshal(target, &reply); err != nil {
 			return "", err
@@ -61,7 +61,7 @@ func (r *Replies) Send(ctx context.Context, source core.SuperAgentSource, target
 		if reply.ChatID == "" {
 			return "", nil // A document or callback Source without a notify chat records results only.
 		}
-		return r.Chats.ReplyToChat(ctx, reply.ChannelID, reply.ChatID, reply.MessageID, truncateRunes(text, maxChatReplyRunes))
+		return r.Chats.ReplyToChat(ctx, reply.ChannelID, reply.ChatID, reply.threadTarget(), truncateRunes(text, maxChatReplyRunes))
 	case core.SuperAgentSourceGitHub:
 		var reply githubReply
 		if err := json.Unmarshal(target, &reply); err != nil {

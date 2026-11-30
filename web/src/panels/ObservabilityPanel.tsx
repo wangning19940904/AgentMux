@@ -1,4 +1,5 @@
 import { SlidingSelection } from "../components/SlidingSelection";
+import { HeaderActions } from "../components/ui";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -136,10 +137,12 @@ function ObservationOverview({ onOpenTrace }: { onOpenTrace: (traceID: string) =
                   <h2>{t("observability.coverage")}</h2>
                   <p className="subtle-copy">{t("observability.coverageHint")}</p>
                 </div>
+              <HeaderActions>
                 <button className="ghost-action" onClick={overview.reload}>
                   <RefreshCw size={14} />
                   {t("common.refresh")}
                 </button>
+              </HeaderActions>
               </div>
               <CoverageList coverage={data.coverage ?? []} />
             </section>
@@ -250,6 +253,16 @@ function TraceExplorer({
     source: "",
   });
   const [filters, setFilters] = useState({ ...draft, limit: 50, offset: 0 });
+  const knownAgents = useAsync(() => api.agentInstances().catch(() => []), []);
+  const agentChoices = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const item of knownAgents.data ?? []) {
+      if (item.id && !seen.has(item.id)) seen.set(item.id, item.name || item.id);
+    }
+    if (draft.agentID && !seen.has(draft.agentID)) seen.set(draft.agentID, draft.agentID);
+    return [...seen.entries()];
+  }, [knownAgents.data, draft.agentID]);
+  const hasTraceFilters = Boolean(draft.agentID || draft.runtimeID || draft.sessionID || draft.status || draft.source);
 
   useEffect(() => {
     if (initialAgentID === draft.agentID && initialSessionID === draft.sessionID) return;
@@ -279,12 +292,31 @@ function TraceExplorer({
     setFilters({ ...draft, limit: filters.limit, offset: 0 });
   }
 
+  function resetFilters() {
+    const empty = { agentID: "", runtimeID: "", sessionID: "", status: "", source: "" };
+    setDraft(empty);
+    setFilters({ ...empty, limit: filters.limit, offset: 0 });
+  }
+
   return (
     <section className="surface observability-traces-surface">
+      <HeaderActions>
+        <button className="ghost-action" type="button" onClick={tracesQuery.reload}>
+          <RefreshCw size={14} />
+          {t("common.refresh")}
+        </button>
+      </HeaderActions>
       <form className="observability-filters" onSubmit={applyFilters}>
         <label>
           <span>{t("observability.agentID")}</span>
-          <input value={draft.agentID} onChange={(event) => setDraft({ ...draft, agentID: event.target.value })} placeholder="agent_id" />
+          {agentChoices.length > 0 ? (
+            <select value={draft.agentID} onChange={(event) => setDraft({ ...draft, agentID: event.target.value })}>
+              <option value="">{t("sessions.allAgents")}</option>
+              {agentChoices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          ) : (
+            <input value={draft.agentID} onChange={(event) => setDraft({ ...draft, agentID: event.target.value })} placeholder="agent_id" />
+          )}
         </label>
         <label>
           <span>{t("observability.runtime")}</span>
@@ -308,10 +340,17 @@ function TraceExplorer({
           <span>{t("common.source")}</span>
           <input value={draft.source} onChange={(event) => setDraft({ ...draft, source: event.target.value })} placeholder="engine / hook / otel" />
         </label>
-        <button className="action" type="submit">
-          <Search size={14} />
-          {t("observability.applyFilters")}
-        </button>
+        <div className="control-row observability-filter-actions">
+          <button className="action" type="submit">
+            <Search size={14} />
+            {t("observability.applyFilters")}
+          </button>
+          {hasTraceFilters && (
+            <button className="ghost-action" type="button" onClick={resetFilters}>
+              {language === "zh" ? "清空" : "Clear"}
+            </button>
+          )}
+        </div>
       </form>
 
       <div className={`observability-trace-layout ${selectedTraceID ? "has-detail" : ""}`}>
@@ -321,9 +360,6 @@ function TraceExplorer({
               <strong>{t("observability.traceResults")}</strong>
               <span>{total === undefined ? traces.length : total} {t("observability.tracesMetric").toLowerCase()}</span>
             </div>
-            <button className="ghost-action icon-only" onClick={tracesQuery.reload} title={t("common.refresh")}>
-              <RefreshCw size={15} />
-            </button>
           </div>
           {tracesQuery.error && <LoadError error={tracesQuery.error} reload={tracesQuery.reload} compact />}
           {tracesQuery.loading && <div className="empty-state">{t("common.loading")}</div>}
@@ -611,8 +647,13 @@ function InsightsPanel({ onOpenTrace }: { onOpenTrace: (traceID: string) => void
             <input value={draft.ruleID} onChange={(event) => setDraft({ ...draft, ruleID: event.target.value })} placeholder="tool_failure_rate" />
           </label>
           <button className="action" type="submit"><Search size={14} /> {t("observability.applyFilters")}</button>
-          <button className="ghost-action" type="button" onClick={query.reload}><RefreshCw size={14} /> {t("common.refresh")}</button>
         </form>
+        <HeaderActions>
+          <button className="ghost-action" type="button" onClick={query.reload}>
+            <RefreshCw size={14} />
+            {t("common.refresh")}
+          </button>
+        </HeaderActions>
       </section>
 
       {query.error && <LoadError error={query.error} reload={query.reload} />}
@@ -702,7 +743,12 @@ function IntegrationsPanel() {
             <h2>{t("observability.integrationsTitle")}</h2>
             <p className="subtle-copy">{t("observability.integrationsHint")}</p>
           </div>
-          <button className="ghost-action" onClick={query.reload}><RefreshCw size={14} /> {t("common.refresh")}</button>
+          <HeaderActions>
+            <button className="ghost-action" type="button" onClick={query.reload}>
+              <RefreshCw size={14} />
+              {t("common.refresh")}
+            </button>
+          </HeaderActions>
         </div>
         <div className="integration-principle">
           <ShieldCheck size={18} />

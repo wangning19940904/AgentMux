@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestFrameworkAuthReportsSignedInAccount(t *testing.T) {
@@ -31,7 +30,6 @@ func TestFrameworkAuthReportsSignedInAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	idToken := "eyJhbGciOiJub25lIn0." + base64.RawURLEncoding.EncodeToString(claims) + ".signature-never-serialize-me"
-	traeExpiry := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 
 	tests := []struct {
 		kind   string
@@ -57,18 +55,11 @@ func TestFrameworkAuthReportsSignedInAccount(t *testing.T) {
 			script: `printf '\033[32m✓\033[0m Logged in as dev@example.test\n'`,
 			want:   AuthAccount{Email: "dev@example.test"},
 		},
-		{
-			kind: "traecli", bin: "traecli",
-			script: `echo 'Logged in using Trae'`,
-			files: map[string]string{"TRAE_HOME/cli/auth.json": `{"auth_mode":"trae","trae":{"access_token":"never-serialize-me","user_id":"dev.example",` +
-				`"expires_at":"` + traeExpiry + `","region":"CN","login_method":"git_codebase"}}`},
-			want: AuthAccount{UserID: "dev.example", Region: "CN", Method: "git_codebase"},
-		},
 	}
 	for _, test := range tests {
 		t.Run(test.kind, func(t *testing.T) {
 			bin := t.TempDir()
-			homes := map[string]string{"CODEX_HOME": t.TempDir(), "TRAE_HOME": t.TempDir()}
+			homes := map[string]string{"CODEX_HOME": t.TempDir()}
 			for key, dir := range homes {
 				t.Setenv(key, dir)
 			}

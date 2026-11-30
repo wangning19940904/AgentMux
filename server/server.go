@@ -98,6 +98,7 @@ type Server struct {
 	netDirectories     networkDirectories // network_directory.go
 	feishuDirectory    superagent.FeishuDirectory
 	feishuUser         superagent.FeishuUserDirectory
+	slackDirectory     superagent.SlackDirectory
 	feishuUserAuthMu   sync.Mutex
 	feishuUserAuths    map[string]feishuUserAuthSession
 	keepAwake          *keepAwakeManager

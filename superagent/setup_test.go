@@ -41,8 +41,8 @@ func TestSetupProposesATriggerAndStoresNothing(t *testing.T) {
 	if len(after) != len(before) {
 		t.Fatal("a proposal must not be stored")
 	}
-	if !strings.Contains(h.router.prompts[0], "Team bot") || strings.Contains(h.router.prompts[0], "Slack bot") {
-		t.Fatalf("the prompt must offer Feishu channels only:\n%s", h.router.prompts[0])
+	if !strings.Contains(h.router.prompts[0], "Team bot") || !strings.Contains(h.router.prompts[0], "Slack bot") {
+		t.Fatalf("the prompt must offer Feishu and Slack channels:\n%s", h.router.prompts[0])
 	}
 }
 

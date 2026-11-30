@@ -19,6 +19,7 @@ const setupConversationPrefix = "superagent-setup-"
 var setupConfigKeys = map[string][]string{
 	core.SuperAgentSourceFeishuMessage: {"channel_id", "chat_ids"},
 	core.SuperAgentSourceFeishuDoc:     {"channel_id", "documents", "notify_chat_id", "instructions", "debounce_seconds"},
+	core.SuperAgentSourceSlackMessage:  {"channel_id", "chat_ids"},
 	core.SuperAgentSourceEmail:         {"imap_host", "imap_port", "username", "mailbox", "smtp_host", "smtp_port", "from_address"},
 	core.SuperAgentSourceGitHub:        {"agent_login", "repo", "api_base", "delivery"},
 	core.SuperAgentSourceCallback:      {"channel_id", "notify_chat_id", "instructions"},
@@ -225,11 +226,15 @@ func (s *Service) setupPrompt(ctx context.Context, draft core.SuperAgent, instru
 	type channelView struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
+		Type string `json:"type,omitempty"`
 	}
 	feishu := []channelView{}
+	slack := []channelView{}
 	for _, channel := range channels {
 		if channel.Type == "feishu" || channel.Type == "lark" {
-			feishu = append(feishu, channelView{ID: channel.ID, Name: channel.Name})
+			feishu = append(feishu, channelView{ID: channel.ID, Name: channel.Name, Type: channel.Type})
+		} else if channel.Type == "slack" {
+			slack = append(slack, channelView{ID: channel.ID, Name: channel.Name, Type: channel.Type})
 		}
 	}
 	redacted := redactAgent(draft)
@@ -241,6 +246,10 @@ func (s *Service) setupPrompt(ctx context.Context, draft core.SuperAgent, instru
 		return "", err
 	}
 	channelsJSON, err := json.MarshalIndent(feishu, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	slackJSON, err := json.MarshalIndent(slack, "", "  ")
 	if err != nil {
 		return "", err
 	}
@@ -256,9 +265,10 @@ Answer with one JSON object and nothing else. Include only the fields you change
 Trigger kinds and their config keys:
 - feishu_message: channel_id (required, from FEISHU CHANNELS), chat_ids (comma separated; empty means every chat). allowed_actors are open_ids, or "*" for everyone who can reach the bot.
 - feishu_doc: channel_id (required), documents (required, URLs or tokens), notify_chat_id, instructions (what to do on a change), debounce_seconds. allowed_actors are open_ids; "*" is refused.
+- slack_message: channel_id (required, from SLACK CHANNELS), chat_ids (comma separated; empty means every channel and DM). allowed_actors are Slack user IDs, or "*" for everyone who can reach the bot.
 - email: imap_host (required), imap_port, username (required), mailbox, smtp_host, smtp_port, from_address. allowed_actors are email addresses; "*" is refused.
 - github_webhook: agent_login (required, the agent's GitHub account), repo (owner/name), api_base, delivery ("poll" reads the account's notifications and needs no public address; "webhook" or empty needs GitHub to reach this machine). allowed_actors are GitHub logins; "*" is refused.
-- callback: an address another system posts requests to, with a secret AgentMux makes. channel_id and notify_chat_id (the Feishu chat that gets the results; both or neither), instructions (added to every request). allowed_actors are the caller names the requests may carry; "*" is refused.
+- callback: an address another system posts requests to, with a secret AgentMux makes. channel_id and notify_chat_id (the Feishu or Slack chat that gets the results; both or neither), instructions (added to every request). allowed_actors are the caller names the requests may carry; "*" is refused.
 
 Rules:
 - An enabled trigger needs allowed_actors. You cannot look up a person's open_id from a name: ask for it, or ask whether everyone may use the trigger. Never invent ids, logins, addresses or channels.
@@ -270,6 +280,9 @@ CURRENT CONFIGURATION:
 
 FEISHU CHANNELS:
 ` + string(channelsJSON) + `
+
+SLACK CHANNELS:
+` + string(slackJSON) + `
 
 INSTRUCTION:
 ` + instruction + "\n", nil

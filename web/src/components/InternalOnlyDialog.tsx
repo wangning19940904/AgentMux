@@ -1,4 +1,5 @@
 import { TriangleAlert } from "lucide-react";
+import { useEffect } from "react";
 import { useI18n } from "../i18n";
 
 export function InternalOnlyDialog({
@@ -13,6 +14,17 @@ export function InternalOnlyDialog({
   onConfirm: () => void;
 }) {
   const { t } = useI18n();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onCancel]);
   return (
     <div className="meeting-dialog-layer" role="presentation">
       <button className="meeting-dialog-backdrop internal-dialog-backdrop" aria-label={t("common.cancel")} onClick={onCancel} type="button" />

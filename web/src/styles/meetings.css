@@ -97,7 +97,7 @@
 .meeting-timeline-empty { margin: auto; color: var(--muted); }
 .meeting-message-entry { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: start; max-width: 82%; gap: 9px; }
 .meeting-message-entry.bot { align-self: flex-end; grid-template-columns: minmax(0, 1fr) 30px; }
-.meeting-message-entry.bot > .meeting-message-avatar { grid-column: 2; grid-row: 1; color: #fff; background: var(--accent-strong); }
+.meeting-message-entry.bot > .meeting-message-avatar { grid-column: 2; grid-row: 1; color: var(--page-canvas); background: var(--accent-strong); }
 .meeting-message-entry.bot > div:last-child { grid-column: 1; grid-row: 1; }
 .meeting-message-avatar { display: grid; place-items: center; width: 30px; height: 30px; color: var(--accent-strong); background: var(--accent-soft); border-radius: 9px; font-size: var(--fs-sm); font-weight: 600; }
 .meeting-message-entry > div:last-child { min-width: 0; }
@@ -223,7 +223,7 @@
 }
 
 .meeting-dialog-icon.invite {
-  color: #fff;
+  color: var(--page-canvas);
   background: var(--accent-strong);
   box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 28%, transparent);
 }
@@ -457,10 +457,14 @@
   min-height: 42px;
   padding-inline: 12px;
   color: var(--text);
-  background: var(--bg);
+  background-color: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   font: inherit;
+}
+
+.meeting-join-form > label > select {
+  padding-right: 32px;
 }
 
 .meeting-join-form > label > input {
