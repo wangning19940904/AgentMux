@@ -101,6 +101,7 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
   const [routerError, setRouterError] = useState("");
 
   const feishuChannels = useMemo(() => (channels.data ?? []).filter((channel) => isLocal(channel) && (channel.type === "feishu" || channel.type === "lark")), [channels.data]);
+  const slackChannels = useMemo(() => (channels.data ?? []).filter((channel) => isLocal(channel) && channel.type === "slack"), [channels.data]);
   const frameworkOptions: FrameworkOption[] = useMemo(() => (frameworks.data?.frameworks ?? [])
     .filter((item) => item.installed && item.spec.supported && item.registered && isLocal(item))
     .map((item) => ({ kind: item.spec.kind, display: item.spec.display })), [frameworks.data]);
@@ -419,6 +420,7 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
                 source={source}
                 superAgentID={draft.id}
                 feishuChannels={feishuChannels}
+                slackChannels={slackChannels}
                 onFeishuChannelCreated={async () => { await channels.reload(); }}
                 onChange={(patch) => updateSource(index, patch)}
                 onRemove={() => onChange({ ...draft, sources: draft.sources.filter((_, position) => position !== index) })}

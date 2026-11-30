@@ -132,7 +132,8 @@ func (s *Service) openProgress(ctx context.Context, agent core.SuperAgent, trigg
 		return false
 	}
 	progress := &core.SuperAgentProgress{
-		Style: style, ChannelID: target.ChannelID, ChatID: target.ChatID, RequestID: target.MessageID,
+		Style: style, ChannelID: target.ChannelID, ChatID: target.ChatID,
+		RequestID: chatReactionMessageID(trigger.SourceKind, target.ChatID, target.MessageID),
 	}
 	trigger.Progress = progress
 	if style == core.SuperAgentProgressReaction {
@@ -240,7 +241,10 @@ func (s *Service) requestOpen(ctx context.Context, agentID, threadKey, request, 
 	return false
 }
 
-var atMention = regexp.MustCompile(`<at\b[^>]*>([^<]*)</at>`)
+var (
+	atMention      = regexp.MustCompile(`<at\b[^>]*>([^<]*)</at>`)
+	slackAtMention = regexp.MustCompile(`<@([A-Z0-9]+)(?:\|([^>]+))?>`)
+)
 
 // noteProgress shows what the brain said about a request in its status
 // message instead of sending it. It reports false when the request has no
@@ -253,7 +257,18 @@ func (s *Service) noteProgress(ctx context.Context, request, text string) bool {
 		return false
 	}
 	// A status message notifies nobody, so a mention in it is only a name.
-	text = oneLine(atMention.ReplaceAllString(text, "@$1"), maxNoteRunes)
+	text = atMention.ReplaceAllString(text, "@$1")
+	text = slackAtMention.ReplaceAllStringFunc(text, func(match string) string {
+		parts := slackAtMention.FindStringSubmatch(match)
+		if len(parts) >= 3 && parts[2] != "" {
+			return "@" + parts[2]
+		}
+		if len(parts) >= 2 && parts[1] != "" {
+			return "@" + parts[1]
+		}
+		return match
+	})
+	text = oneLine(text, maxNoteRunes)
 	if text == "" {
 		return false
 	}

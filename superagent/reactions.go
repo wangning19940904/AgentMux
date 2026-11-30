@@ -3,6 +3,7 @@ package superagent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/wangning19940904/AgentMux/core"
 )
@@ -27,9 +28,18 @@ func reactionKey(agentID, sourceID, dedupeKey string) string {
 	return agentID + "|" + sourceID + "|" + dedupeKey
 }
 
+// chatReactionMessageID encodes the Slack channel into the message reference
+// so reactions can be added or removed statelessly even after a daemon restart.
+func chatReactionMessageID(sourceKind, chatID, messageID string) string {
+	if sourceKind == core.SuperAgentSourceSlackMessage && chatID != "" && messageID != "" && !strings.HasPrefix(messageID, "slackmsg:") {
+		return "slackmsg:" + chatID + ":" + messageID
+	}
+	return messageID
+}
+
 // react marks the message a Feishu message Trigger replies to and remembers
 // the mark under key. It does nothing when the message is already marked.
-func (s *Service) react(ctx context.Context, key string, target []byte) {
+func (s *Service) react(ctx context.Context, key, sourceKind string, target []byte) {
 	if s.reactor == nil {
 		return
 	}
@@ -43,12 +53,13 @@ func (s *Service) react(ctx context.Context, key string, target []byte) {
 	if marked {
 		return
 	}
-	id := s.reactor.AddChatReaction(ctx, reply.ChannelID, reply.MessageID)
+	messageID := chatReactionMessageID(sourceKind, reply.ChatID, reply.MessageID)
+	id := s.reactor.AddChatReaction(ctx, reply.ChannelID, messageID)
 	if id == "" {
 		return
 	}
 	s.mu.Lock()
-	s.reactions[key] = reactionMark{channelID: reply.ChannelID, messageID: reply.MessageID, reactionID: id}
+	s.reactions[key] = reactionMark{channelID: reply.ChannelID, messageID: messageID, reactionID: id}
 	s.mu.Unlock()
 }
 
@@ -66,7 +77,7 @@ func (s *Service) unreact(ctx context.Context, key string) {
 // reactsTo reports whether a stored Trigger is a person's Feishu message,
 // the only kind AgentMux marks while the router works on it.
 func reactsTo(trigger core.SuperAgentTrigger) bool {
-	return trigger.Kind == "" && trigger.SourceKind == core.SuperAgentSourceFeishuMessage
+	return trigger.Kind == "" && isChatMessageSource(trigger.SourceKind)
 }
 
 func triggerReactionKey(trigger core.SuperAgentTrigger) string {

@@ -114,7 +114,8 @@ type placeView struct {
 
 type personView struct {
 	Name   string `json:"name"`
-	OpenID string `json:"open_id"`
+	OpenID string `json:"open_id,omitempty"`
+	UserID string `json:"user_id,omitempty"`
 }
 
 // Directory resolves the names of a Feishu bot's groups and the people in
@@ -164,7 +165,8 @@ func (s *Service) routerView(ctx context.Context, agent core.SuperAgent, trigger
 			continue
 		}
 		switch source.Kind {
-		case core.SuperAgentSourceFeishuMessage:
+		case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceSlackMessage:
+			isSlack := source.Kind == core.SuperAgentSourceSlackMessage
 			channelID := strings.TrimSpace(source.Config["channel_id"])
 			places := s.feishuPlacesFor(ctx, channelID, splitList(source.Config["chat_ids"]))
 			chats := splitList(source.Config["chat_ids"])
@@ -175,16 +177,32 @@ func (s *Service) routerView(ctx context.Context, agent core.SuperAgent, trigger
 				slices.Sort(chats)
 			}
 			var groupNames []string
+			placeKind := "Feishu group: a new message in the group"
+			if isSlack {
+				placeKind = "Slack channel: a new message in the channel"
+			}
 			for _, chatID := range chats {
 				name := places.names[chatID]
 				names[chatID] = name
 				groupNames = append(groupNames, firstNonEmpty(name, chatID))
+				people := places.people[chatID]
+				if isSlack && len(people) > 0 {
+					slackPeople := make([]personView, len(people))
+					for index, person := range people {
+						slackPeople[index] = personView{Name: person.Name, UserID: firstNonEmpty(person.UserID, person.OpenID)}
+					}
+					people = slackPeople
+				}
 				view.Places = append(view.Places, placeView{
-					To: "chat:" + chatID, Kind: "Feishu group: a new message in the group", Name: name, People: places.people[chatID],
+					To: "chat:" + chatID, Kind: placeKind, Name: name, People: people,
 				})
 			}
 			if state := s.scopeState(channelID); state.mentionOnly && source.Config["require_mention"] != "false" {
-				view.Notes = append(view.Notes, fmt.Sprintf("Feishu delivers only messages that @mention you in %s: the bot's app lacks the %s permission. When you need an answer in a thread, ask people to @mention you in it.", strings.Join(groupNames, ", "), feishuGroupMessages))
+				if isSlack {
+					view.Notes = append(view.Notes, fmt.Sprintf("Slack may deliver only messages that @mention you in %s: the bot lacks channels:history or groups:history. When you need an answer in a thread, ask people to @mention you in it.", strings.Join(groupNames, ", ")))
+				} else {
+					view.Notes = append(view.Notes, fmt.Sprintf("Feishu delivers only messages that @mention you in %s: the bot's app lacks the %s permission. When you need an answer in a thread, ask people to @mention you in it.", strings.Join(groupNames, ", "), feishuGroupMessages))
+				}
 			}
 		case core.SuperAgentSourceGitHub:
 			if repo := strings.TrimSpace(source.Config["repo"]); repo != "" {
@@ -313,11 +331,19 @@ func (s *Service) spokenFeishuChat(ctx context.Context, agent core.SuperAgent, c
 	if chatID == "" {
 		return destination{}, false
 	}
-	sources := map[string]string{}
+	type chatSourceInfo struct {
+		channelID string
+		prefix    string
+	}
+	sources := map[string]chatSourceInfo{}
 	for _, source := range agent.Sources {
-		if source.Enabled && source.Kind == core.SuperAgentSourceFeishuMessage {
+		if source.Enabled && isChatMessageSource(source.Kind) {
 			if channelID := strings.TrimSpace(source.Config["channel_id"]); channelID != "" {
-				sources[source.ID] = channelID
+				prefix := "feishu:"
+				if source.Kind == core.SuperAgentSourceSlackMessage {
+					prefix = "slack:"
+				}
+				sources[source.ID] = chatSourceInfo{channelID: channelID, prefix: prefix}
 			}
 		}
 	}
@@ -329,12 +355,12 @@ func (s *Service) spokenFeishuChat(ctx context.Context, agent core.SuperAgent, c
 		return destination{}, false
 	}
 	for _, trigger := range triggers {
-		channelID, ok := sources[trigger.SourceID]
+		info, ok := sources[trigger.SourceID]
 		if !ok || trigger.Actor == "" || trigger.Actor == "agentmux" {
 			continue
 		}
-		if strings.HasPrefix(trigger.ThreadKey, "feishu:"+channelID+":"+chatID+":") {
-			reply, _ := json.Marshal(feishuReply{ChannelID: channelID, ChatID: chatID})
+		if strings.HasPrefix(trigger.ThreadKey, info.prefix+info.channelID+":"+chatID+":") {
+			reply, _ := json.Marshal(feishuReply{ChannelID: info.channelID, ChatID: chatID})
 			return destination{sourceID: trigger.SourceID, reply: reply}, true
 		}
 	}
@@ -381,6 +407,25 @@ func describeThread(threadKey, messageID string, chatNames map[string]string) st
 			return "Feishu group " + group + ", a new message"
 		}
 		return "Feishu group " + group + ", a thread"
+	case strings.HasPrefix(threadKey, "slack:"):
+		parts := strings.SplitN(strings.TrimPrefix(threadKey, "slack:"), ":", 3)
+		if len(parts) != 3 {
+			return threadKey
+		}
+		group := parts[1]
+		if name := chatNames[parts[1]]; name != "" {
+			group = "#" + name
+		}
+		if strings.HasPrefix(parts[1], "D") && chatNames[parts[1]] == "" {
+			if messageID != "" && parts[2] == messageID {
+				return "Slack DM " + group + ", a new message"
+			}
+			return "Slack DM " + group + ", a thread"
+		}
+		if messageID != "" && parts[2] == messageID {
+			return "Slack channel " + group + ", a new message"
+		}
+		return "Slack channel " + group + ", a thread"
 	case strings.HasPrefix(threadKey, "github:"):
 		return "GitHub " + strings.TrimPrefix(threadKey, "github:")
 	case strings.HasPrefix(threadKey, "email:"):
@@ -449,11 +494,15 @@ func (s *Service) feishuPlacesFor(ctx context.Context, channelID string, chatIDs
 	return places
 }
 
-// checkFeishuScopes records whether a Feishu message Source can receive group
+// checkChatScopes records whether a chat message Source can receive channel/group
 // messages that do not mention its bot. Without that scope, replies in a
 // ticket's thread silently never arrive, so the Source shows a warning and the
 // router is told to ask for mentions.
-func (s *Service) checkFeishuScopes(ctx context.Context, source core.SuperAgentSource) {
+func (s *Service) checkChatScopes(ctx context.Context, source core.SuperAgentSource) {
+	if source.Kind == core.SuperAgentSourceSlackMessage {
+		s.checkSlackScopes(ctx, source)
+		return
+	}
 	if s.scopes == nil || source.Kind != core.SuperAgentSourceFeishuMessage || source.Config["require_mention"] == "false" {
 		s.recordSourceWarning(source.ID, "")
 		return
@@ -484,6 +533,36 @@ func (s *Service) checkFeishuScopes(ctx context.Context, source core.SuperAgentS
 		warning += " " + state.applyURL
 	}
 	s.recordSourceWarning(source.ID, warning)
+}
+
+func (s *Service) checkSlackScopes(ctx context.Context, source core.SuperAgentSource) {
+	if s.slackScopes == nil || source.Config["require_mention"] == "false" {
+		s.recordSourceWarning(source.ID, "")
+		return
+	}
+	channelID := strings.TrimSpace(source.Config["channel_id"])
+	s.mu.Lock()
+	state, ok := s.scopeChecks[channelID]
+	s.mu.Unlock()
+	if !ok || s.now().Sub(state.at) >= scopeCheckTTL {
+		checkCtx, cancel := context.WithTimeout(ctx, placesTimeout)
+		status, err := s.slackScopes.ScopeStatus(checkCtx, channelID)
+		cancel()
+		if err != nil {
+			s.log.Debug("super agent could not check Slack scopes", "channel", channelID, "err", err)
+			return
+		}
+		missingHistory := slices.Contains(status.Missing, "channels:history") || slices.Contains(status.Missing, "groups:history")
+		state = scopeState{at: s.now(), mentionOnly: missingHistory}
+		s.mu.Lock()
+		s.scopeChecks[channelID] = state
+		s.mu.Unlock()
+	}
+	if !state.mentionOnly {
+		s.recordSourceWarning(source.ID, "")
+		return
+	}
+	s.recordSourceWarning(source.ID, "Slack channel messages that do not @mention the bot may not arrive: grant channels:history and groups:history in your Slack App settings and reinstall the app.")
 }
 
 func (s *Service) scopeState(channelID string) scopeState {
@@ -520,7 +599,7 @@ func (s *Service) resolveDestination(ctx context.Context, agent core.SuperAgent,
 	case strings.HasPrefix(to, "chat:"):
 		chatID := strings.TrimPrefix(to, "chat:")
 		for _, source := range agent.Sources {
-			if !source.Enabled || source.Kind != core.SuperAgentSourceFeishuMessage {
+			if !source.Enabled || !isChatMessageSource(source.Kind) {
 				continue
 			}
 			channelID := strings.TrimSpace(source.Config["channel_id"])
@@ -537,7 +616,7 @@ func (s *Service) resolveDestination(ctx context.Context, agent core.SuperAgent,
 		if found, ok := s.spokenFeishuChat(ctx, agent, chatID); ok {
 			return found, nil
 		}
-		return destination{}, fmt.Errorf("cannot post to %q: it is not one of this Super Agent's Feishu groups, nor a chat where someone has written to it", to)
+		return destination{}, fmt.Errorf("cannot post to %q: it is not one of this Super Agent's chats, nor a chat where someone has written to it", to)
 	case strings.HasPrefix(to, core.MailPartyAgent+":") || strings.HasPrefix(to, core.MailPartyPerson+":"):
 		return s.mailDestination(ctx, agent, to)
 	case strings.HasPrefix(to, "github:"):

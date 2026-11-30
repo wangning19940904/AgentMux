@@ -53,7 +53,7 @@ type Replies struct {
 
 func (r *Replies) Send(ctx context.Context, source core.SuperAgentSource, target []byte, text string) (string, error) {
 	switch source.Kind {
-	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceChannel, core.SuperAgentSourceCallback:
+	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceSlackMessage, core.SuperAgentSourceChannel, core.SuperAgentSourceCallback:
 		var reply feishuReply
 		if err := json.Unmarshal(target, &reply); err != nil {
 			return "", err

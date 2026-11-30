@@ -67,7 +67,7 @@ func (s *Service) planDelivery(agent core.SuperAgent, trigger core.SuperAgentTri
 	if planChatOnThread(agent, trigger, place.ChannelID, place.ChatID) {
 		return true, ""
 	}
-	return true, "the Feishu approval chat set on this trigger"
+	return true, "the approval chat set on this trigger"
 }
 
 var replyMention = regexp.MustCompile(`<at user_id="([^"]+)">[^<]*</at>`)
@@ -314,12 +314,12 @@ func (s *Service) handlePlanCard(ctx context.Context, msg *core.Message) bool {
 	return true
 }
 
-// feishuDecider reports whether a Feishu user may decide for an agent from a
-// card in a chat of a channel: an allowed sender of one of its enabled Feishu
+// feishuDecider reports whether a chat user may decide for an agent from a
+// card in a chat of a channel: an allowed sender of one of its enabled chat
 // message Sources on that channel.
 func feishuDecider(agent core.SuperAgent, channelID, userID string) bool {
 	for _, source := range agent.Sources {
-		if source.Enabled && source.Kind == core.SuperAgentSourceFeishuMessage && strings.TrimSpace(source.Config["channel_id"]) == channelID && actorAllowed(source, userID) {
+		if source.Enabled && isChatMessageSource(source.Kind) && strings.TrimSpace(source.Config["channel_id"]) == channelID && actorAllowed(source, userID) {
 			return true
 		}
 	}

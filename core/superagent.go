@@ -10,6 +10,7 @@ import (
 const (
 	SuperAgentSourceFeishuMessage = "feishu_message"
 	SuperAgentSourceFeishuDoc     = "feishu_doc"
+	SuperAgentSourceSlackMessage  = "slack_message"
 	SuperAgentSourceEmail         = "email"
 	SuperAgentSourceGitHub        = "github_webhook"
 	// SuperAgentSourceCallback is an address any system can post a request to,

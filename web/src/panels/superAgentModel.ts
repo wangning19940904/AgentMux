@@ -12,7 +12,7 @@ export type SourceField = {
   chats?: "one" | "many";
 };
 
-export const SOURCE_KINDS: SuperAgentSourceKind[] = ["feishu_message", "feishu_doc", "email", "github_webhook", "callback"];
+export const SOURCE_KINDS: SuperAgentSourceKind[] = ["feishu_message", "feishu_doc", "slack_message", "email", "github_webhook", "callback"];
 
 // Fields mirror what the backend requires for each kind (superagent/config.go).
 // A GitHub trigger's token or webhook secret is required by its delivery; see
@@ -28,6 +28,10 @@ export const SOURCE_FIELDS: Record<SuperAgentSourceKind, SourceField[]> = {
     { key: "notify_chat_id", labelKey: "superAgents.field.notifyChat", chats: "one" },
     { key: "instructions", labelKey: "superAgents.field.instructions", multiline: true },
     { key: "debounce_seconds", labelKey: "superAgents.field.debounce", placeholder: "600" },
+  ],
+  slack_message: [
+    { key: "channel_id", labelKey: "superAgents.field.slackChannel", required: true, channel: true },
+    { key: "chat_ids", labelKey: "superAgents.field.slackChatIDs", chats: "many" },
   ],
   email: [
     { key: "imap_host", labelKey: "superAgents.field.imapHost", required: true, placeholder: "imap.example.com" },
@@ -142,6 +146,10 @@ export function isFeishuSource(kind: SuperAgentSourceKind) {
   return kind === "feishu_message" || kind === "feishu_doc";
 }
 
+export function isSlackSource(kind: SuperAgentSourceKind) {
+  return kind === "slack_message";
+}
+
 // ownsBrain reports whether an agent answers with its own Agent instance, made
 // with it, rather than with a router agent.
 export function ownsBrain(agent: SuperAgent): boolean {
@@ -180,7 +188,7 @@ export function superAgentProblems(agent: SuperAgent, routerDraft?: SuperAgentRo
   }
   for (const source of agent.sources.filter((item) => !isChannelSource(item))) {
     if (source.enabled && source.allowed_actors.length === 0) problems.push("superAgents.problem.actors");
-    if (source.allowed_actors.includes("*") && source.kind !== "feishu_message") problems.push("superAgents.problem.wildcard");
+    if (source.allowed_actors.includes("*") && source.kind !== "feishu_message" && source.kind !== "slack_message") problems.push("superAgents.problem.wildcard");
     if (requiredKeys(source).some((key) => !source.config[key]?.trim())) {
       problems.push("superAgents.problem.sourceField");
     }

@@ -46,6 +46,18 @@ func (c *claimIndex) channelSources(channelID, kind string) []sourceClaim {
 	return out
 }
 
+func (c *claimIndex) chatChannelSources(channelID string) []sourceClaim {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	var out []sourceClaim
+	for _, claim := range c.byChannel[channelID] {
+		if isChatMessageSource(claim.source.Kind) {
+			out = append(out, claim)
+		}
+	}
+	return out
+}
+
 func (c *claimIndex) ofKind(kind string) []sourceClaim {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -82,7 +94,7 @@ func (s *Service) refreshClaims(ctx context.Context) error {
 			switch source.Kind {
 			case core.SuperAgentSourceFeishuDoc:
 				documents = append(documents, source)
-			case core.SuperAgentSourceFeishuMessage:
+			case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceSlackMessage:
 				messages = append(messages, source)
 			}
 		}
@@ -105,7 +117,7 @@ func (s *Service) refreshClaims(ctx context.Context) error {
 			s.wg.Add(1)
 			go func() {
 				defer s.wg.Done()
-				s.checkFeishuScopes(s.ctx, source)
+				s.checkChatScopes(s.ctx, source)
 			}()
 		}
 	}

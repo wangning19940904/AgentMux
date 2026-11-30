@@ -29,6 +29,10 @@ import type {
   FeishuUserAuthPoll,
   FeishuUserAuthStart,
   FeishuUserList,
+  SlackChatList,
+  SlackScopeStatus,
+  SlackUser,
+  SlackUserList,
   SuperAgent,
   SuperAgentActivity,
   SuperAgentWork,
@@ -1191,6 +1195,14 @@ export const api = {
     postChecked<FeishuAddBotResult>(`/api/v1/super-agents/feishu/my-chats/add-bot?channel_id=${encodeURIComponent(channelID)}`, { chat_id: chatID }),
   feishuContacts: (channelID: string, lookup: { query?: string; open_ids?: string[] }) =>
     postChecked<FeishuUserList>(`/api/v1/super-agents/feishu/contacts?channel_id=${encodeURIComponent(channelID)}`, lookup),
+  slackChats: (channelID: string) =>
+    getChecked<SlackChatList>(`/api/v1/super-agents/slack/chats?channel_id=${encodeURIComponent(channelID)}`),
+  slackMembers: (channelID: string, chatIDs: string[]) =>
+    getChecked<SlackUserList>(`/api/v1/super-agents/slack/members?channel_id=${encodeURIComponent(channelID)}&chat_ids=${encodeURIComponent(chatIDs.join(","))}`),
+  slackUsers: (channelID: string, lookup: { user_ids?: string[]; emails?: string[] }) =>
+    postChecked<SlackUser[]>(`/api/v1/super-agents/slack/users?channel_id=${encodeURIComponent(channelID)}`, lookup),
+  slackScopeStatus: (channelID: string) =>
+    getChecked<SlackScopeStatus>(`/api/v1/super-agents/slack/scopes?channel_id=${encodeURIComponent(channelID)}`),
   remoteAgentInstances: (hostID: string) => getLocal<AgentInstance[] | null>(`/api/v1/remote/proxy/${encodeURIComponent(hostID)}/agent-instances`),
   orchestrations: (active = false) =>
     fleetMode() ? fleetReadArray<Orchestration>(`/api/v1/orchestrations?active=${active}`) : get<Orchestration[] | null>(`/api/v1/orchestrations?active=${active}`),

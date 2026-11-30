@@ -18,6 +18,11 @@ describe("locate", () => {
     expect(locate({ thread_key: "feishu:c1:oc_team:om_2" }).key).toBe("chat:c1:oc_team");
   });
 
+  it("groups every thread of a Slack channel into one chat", () => {
+    expect(locate({ thread_key: "slack:sl1:C_ENG:1700.1" })).toEqual({ key: "chat:sl1:C_ENG", kind: "chat", channelID: "sl1", chatID: "C_ENG" });
+    expect(locate({ thread_key: "slack:sl1:C_ENG:1700.2" }).key).toBe("chat:sl1:C_ENG");
+  });
+
   it("finds a channel event's chat from where it replies", () => {
     expect(locate({ thread_key: "channel:c1:root:om_1", reply: { channel_id: "c1", chat_id: "oc_x" } }).key).toBe("chat:c1:oc_x");
     expect(locate({ thread_key: "channel:c2:chat:dm_1" }).key).toBe("chat:c2:dm_1");

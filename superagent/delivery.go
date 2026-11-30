@@ -109,7 +109,7 @@ func ticketReportDelivery(ticket core.SuperAgentTicket) deliveryClass {
 // document Source without a chat to tell.
 func recipientKey(source core.SuperAgentSource, target []byte) string {
 	switch source.Kind {
-	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceChannel:
+	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceSlackMessage, core.SuperAgentSourceChannel:
 		var reply feishuReply
 		if json.Unmarshal(target, &reply) == nil {
 			if reply.ChatID == "" {

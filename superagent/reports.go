@@ -287,7 +287,7 @@ func (s *Service) sendReport(ctx context.Context, agent core.SuperAgent, trigger
 // chat.
 func reportCardPlace(source core.SuperAgentSource, target []byte) (feishuReply, bool) {
 	switch source.Kind {
-	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceChannel, core.SuperAgentSourceCallback:
+	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceFeishuDoc, core.SuperAgentSourceSlackMessage, core.SuperAgentSourceChannel, core.SuperAgentSourceCallback:
 	default:
 		return feishuReply{}, false
 	}
@@ -735,7 +735,7 @@ func (s *Service) reportCard(agent core.SuperAgent, report core.SuperAgentReport
 	if len(report.Lessons) > 0 {
 		decide := false
 		if report.Card != nil {
-			if source := s.agentSource(agent, report.Card.SourceID); source != nil && source.Kind == core.SuperAgentSourceFeishuMessage {
+			if source := s.agentSource(agent, report.Card.SourceID); source != nil && isChatMessageSource(source.Kind) {
 				decide = true
 			}
 		}
