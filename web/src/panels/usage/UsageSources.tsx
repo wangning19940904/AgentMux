@@ -124,9 +124,10 @@ function CursorSourceCard({ source, busy, onAction, t }: {
   t: Translate;
 }) {
   const key = targetKey(source.target_id, source.source);
+  // With nothing recorded there is no share to report; "100%" would read as coverage.
   const coverage = source.total_tokens > 0
-    ? Math.max(0, Math.round((1 - source.estimated_tokens / source.total_tokens) * 100))
-    : 100;
+    ? `${Math.max(0, Math.round((1 - source.estimated_tokens / source.total_tokens) * 100))}%`
+    : "—";
   const isBusy = busy.startsWith(`${key}:`) || source.syncing;
   return (
     <article className="cursor-source-card">
@@ -143,7 +144,7 @@ function CursorSourceCard({ source, busy, onAction, t }: {
         <SourceState icon={<ShieldCheck size={15} />} label="Hook" value={sourceStatusLabel(source.hook.status, t)} />
         <SourceState icon={<Database size={15} />} label={t("usage.cursorLocal")} value={sourceStatusLabel(source.local_status, t)} />
         <SourceState icon={<Cloud size={15} />} label={t("usage.cursorCloud")} value={sourceStatusLabel(source.cloud_status, t)} />
-        <SourceState icon={<Activity size={15} />} label={t("usage.cursorCoverage")} value={`${coverage}%`} />
+        <SourceState icon={<Activity size={15} />} label={t("usage.cursorCoverage")} value={coverage} />
       </div>
       {!source.connected && <p className="cursor-source-consent">{t("usage.cursorConsentHint")}</p>}
       {source.connected && (

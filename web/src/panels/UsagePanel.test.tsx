@@ -268,4 +268,17 @@ describe("usage dashboard", () => {
     await click([...tabs.querySelectorAll("button")].find((item) => item.textContent === "模型")!);
     expect(rows()).toEqual(["gpt-6300100%¥21.00估算"]);
   });
+
+  it("reports no exact share for a Cursor source that has recorded nothing", async () => {
+    vi.mocked(api.usageSources).mockResolvedValue([{
+      source: "cursor", connected: false, syncing: false, scope: "agent", backfill_days: 90, allow_estimates: true,
+      hook: { status: "not_installed", hooks_path: "", helper_path: "" }, local_database: "", local_status: "available",
+      cloud_status: "not_connected", backfill_complete: false, local_records: 0, cloud_matched_events: 0,
+      cloud_ignored_events: 0, estimated_tokens: 0, total_tokens: 0,
+    }] as Awaited<ReturnType<typeof api.usageSources>>);
+    await mount();
+    const card = container.querySelector(".cursor-source-card")!;
+    const states = Array.from(card.querySelectorAll(".cursor-source-status-grid strong"), (node) => node.textContent);
+    expect(states[3]).toBe("—");
+  });
 });

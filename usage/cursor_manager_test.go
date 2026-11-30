@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 )
@@ -95,4 +96,37 @@ func waitCursorSyncIdle(t *testing.T, manager *CursorUsageManager) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("Cursor sync did not become idle")
+}
+
+func TestUsageSourcesListsCursorOnlyWhereDetected(t *testing.T) {
+	home := t.TempDir()
+	engine := &Engine{cursor: NewCursorUsageManager(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), home, nil)}
+	if sources := engine.UsageSources(context.Background()); len(sources) != 0 {
+		t.Fatalf("machine without Cursor listed %d sources: %+v", len(sources), sources)
+	}
+
+	if err := os.MkdirAll(cursorCLIChatsRoot(home), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sources := engine.UsageSources(context.Background())
+	if len(sources) != 1 || sources[0].Source != "cursor" || sources[0].LocalStatus != "available" {
+		t.Fatalf("machine with Cursor CLI sources=%+v", sources)
+	}
+}
+
+func TestCursorSourceDetectedKeepsConnectedAndHookedSources(t *testing.T) {
+	cases := []struct {
+		name   string
+		status CursorUsageSourceStatus
+		want   bool
+	}{
+		{"absent", CursorUsageSourceStatus{LocalStatus: "not_found", Hook: cursorHookStatus{Status: "not_installed"}}, false},
+		{"connected after uninstall", CursorUsageSourceStatus{Connected: true, LocalStatus: "not_found"}, true},
+		{"hook left behind", CursorUsageSourceStatus{LocalStatus: "not_found", Hook: cursorHookStatus{Status: "drift"}}, true},
+	}
+	for _, tc := range cases {
+		if got := cursorSourceDetected(tc.status); got != tc.want {
+			t.Errorf("%s: detected=%t want %t", tc.name, got, tc.want)
+		}
+	}
 }
