@@ -40,11 +40,14 @@ export function SlackSetupGuide({
     setVerifyError("");
     setResult(null);
     try {
-      const res = await api.verifySlackSetup({
-        channel_id: draft.id,
-        bot_token: botToken,
-        app_token: appToken,
-      });
+      const res = await api.verifySlackSetup(
+        {
+          channel_id: draft.id,
+          bot_token: botToken,
+          app_token: appToken,
+        },
+        draft.target_id,
+      );
       setResult(res);
       if (res.ok && res.bot_name && !(draft.name ?? "").trim() && onFillName) {
         onFillName(res.team ? `${res.bot_name} (${res.team})` : res.bot_name);

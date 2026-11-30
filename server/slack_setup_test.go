@@ -118,4 +118,7 @@ func TestSlackSetupVerifyAndBotInfoEnrichment(t *testing.T) {
 	if memberRouteAllowed(http.MethodPost, "/api/v1/setup/slack/verify") {
 		t.Fatal("POST /api/v1/setup/slack/verify must stay Console-only")
 	}
+	if !fleetOperationAllowed(http.MethodPost, "/api/v1/setup/slack/verify", false) {
+		t.Fatal("POST /api/v1/setup/slack/verify must be fleet-executable for remote saved channels")
+	}
 }

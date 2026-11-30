@@ -76,13 +76,59 @@ describe("SlackSetupGuide", () => {
       await Promise.resolve();
     });
 
-    expect(api.verifySlackSetup).toHaveBeenCalledWith({
-      channel_id: undefined,
-      bot_token: "xoxb-123",
-      app_token: "xapp-123",
-    });
+    expect(api.verifySlackSetup).toHaveBeenCalledWith(
+      {
+        channel_id: undefined,
+        bot_token: "xoxb-123",
+        app_token: "xapp-123",
+      },
+      undefined,
+    );
     expect(onFillName).toHaveBeenCalledWith("AgentMux (AniChikage)");
     expect(container.textContent).toContain("Connected · AgentMux (AniChikage) · Socket Mode ready");
     expect(container.textContent).toContain("files:read");
+  });
+
+  it("forwards draft.target_id when verifying a saved remote channel", async () => {
+    vi.spyOn(api, "verifySlackSetup").mockResolvedValue({
+      ok: true,
+      bot_ok: true,
+      socket_ok: true,
+      bot_name: "RemoteBot",
+      team: "Acme",
+    });
+    await act(async () => {
+      root!.render(
+        <I18nProvider language="en">
+          <SlackSetupGuide
+            draft={{
+              id: "ch-remote",
+              target_id: "ssh-1",
+              type: "slack",
+              name: "Remote Slack",
+              config: { bot_token: "<redacted>", app_token: "<redacted>" },
+            }}
+          />
+        </I18nProvider>,
+      );
+    });
+    const verifyBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("Verify connection"),
+    );
+    expect(verifyBtn).toBeDefined();
+    await act(async () => {
+      verifyBtn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(api.verifySlackSetup).toHaveBeenCalledWith(
+      {
+        channel_id: "ch-remote",
+        bot_token: "<redacted>",
+        app_token: "<redacted>",
+      },
+      "ssh-1",
+    );
   });
 });
