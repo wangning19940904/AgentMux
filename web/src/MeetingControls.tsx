@@ -127,7 +127,9 @@ export function MeetingInvitationOverlay() {
   );
 }
 
-export function MeetingJoinControl() {
+// MeetingJoinControl joins a meeting through one of the given channels, the
+// channels of the page it is on.
+export function MeetingJoinControl({ channels }: { channels: MeetingChannel[] }) {
   const { t } = useI18n();
   const { overview, refresh } = useMeetings();
   const [joinOpen, setJoinOpen] = useState(false);
@@ -137,8 +139,8 @@ export function MeetingJoinControl() {
   const [dialogError, setDialogError] = useState("");
   const [toast, setToast] = useState("");
   const connectedChannels = useMemo(
-    () => overview.channels.filter((channel) => channel.connected),
-    [overview.channels],
+    () => channels.filter((channel) => channel.connected),
+    [channels],
   );
   const selectedChannel = useMemo(
     () => connectedChannels.find((channel) => channelKey(channel) === selectedChannelKey),

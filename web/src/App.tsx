@@ -6,8 +6,6 @@ import {
   Bot,
   Boxes,
   Brain,
-  Cable,
-  CalendarClock,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
@@ -28,7 +26,6 @@ import {
   ShieldCheck,
   Sparkles,
   UsersRound,
-  Video,
   Zap,
 } from "lucide-react";
 import { MeetingInvitationOverlay } from "./MeetingControls";
@@ -40,8 +37,6 @@ import { SETTINGS_SECTIONS, settingsSectionFromHash, type SettingsSection } from
 import { MobileDrawer, MobileTabBar, mobileTabItems } from "./MobileNavigation";
 import { ConnectionBanner } from "./pwa/ConnectionBanner";
 
-const TriggersPanel = lazy(() => import("./panels/connect/TriggersPanel").then((m) => ({ default: m.TriggersPanel })));
-const ConnectPanel = lazy(() => import("./panels/ConnectPanel").then((m) => ({ default: m.ConnectPanel })));
 const SettingsPanel = lazy(() => import("./panels/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
 const RemoteHostsPanel = lazy(() => import("./panels/RemoteHostsPanel").then((m) => ({ default: m.RemoteHostsPanel })));
 import { I18nProvider, Language, ThemeMode, useI18n } from "./i18n";
@@ -109,17 +104,6 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "connectivity",
-    labelKey: "nav.group.connectivity",
-    icon: Cable,
-    items: [
-      { id: "channels", labelKey: "nav.channels", icon: Cable },
-      { id: "schedules", labelKey: "nav.schedules", icon: CalendarClock },
-      { id: "triggers", labelKey: "nav.triggers", icon: Zap },
-      { id: "meetings", labelKey: "nav.meetings", icon: Video },
-    ],
-  },
-  {
     id: "operations",
     labelKey: "nav.group.operations",
     icon: Activity,
@@ -140,6 +124,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon: PanelTop,
     items: [
       { id: "machines", labelKey: "nav.machines", icon: ServerCog },
+      { id: "events", labelKey: "nav.events", icon: Zap },
       { id: "accounts", labelKey: "nav.accounts", icon: UsersRound },
       { id: "settings", labelKey: "nav.settings", icon: Settings },
     ],
@@ -165,9 +150,10 @@ function tabFromHash(): Tab | null {
   if (value === "tools") return "skills";
   // Providers and routing moved to the frameworks; old links land there.
   if (value === "providers" || value === "gateway") return "frameworks";
-  if (value === "connect") return "channels";
-  // Event subscriptions joined the Triggers page as its outbound part.
-  if (value === "subscriptions") return "triggers";
+  // Channels, scheduled tasks, webhooks and meetings belong to an agent and
+  // open from its row; event actions and subscriptions have the Events page.
+  if (["connect", "channels", "schedules", "triggers", "meetings"].includes(value)) return "agents";
+  if (value === "subscriptions") return "events";
   // Tenants are gone; account management took their place.
   if (value === "tenants") return "accounts";
   // The Overview page became the Usage and Health dashboards.
@@ -791,9 +777,6 @@ function Shell({
 				    createRequested={createAgentRequested}
 				    onCreateRequestHandled={handleCreateAgentRequest}
 				  />
-				  {visibleTab === "channels" && <ConnectPanel view="channels" />}
-				  {visibleTab === "schedules" && <ConnectPanel view="schedules" />}
-				  {visibleTab === "triggers" && <TriggersPanel />}
 				  {visibleTab === "machines" && <RemoteHostsPanel />}
                 </>
               )}

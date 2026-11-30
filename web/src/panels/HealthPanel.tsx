@@ -146,7 +146,7 @@ export function HealthPanel() {
       <HealthSection
         id="health-channels" title={t("overview.channelConnections")} hint={t("health.channelsHint")}
         error={channels.error} empty={orderedChannels.length === 0 ? t("overview.noChannelsConfigured") : ""}
-        action={{ href: "#channels", label: t("health.openChannels") }}
+        action={{ href: "#agents", label: t("health.openChannels") }}
       >
         {orderedChannels.map((channel) => {
           const healthy = channelIsHealthy(channel);

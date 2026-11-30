@@ -14,7 +14,7 @@ const STATIC_PANELS: Partial<Record<NavigationTabID, LazyExoticComponent<Compone
   health: lazy(() => loadHealthPanel().then((module) => ({ default: module.HealthPanel }))),
   "machine-status": lazy(() => import("./panels/MachineStatusPanel").then((module) => ({ default: module.MachineStatusPanel }))),
   sessions: lazy(() => import("./panels/SessionsPanel").then((module) => ({ default: module.SessionsPanel }))),
-  meetings: lazy(() => import("./panels/MeetingsPanel").then((module) => ({ default: module.MeetingsPanel }))),
+  events: lazy(() => import("./panels/connect/EventsPanel").then((module) => ({ default: module.EventsPanel }))),
   memory: lazy(() => import("./panels/MemoryPanel").then((module) => ({ default: module.MemoryPanel }))),
   skills: lazy(() => import("./panels/SkillsPanel").then((module) => ({ default: module.SkillsPanel }))),
   mcp: lazy(() => import("./panels/MCPPanel").then((module) => ({ default: module.MCPPanel }))),

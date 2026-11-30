@@ -21,6 +21,7 @@ export function TriggerList({
   help,
   newLabel,
   emptyLabel,
+  newTrigger = {},
   onChanged,
   children,
 }: {
@@ -34,6 +35,9 @@ export function TriggerList({
   newLabel: string;
   // Shown when there is nothing to list, children included.
   emptyLabel?: string;
+  // Fields a new trigger starts with, such as the agent and machine of the
+  // page it is made on; null leaves out the new button.
+  newTrigger?: Partial<Trigger> | null;
   onChanged: () => Promise<unknown>;
   children?: ReactNode;
 }) {
@@ -73,15 +77,17 @@ export function TriggerList({
           <h2>{title}</h2>
           {help && <p className="subtle-copy">{help}</p>}
         </div>
-        <button
-          className="action"
-          onClick={() => setDraft(kinds[0] === "cron"
-            ? { ...EMPTY_TRIGGER }
-            : { ...EMPTY_TRIGGER, kind: kinds[0], cron_expr: undefined })}
-        >
-          <Plus size={16} />
-          {newLabel}
-        </button>
+        {newTrigger && (
+          <button
+            className="action"
+            onClick={() => setDraft(kinds[0] === "cron"
+              ? { ...EMPTY_TRIGGER, ...newTrigger }
+              : { ...EMPTY_TRIGGER, kind: kinds[0], cron_expr: undefined, ...newTrigger })}
+          >
+            <Plus size={16} />
+            {newLabel}
+          </button>
+        )}
       </div>
       <div className="surface-body agent-mini-list">
         {notice && <div className={`session-notice${noticeError ? " error" : ""}`} role={noticeError ? "alert" : "status"}>{notice}</div>}
@@ -97,7 +103,7 @@ export function TriggerList({
             onCancel={() => setDraft(null)}
           />
         )}
-        {loading && <div className="empty-state">{t("common.loading")}</div>}
+        {loading && items.length === 0 && <div className="empty-state">{t("common.loading")}</div>}
         {!loading && items.length === 0 && !children && !draft && emptyLabel && (
           <div className="empty-state">{emptyLabel}</div>
         )}
