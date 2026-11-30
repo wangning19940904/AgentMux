@@ -60,7 +60,7 @@ export const en = {
     "nav.messages": "Messages",
     "nav.superAgents": "Super Agents",
     "nav.work": "Running Work",
-    "nav.network": "Network",
+    "nav.network": "Connections",
     "work.title": "Running Work",
     "work.subtitle": "Every task the agents on every machine have in hand, drawn as a flow: the request, the workers it started, what reached them later and the follow-ups set for it.",
     "work.count.tasks": "{count} tasks in progress",

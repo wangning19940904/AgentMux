@@ -49,9 +49,18 @@ ALTER TABLE mail_messages ADD COLUMN IF NOT EXISTS thread TEXT;
 ALTER TABLE mail_messages ADD COLUMN IF NOT EXISTS kind TEXT;
 ` + networkMailIndex
 
-// migrateNetworkSQLite is the SQLite side of migration 50.
+// networkListenPostgresMigration is migration 54: the network listener's
+// address when the Console turns it on rather than config.toml.
+const networkListenPostgresMigration = `
+ALTER TABLE network_identity ADD COLUMN IF NOT EXISTS listen TEXT;
+`
+
+// migrateNetworkSQLite is the SQLite side of migrations 50 and 54.
 func (s *Store) migrateNetworkSQLite() error {
 	if _, err := s.writer.Exec(networkIdentitySchema); err != nil {
+		return err
+	}
+	if err := s.ensureColumn("network_identity", "listen", "TEXT"); err != nil {
 		return err
 	}
 	for _, column := range []string{"thread", "kind"} {
@@ -67,10 +76,10 @@ func (s *Store) migrateNetworkSQLite() error {
 // network was never used here.
 func (s *Store) GetNetworkIdentity(ctx context.Context) (*core.HubIdentityRecord, error) {
 	var stored core.HubIdentityRecord
-	var name sql.NullString
+	var name, listen sql.NullString
 	var endpoints, created, updated string
-	err := s.db.QueryRowContext(ctx, `SELECT hub_id,name,endpoints,sign_public,sign_private,box_public,box_private,created_at,updated_at
-		FROM network_identity WHERE id=1`).Scan(&stored.HubID, &name, &endpoints, &stored.SignPublic, &stored.SignPrivate,
+	err := s.db.QueryRowContext(ctx, `SELECT hub_id,name,endpoints,listen,sign_public,sign_private,box_public,box_private,created_at,updated_at
+		FROM network_identity WHERE id=1`).Scan(&stored.HubID, &name, &endpoints, &listen, &stored.SignPublic, &stored.SignPrivate,
 		&stored.BoxPublic, &stored.BoxPrivate, &created, &updated)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -78,7 +87,7 @@ func (s *Store) GetNetworkIdentity(ctx context.Context) (*core.HubIdentityRecord
 	if err != nil {
 		return nil, err
 	}
-	stored.Name = name.String
+	stored.Name, stored.Listen = name.String, listen.String
 	if err := json.Unmarshal([]byte(endpoints), &stored.Endpoints); err != nil || stored.Endpoints == nil {
 		stored.Endpoints = []string{}
 	}
@@ -114,6 +123,14 @@ func (s *Store) SetNetworkProfile(ctx context.Context, name string, endpoints []
 	}
 	_, err = s.writer.ExecContext(ctx, `UPDATE network_identity SET name=?, endpoints=?, updated_at=? WHERE id=1`,
 		nullableString(name), string(encoded), formatControlTime(time.Now().UTC()))
+	return err
+}
+
+// SetNetworkListen keeps the network listener's address the Console set;
+// empty turns it off.
+func (s *Store) SetNetworkListen(ctx context.Context, listen string) error {
+	_, err := s.writer.ExecContext(ctx, `UPDATE network_identity SET listen=?, updated_at=? WHERE id=1`,
+		nullableString(listen), formatControlTime(time.Now().UTC()))
 	return err
 }
 

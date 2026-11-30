@@ -12,7 +12,8 @@ import { useI18n } from "./i18n";
 type Icon = typeof LayoutGrid;
 
 export type MobileNavItem<T extends string> = { id: T; labelKey: string; icon: Icon };
-export type MobileNavGroup<T extends string> = { id: string; labelKey: string; icon: Icon; items: MobileNavItem<T>[] };
+// A standalone group is one destination of its own, listed without a heading.
+export type MobileNavGroup<T extends string> = { id: string; labelKey: string; icon: Icon; items: MobileNavItem<T>[]; standalone?: boolean };
 
 // The tab bar shows these destinations, in this order, when they exist.
 export const MOBILE_TAB_IDS = ["agents", "super-agents", "usage", "machines"] as const;
@@ -172,7 +173,7 @@ export function MobileDrawer<T extends string>({
           <nav aria-label={t("nav.primary")}>
             {groups.map((group) => (
               <section key={group.id} className="mobile-drawer-group" aria-label={t(group.labelKey)}>
-                <h2>{t(group.labelKey)}</h2>
+                {!group.standalone && <h2>{t(group.labelKey)}</h2>}
                 {group.items.map(renderItem)}
               </section>
             ))}

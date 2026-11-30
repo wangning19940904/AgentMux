@@ -391,3 +391,12 @@
     gap: 2px;
   }
 }
+
+/* The listener-off notice carries a button to the Hub tab beside its text. */
+.network-listener-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}

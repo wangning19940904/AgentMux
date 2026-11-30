@@ -48,7 +48,7 @@ const SELF_FINGERPRINT = "a3da-jmzs-wodl-nthi-gvom-6j77";
 const hub: NetworkHub = {
   hub_id: SELF, name: "Ning's hub", endpoints: ["https://hub.example.com:8768"], fingerprint: SELF_FINGERPRINT,
   stored_endpoints: ["https://hub.example.com:8768"], configured_endpoints: [],
-  listening: true, listen_address: ":8768", directory: false,
+  listening: true, listen_address: ":8768", stored_listen: ":8768", configured_listen: "", directory: false,
 };
 
 const ownCard: Card = {
@@ -202,17 +202,54 @@ describe("Network page", () => {
   it("says what to set when the hub has no Agent Network", async () => {
     mocked.hubState.mockResolvedValue({ state: "missing" });
     await render();
-    expect(container.textContent).toContain("The Agent Network is not set up on this hub");
+    expect(container.textContent).toContain("Connections are not set up on this hub");
     expect(container.querySelector("pre")?.textContent).toContain("[network]");
     expect(container.querySelector("pre")?.textContent).toContain("listen");
     expect(mocked.cards).not.toHaveBeenCalled();
   });
 
   it("warns when the listener is off but keeps the page usable", async () => {
-    mocked.hubState.mockResolvedValue({ state: "ready", hub: { ...hub, listening: false, listen_address: undefined } });
+    mocked.hubState.mockResolvedValue({ state: "ready", hub: { ...hub, listening: false, listen_address: undefined, stored_listen: "" } });
     await render();
     expect(container.textContent).toContain("The network listener is off");
+    expect(container.textContent).toContain("An administrator can turn it on under Hub.");
+    expect(buttons("Turn on")).toHaveLength(0);
     expect(row("Reviewer").textContent).toContain("Yours");
+  });
+
+  it("lets an administrator turn the listener on from the warning", async () => {
+    vi.mocked(api.authSession).mockResolvedValue(session(true) as never);
+    const off = { ...hub, listening: false, listen_address: undefined, stored_listen: "" };
+    const on = { ...hub, listening: true, listen_address: "[::]:9000", stored_listen: ":9000" };
+    mocked.hubState.mockResolvedValueOnce({ state: "ready", hub: off }).mockResolvedValue({ state: "ready", hub: on });
+    mocked.updateHub.mockResolvedValue(on);
+    await render();
+    await click(button("Turn on"));
+    const form = document.body.querySelector<HTMLElement>('form[aria-label="Network listener"]')!;
+    expect((field("Listen address", form) as HTMLInputElement).value).toBe(":8768");
+    setValue(field("Listen address", form), ":9000");
+    await click(button("Turn on", form));
+    expect(mocked.updateHub).toHaveBeenCalledWith({ listen: ":9000" });
+    expect(container.textContent).toContain("Network listener on at :9000.");
+    expect(container.textContent).not.toContain("The network listener is off");
+    await click(button("Turn off", document.body.querySelector<HTMLElement>('form[aria-label="Network listener"]')!));
+    expect(mocked.updateHub).toHaveBeenLastCalledWith({ listen: "" });
+  });
+
+  it("says why the address set earlier could not be opened", async () => {
+    vi.mocked(api.authSession).mockResolvedValue(session(true) as never);
+    mocked.hubState.mockResolvedValue({ state: "ready", hub: { ...hub, listening: false, listen_address: undefined, listen_error: "address already in use" } });
+    await render();
+    expect(container.textContent).toContain("The network listener could not be opened at :8768: address already in use");
+  });
+
+  it("leaves a listener set in config.toml to the config", async () => {
+    vi.mocked(api.authSession).mockResolvedValue(session(true) as never);
+    mocked.hubState.mockResolvedValue({ state: "ready", hub: { ...hub, stored_listen: "", configured_listen: ":8768" } });
+    await render();
+    await openTab("Hubs");
+    expect(container.textContent).toContain("Set by [network] listen in config.toml.");
+    expect(document.body.querySelector('form[aria-label="Network listener"]')).toBeNull();
   });
 });
 
