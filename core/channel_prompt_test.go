@@ -65,8 +65,33 @@ func TestChannelDefaultMessagePromptMatchesRuntimePrefix(t *testing.T) {
 			t.Fatalf("%s default prompt = %q, want %q", channelType, got, want)
 		}
 	}
+	wantSlack := slackMessagePromptIntro + "\n\n" + channelInteractionContract
+	if got := ChannelDefaultMessagePrompt(Channel{Type: "slack"}); got != wantSlack {
+		t.Fatalf("slack default prompt = %q, want %q", got, wantSlack)
+	}
 	if got := ChannelDefaultMessagePrompt(Channel{Type: "telegram"}); got != "" {
 		t.Fatalf("telegram default prompt = %q, want empty", got)
+	}
+}
+
+func TestChannelMessageForAgentInjectsSlackMetadataAndExtractsText(t *testing.T) {
+	msg := &Message{
+		ID:           "1700.1",
+		ChatID:       "C123",
+		ChatType:     "group",
+		ChannelID:    "ch-slack",
+		UserID:       "U_ALICE",
+		Text:         "check the build",
+		MentionedBot: true,
+		Platform:     "slack",
+		Project:      "channel:ch-slack",
+	}
+	got := channelMessageForAgent(Channel{Type: "slack"}, msg)
+	if got == msg || !strings.HasPrefix(got.Text, slackMessagePromptIntro) {
+		t.Fatalf("slack prompt = %q", got.Text)
+	}
+	if extracted := ChannelPromptUserText(got.Text); extracted != "check the build" {
+		t.Fatalf("ChannelPromptUserText = %q, want %q", extracted, "check the build")
 	}
 }
 

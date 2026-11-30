@@ -36,6 +36,7 @@ type Message struct {
 	// value means Text is also suitable for display; an empty value is valid.
 	DisplayText *string
 	Images      [][]byte
+	Attachments []AgentAttachment
 	Timestamp   time.Time
 	// Mention metadata is populated by platforms that can distinguish group
 	// messages and bot mentions, such as Feishu/Lark.

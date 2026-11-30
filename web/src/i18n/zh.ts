@@ -2080,6 +2080,7 @@ export const zh: Record<keyof typeof en, string> = {
     "connect.cfgAppId": "App ID",
     "connect.cfgAppSecret": "App Secret",
     "connect.exclusiveConnectionHint": "启用时，会先停用本机和已信任远端中使用同一 App 的旧连接。",
+    "connect.slackSetupHint": "请在 Slack App 中开启 Socket Mode 和 Interactivity，并按需授予 chat:write、app_mentions:read、im:history、channels:history、groups:history、reactions:write、files:read、files:write 权限。",
     "connect.cfgBotToken": "Bot Token",
     "connect.cfgClientId": "Client ID",
     "connect.cfgClientSecret": "Client Secret",

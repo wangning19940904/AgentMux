@@ -157,7 +157,8 @@ func (e *Engine) controlQueuedTask(ctx context.Context, rt *channelRuntime, msg 
 	go e.refreshQueueCards(rt, item)
 	steerCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	input := channelMessageForAgent(rt.channel, item.msg)
-	err := session.Steer(steerCtx, input.Text)
+	steerText := promptWithAttachmentReferences(input.Text, input.Attachments, true)
+	err := session.Steer(steerCtx, steerText)
 	cancel()
 	rt.controlMu.Lock()
 	var rejected *SteerRejectedError

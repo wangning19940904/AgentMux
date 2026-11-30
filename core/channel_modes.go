@@ -105,7 +105,7 @@ func (rt *channelRuntime) conversationMode(ctx context.Context, msg *Message) (s
 
 // Routing locks cover only admission and group birth, never an agent turn.
 func (rt *channelRuntime) resolveChannelRoute(ctx context.Context, msg *Message) error {
-	if msg.ConversationKey != "" || !isFeishuLikeChannel(rt.channel.Type) || msg.MeetingID != "" || msg.LogOnly {
+	if msg.ConversationKey != "" || !SupportsRichChannelFeatures(rt.channel.Type) || msg.MeetingID != "" || msg.LogOnly {
 		msg.ConversationKey = ResolveConversationKey(msg)
 		return nil
 	}
@@ -291,7 +291,7 @@ func (e *Engine) handleConversationMode(ctx context.Context, rt *channelRuntime,
 	if msg.ConversationModeAction == nil && text != "/mode" && !strings.HasPrefix(text, "/mode ") {
 		return false
 	}
-	if !isFeishuLikeChannel(rt.channel.Type) {
+	if !SupportsRichChannelFeatures(rt.channel.Type) {
 		_ = rt.platform.Reply(ctx, msg, "此渠道暂不支持切换会话模式。")
 		return true
 	}

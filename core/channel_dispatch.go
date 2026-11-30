@@ -204,9 +204,9 @@ func (e *Engine) handleChannelMessageDirect(ctx context.Context, msg *Message, d
 		}
 	}
 	mode, ok := channelReplyMode(rt.channel)
-	if CodexRemoteControlEnabled(rt.channel) && data["task_id"] != "" && isFeishuLikeChannel(rt.channel.Type) {
+	if CodexRemoteControlEnabled(rt.channel) && data["task_id"] != "" && SupportsRichChannelFeatures(rt.channel.Type) {
 		// Codex remote-control tasks always use one durable status card in
-		// Feishu/Lark. The classic reply_mode remains unchanged for ordinary
+		// rich channels. The classic reply_mode remains unchanged for ordinary
 		// channels and runtime/model control messages.
 		mode, ok = ReplyModeStreamCard, true
 	}
@@ -228,7 +228,7 @@ func (e *Engine) handleChannelMessageDirect(ctx context.Context, msg *Message, d
 	}
 
 	var deliveryErr error
-	answer, _ := e.streamTurn(ctx, sess, agentMsg.Text, func(text string) {
+	answer, _ := e.streamChannelTurn(ctx, sess, agentMsg, func(text string) {
 		if err := rt.platform.Reply(ctx, msg, text); err != nil {
 			deliveryErr = err
 			e.log.Error("channel reply", "channel", rt.channel.Name, "err", err)
@@ -311,6 +311,9 @@ func (rt *channelRuntime) storePendingInitialTurn(msg *Message, requiredSetting 
 		for i, image := range msg.Images {
 			clone.Images[i] = append([]byte(nil), image...)
 		}
+	}
+	if len(msg.Attachments) > 0 {
+		clone.Attachments = append([]AgentAttachment(nil), msg.Attachments...)
 	}
 	clone.RuntimeSettingsAction = nil
 	clone.AgentInteractionAction = nil
@@ -438,7 +441,9 @@ func channelReplyScope(ch Channel) string {
 
 func channelReplyMode(ch Channel) (string, bool) {
 	switch strings.TrimSpace(ch.Config[ChannelConfigReplyMode]) {
-	case "", ReplyModeStreamMessage:
+	case "":
+		return DefaultReplyModeFor(ch.Type), true
+	case ReplyModeStreamMessage:
 		return ReplyModeStreamMessage, true
 	case ReplyModeStreamCard:
 		return ReplyModeStreamCard, true
@@ -448,7 +453,7 @@ func channelReplyMode(ch Channel) (string, bool) {
 }
 
 func channelAckReactionEnabled(ch Channel) bool {
-	if !isFeishuLikeChannel(ch.Type) {
+	if !SupportsRichChannelFeatures(ch.Type) {
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(ch.Config[ChannelConfigAckReaction])) {
@@ -462,7 +467,7 @@ func channelAckReactionEnabled(ch Channel) bool {
 func chooseAckReactionEmoji(ch Channel) string {
 	raw := strings.TrimSpace(ch.Config[ChannelConfigAckReactionEmojis])
 	if raw == "" {
-		raw = DefaultAckReactionEmojis
+		raw = DefaultAckReactionEmojisFor(ch.Type)
 	}
 	parts := strings.Split(raw, ",")
 	emojis := make([]string, 0, len(parts))

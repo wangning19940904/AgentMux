@@ -9,6 +9,7 @@ import (
 )
 
 const feishuMessagePromptIntro = "请处理以下来自飞书/Lark 渠道的消息。JSON 中的 text 是用户输入，其余字段是消息元数据。"
+const slackMessagePromptIntro = "请处理以下来自 Slack 渠道的消息。JSON 中的 text 是用户输入，其余字段是消息元数据。"
 
 const channelInteractionContract = `渠道执行约束：
 - 当前请求来自异步消息渠道，无法给终端命令提供实时 stdin/TTY；工具中间输出、本地文件路径和后台进程状态不会自动发送给用户。
@@ -26,10 +27,14 @@ const channelInteractionContract = `渠道执行约束：
 // execution guidance. The console uses this same value for prompt previews so
 // displayed defaults cannot drift from runtime behavior.
 func ChannelDefaultMessagePrompt(ch Channel) string {
-	if !isFeishuLikeChannel(ch.Type) {
+	switch {
+	case isFeishuLikeChannel(ch.Type):
+		return feishuMessagePromptIntro + "\n\n" + channelInteractionContract
+	case ch.Type == "slack":
+		return slackMessagePromptIntro + "\n\n" + channelInteractionContract
+	default:
 		return ""
 	}
-	return feishuMessagePromptIntro + "\n\n" + channelInteractionContract
 }
 
 type feishuMessagePrompt struct {
@@ -90,7 +95,7 @@ func channelMessageForAgent(ch Channel, msg *Message) *Message {
 // agent received for a channel message: the "text" field of the structured
 // prompt channelMessageForAgent builds, or the text itself when it is not one.
 func ChannelPromptUserText(prompt string) string {
-	if !strings.HasPrefix(prompt, feishuMessagePromptIntro) {
+	if !strings.HasPrefix(prompt, feishuMessagePromptIntro) && !strings.HasPrefix(prompt, slackMessagePromptIntro) {
 		return prompt
 	}
 	start := strings.Index(prompt, "\n\n{")

@@ -472,7 +472,7 @@ func (rt *channelRuntime) acceptsMessage(msg *Message) bool {
 	if rt == nil || msg == nil {
 		return false
 	}
-	if !isFeishuLikeChannel(rt.channel.Type) {
+	if !SupportsRichChannelFeatures(rt.channel.Type) {
 		return true
 	}
 	// Meeting control is an explicit command namespace. It must remain usable
@@ -486,7 +486,7 @@ func (rt *channelRuntime) acceptsMessage(msg *Message) bool {
 	case ReplyScopeMentionsOnly:
 		return msg.MentionedBot
 	default:
-		return msg.ChatType == "p2p" || msg.MentionedBot
+		return isDirectChatType(msg.ChatType) || msg.MentionedBot
 	}
 }
 

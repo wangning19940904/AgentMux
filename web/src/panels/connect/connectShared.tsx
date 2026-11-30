@@ -37,6 +37,18 @@ export const FEISHU_DEFAULTS = {
   turn_timeout_minutes: "720",
 };
 
+export const SLACK_DEFAULTS = {
+  max_queue: "20",
+  reply_scope: "dm_and_mentions",
+  reply_mode: "stream_card",
+  ack_reaction_enabled: "true",
+  ack_reaction_emojis: "eyes",
+  codex_control_enabled: "false",
+  codex_max_queue: "20",
+  codex_turn_timeout_minutes: "720",
+  turn_timeout_minutes: "720",
+};
+
 export const FEISHU_REPLY_SCOPES = [
   { value: "dm_and_mentions", labelKey: "connect.replyScopeDmMentions" },
   { value: "all", labelKey: "connect.replyScopeAll" },
@@ -144,8 +156,10 @@ export function preferredDefaultPlatform(platforms: string[]) {
   return platforms[0] ?? "feishu";
 }
 
-export function defaultChannelConfig(type: string) {
-	return type === "feishu" || type === "lark" ? { ...FEISHU_DEFAULTS } : {};
+export function defaultChannelConfig(type: string): Record<string, string> {
+	if (type === "feishu" || type === "lark") return { ...FEISHU_DEFAULTS };
+	if (type === "slack") return { ...SLACK_DEFAULTS };
+	return {};
 }
 
 export function configValue(config: Record<string, string>, key: string, fallback: string) {
@@ -177,6 +191,8 @@ export function platformLabel(platform: string) {
       return "Feishu";
     case "lark":
       return "Lark";
+    case "slack":
+      return "Slack";
     default:
       return platform;
   }

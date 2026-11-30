@@ -656,7 +656,7 @@ func normalizeChannelConfig(ch *core.Channel) error {
 	ch.Config["max_queue"] = strconv.Itoa(maxQueue)
 	ch.Config[core.ChannelConfigCodexMaxQueue] = strconv.Itoa(maxQueue)
 	ch.Config[core.ChannelConfigCodexTurnTimeout] = ch.Config[core.ChannelConfigTurnTimeout]
-	if ch.Type != "feishu" && ch.Type != "lark" {
+	if !core.SupportsRichChannelFeatures(ch.Type) {
 		return nil
 	}
 	for _, setting := range []struct {
@@ -686,7 +686,7 @@ func normalizeChannelConfig(ch *core.Channel) error {
 
 	mode := strings.TrimSpace(ch.Config[core.ChannelConfigReplyMode])
 	if mode == "" {
-		mode = core.ReplyModeStreamMessage
+		mode = core.DefaultReplyModeFor(ch.Type)
 	}
 	switch mode {
 	case core.ReplyModeStreamMessage, core.ReplyModeStreamCard:
@@ -710,9 +710,13 @@ func normalizeChannelConfig(ch *core.Channel) error {
 
 	emojis := cleanCommaList(ch.Config[core.ChannelConfigAckReactionEmojis])
 	if emojis == "" {
-		emojis = core.DefaultAckReactionEmojis
+		emojis = core.DefaultAckReactionEmojisFor(ch.Type)
 	}
 	ch.Config[core.ChannelConfigAckReactionEmojis] = emojis
+
+	if ch.Type != "feishu" && ch.Type != "lark" {
+		return nil
+	}
 
 	wakeWords, err := core.NormalizeMeetingVoiceWakeWords(ch.Config[core.ChannelConfigMeetingWakeWords])
 	if err != nil {
