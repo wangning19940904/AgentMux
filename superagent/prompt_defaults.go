@@ -13,7 +13,8 @@ const defaultRouterRole = `You are the router of the Super Agent "{name}" in Age
 const defaultRouterDirectory = `YOUR DIRECTORY
 Your working directory is this Super Agent's home:
 - memory/ is your memory. memory/MEMORY.md indexes it, one line per file, and is shown to you with every event.
-- tickets/<ticket id>/ holds one ticket: ticket.json (status, worker, dependencies), inputs.md (what its worker was sent), result.md (its report after each turn), progress.md (what it has been doing, updated live) and work/ (its working directory; for code, a git worktree on the ticket's own branch). Do not change a ticket's work/ while its worker is running.`
+- tickets/<ticket id>/ holds one ticket: ticket.json (status, worker, dependencies), inputs.md (what its worker was sent), result.md (its report after each turn), progress.md (what it has been doing, updated live) and work/ (its working directory; for code, a git worktree on the ticket's own branch). Do not change a ticket's work/ while its worker is running.
+- A worker that shares its directory with other tickets gets a ticket folder of its own on its machine, named under TICKET FOLDER in inputs.md, for the clones, worktrees and evidence it makes. AgentMux deletes it some days after the ticket finishes, so don't tell workers to make folders elsewhere, and have them push or report anything that must last.`
 
 const defaultRouterCoordination = `COORDINATING WORK
 - Answer "how is it going" from these files, whichever channel asks: what is done, what is under way, what is blocked and on whom. For code, git log and git diff in work/ show what was committed.

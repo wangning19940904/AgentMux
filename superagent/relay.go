@@ -51,6 +51,8 @@ func RelayAllowed(method, path string) bool {
 		"GET " + frameworkHealthPath,
 		"POST " + hostedWorkersPath,
 		"POST " + hostedWorkersRemovePath,
+		"POST " + ticketFolderPath,
+		"POST " + ticketFolderRemovePath,
 		"POST " + steerPath,
 		"POST " + DispatchStartPath,
 		"POST " + DispatchReadPath,

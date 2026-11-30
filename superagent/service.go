@@ -174,6 +174,9 @@ type Service struct {
 	suspects   map[string]time.Time
 	// worktreesSwept is when finished Tickets' worktrees were last looked at.
 	worktreesSwept time.Time
+	// foldersSweeping is set while finished Tickets' folders are being
+	// removed, which runs beside the routing pass; see ticket_folders.go.
+	foldersSweeping bool
 	// reportsMu makes sending one agent's daily report one step, and
 	// reportsScanned is when the agents' report times were last checked;
 	// see daily_report.go.
@@ -1498,6 +1501,11 @@ func (s *Service) runTicket(runCtx, ctx context.Context, agent core.SuperAgent, 
 	}
 	if err != nil {
 		s.log.Warn("place super agent ticket", "ticket", ticketID, "err", err)
+	}
+	// The note goes with this turn only: the worker keeps it in its
+	// conversation, and a later turn needs it again only for a new folder.
+	if note := s.ensureTicketFolder(ctx, ticket); note != "" {
+		input = note + "\n---\n\n" + input
 	}
 	s.appendTicketLog(ticket, ticketInputsFile, input)
 	startedAt := s.now().UTC()

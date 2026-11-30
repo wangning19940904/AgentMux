@@ -17,6 +17,9 @@ GET /api/v1/frameworks/health
 # Hosted workers on the other machine.
 POST /api/v1/super-agents/workers/launch
 POST /api/v1/super-agents/workers/release
+# A Ticket's own folder on the worker's machine, made and later removed.
+POST /api/v1/super-agents/workers/ticket-folder
+POST /api/v1/super-agents/workers/ticket-folder/remove
 
 # A worker's helpers (superagent/dispatch.go): a worker on one machine starts
 # and reads helpers for its Ticket on the agent's machine.

@@ -93,6 +93,8 @@ func (s *Server) registerSuperAgentRoutes() {
 	// Workers this machine keeps for agents that live on another machine.
 	s.mux.HandleFunc("POST /api/v1/super-agents/workers/launch", s.handleHostedWorkerLaunch)
 	s.mux.HandleFunc("POST /api/v1/super-agents/workers/release", s.handleHostedWorkerRelease)
+	s.mux.HandleFunc("POST /api/v1/super-agents/workers/ticket-folder", s.handleTicketFolder)
+	s.mux.HandleFunc("POST /api/v1/super-agents/workers/ticket-folder/remove", s.handleTicketFolderRemove)
 	s.mux.HandleFunc("GET /api/v1/super-agents/workers/tools", func(w http.ResponseWriter, _ *http.Request) {
 		if !s.requireSuperAgents(w) {
 			return
@@ -756,6 +758,42 @@ func (s *Server) handleHostedWorkerRelease(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"removed": removed})
+}
+
+// handleTicketFolder makes a Ticket's own folder here for an agent on this
+// machine or another, which reaches it like handleHostedWorkerLaunch.
+func (s *Server) handleTicketFolder(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperAgents(w) {
+		return
+	}
+	request, ok := decodeJSON[superagent.TicketFolderRequest](w, r)
+	if !ok {
+		return
+	}
+	path, err := s.superAgents.TicketFolder(r.Context(), request)
+	if err != nil {
+		writeHostedWorkerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, superagent.TicketFolderAnswer{Path: path})
+}
+
+// handleTicketFolderRemove removes a finished Ticket's folder here after
+// archiving what existed only there.
+func (s *Server) handleTicketFolderRemove(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperAgents(w) {
+		return
+	}
+	request, ok := decodeJSON[superagent.TicketFolderRequest](w, r)
+	if !ok {
+		return
+	}
+	removal, err := s.superAgents.RemoveTicketFolder(r.Context(), request)
+	if err != nil {
+		writeHostedWorkerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, removal)
 }
 
 func writeHostedWorkerError(w http.ResponseWriter, err error) {
