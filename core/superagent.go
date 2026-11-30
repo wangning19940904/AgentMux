@@ -110,7 +110,7 @@ type SuperAgentProgress struct {
 	ChannelID string `json:"channel_id"`
 	ChatID    string `json:"chat_id"`
 	// RequestID is the person's message, which carries the reaction.
-	RequestID  string `json:"request_id"`
+	RequestID string `json:"request_id"`
 	// ThreadID is the thread root when outbound replies must target a parent
 	// message distinct from RequestID (for example Slack thread replies).
 	ThreadID   string `json:"thread_id,omitempty"`
@@ -243,6 +243,11 @@ type SuperAgent struct {
 	// Dispatch lets a Ticket's worker hand sub-tasks to other workers on the
 	// roster and read their results, within the host's limits. Off by default.
 	Dispatch bool `json:"dispatch,omitempty"`
+
+	// A2A publishes the agent over the A2A protocol at its card's address on
+	// the hub's network listener (core/a2a.go). The hub generates the address
+	// and the A2A Agent Card; callers need a key the owner issued.
+	A2A bool `json:"a2a,omitempty"`
 
 	// DailyReport has the brain write a short report of the day once a day.
 	// Nil or not enabled sends none.

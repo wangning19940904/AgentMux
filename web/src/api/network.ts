@@ -95,6 +95,47 @@ export type Card = PublicCard & {
   // agent:<handle>@<hub id>, or person:<handle>@<hub id>.
   address: string;
   mine: boolean;
+  // The card's A2A address as its owner sees it; only on an agent card the
+  // viewer owns (server.networkCardA2A).
+  a2a?: CardA2A;
+};
+
+// server.networkCardA2A. problem names why there is no address.
+export type A2AProblem = "listener_off" | "loopback_only" | "no_lan_address";
+export type CardA2A = {
+  enabled: boolean;
+  url?: string;
+  agent_card_url?: string;
+  // false for an address on the hub machine's local network.
+  public: boolean;
+  problem?: A2AProblem | string;
+};
+
+// core.A2AKey: lets one caller reach one card's agent over A2A.
+export type A2AKey = {
+  id: string;
+  card_id: string;
+  name: string;
+  grant: "ask" | "delegate" | string;
+  hint: string;
+  created_by?: string;
+  created_at: string;
+  last_used_at?: string;
+  revoked_at?: string;
+};
+
+// GET /cards/{id}/a2a
+export type CardA2AState = { a2a: CardA2A; keys: A2AKey[] | null };
+
+// POST /cards/{id}/a2a/keys: the secret is shown once and never again.
+export type IssuedA2AKey = { key: A2AKey; secret: string };
+
+// GET /contact-suggestions?subject=: what a card editor can fill in from the
+// agent's own channels (server.subjectSuggestions).
+export type ContactSuggestion = CardContact & { from: string };
+export type SubjectSuggestions = {
+  contacts: ContactSuggestion[] | null;
+  a2a?: { enabled: boolean; base?: string; public: boolean; problem?: A2AProblem | string };
 };
 
 // core.CardDocument: a card as it is shared, signed by its hub.
@@ -521,6 +562,12 @@ export const networkAPI = {
   updateCard: (cardID: string, input: CardInput) => call<Card>("PUT", `${BASE}/cards/${id(cardID)}`, input),
   deleteCard: (cardID: string) => call<unknown>("DELETE", `${BASE}/cards/${id(cardID)}`),
   shareCard: (cardID: string) => call<CardShare>("GET", `${BASE}/cards/${id(cardID)}/share`),
+  cardA2A: (cardID: string) => call<CardA2AState>("GET", `${BASE}/cards/${id(cardID)}/a2a`),
+  issueA2AKey: (cardID: string, input: { name: string; grant: string }) =>
+    call<IssuedA2AKey>("POST", `${BASE}/cards/${id(cardID)}/a2a/keys`, input),
+  revokeA2AKey: (cardID: string, keyID: string) => call<unknown>("DELETE", `${BASE}/cards/${id(cardID)}/a2a/keys/${id(keyID)}`),
+  contactSuggestions: (subject: string) =>
+    call<SubjectSuggestions>("GET", `${BASE}/contact-suggestions?subject=${encodeURIComponent(subject)}`),
 
   importCard: (pasted: CardImport) => call<CardImportResult>("POST", `${BASE}/cards/import`, pasted),
   remoteCards: () => call<RemoteCard[] | null>("GET", `${BASE}/remote-cards`).then(list),

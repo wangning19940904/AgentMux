@@ -158,6 +158,45 @@
   border-radius: 8px;
 }
 
+.network-form-row > .source-badge {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.network-a2a,
+.network-suggestions {
+  display: grid;
+  gap: 4px;
+}
+
+.network-a2a small a {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+}
+
+.network-a2a-note {
+  margin: 0;
+}
+
+.network-a2a-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.network-fieldset legend {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.network-fieldset code {
+  overflow-wrap: anywhere;
+}
+
 .network-check {
   display: inline-flex;
   gap: 6px;

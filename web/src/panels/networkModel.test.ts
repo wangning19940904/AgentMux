@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Card, CardDocument, DirectoryResult, Peer, RemoteCard } from "../api/network";
 import {
+  a2aAddress,
   cardFormFrom,
   cardFormProblem,
   cardInputFrom,
@@ -22,6 +23,9 @@ import {
   remoteParty,
   sha256,
   suggestHandle,
+  unusedSuggestions,
+  withKind,
+  withSuggestions,
 } from "./networkModel";
 import { networkEn, networkZh, translateNetwork } from "./networkText";
 
@@ -208,6 +212,34 @@ describe("card form", () => {
     const input = cardInputFrom(form);
     expect(input.skills.map((skill) => skill.id)).toEqual(["review", "review-2"]);
     expect(input.skills[0].tags).toEqual(["a", "b", "c"]);
+  });
+
+  it("leaves the hub's A2A address out of the form but keeps one the owner typed", () => {
+    const existing = card({
+      contacts: [
+        { kind: "agentmux", value: "agent:reviewer@hx", audience: "agents" },
+        { kind: "a2a", value: "http://192.168.1.20:8768/a2a/reviewer", audience: "agents" },
+        { kind: "a2a", value: "https://other.example/agents/reviewer", audience: "agents" },
+      ],
+    });
+    expect(cardFormFrom(existing).contacts).toEqual([{ kind: "a2a", value: "https://other.example/agents/reviewer", audience: "agents" }]);
+    expect(a2aAddress("http://192.168.1.20:8768/", "reviewer")).toBe("http://192.168.1.20:8768/a2a/reviewer");
+    expect(a2aAddress("", "reviewer")).toBe("");
+  });
+
+  it("fills contact methods in from the agent's channels", () => {
+    const suggestions = [
+      { kind: "email", value: "bot@example.com", audience: "agents" },
+      { kind: "feishu_bot", value: "https://applink.feishu.cn/client/bot/open?appId=cli_1", audience: "people" },
+    ];
+    const typed = [{ kind: "email", value: "BOT@example.com", audience: "people" }];
+    expect(withSuggestions(typed, suggestions)).toEqual([typed[0], { kind: "feishu_bot", value: suggestions[1].value, audience: "people" }]);
+    expect(unusedSuggestions(typed, suggestions)).toEqual([suggestions[1]]);
+    // Picking a kind fills an empty address, and never one already typed.
+    const rows = [{ kind: "a2a", value: "", audience: "agents" }, { kind: "email", value: "x@y.z", audience: "people" }];
+    expect(withKind(rows, 0, "feishu_bot", suggestions)[0]).toEqual({ kind: "feishu_bot", value: suggestions[1].value, audience: "people" });
+    expect(withKind(rows, 1, "feishu_bot", suggestions)[1]).toEqual({ kind: "feishu_bot", value: "x@y.z", audience: "people" });
+    expect(withKind(typed.concat([{ kind: "a2a", value: "", audience: "agents" }]), 1, "email", suggestions)[1].value).toBe("");
   });
 });
 
