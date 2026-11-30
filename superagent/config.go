@@ -318,8 +318,8 @@ func validateSource(source core.SuperAgentSource) error {
 	// A wildcard is only reasonable where the platform already limits who can
 	// reach the bot. Anyone can comment on a public repository or send an email,
 	// and a document watcher would be triggered by its own workers' edits.
-	if slices.Contains(source.AllowedActors, "*") && source.Kind != core.SuperAgentSourceFeishuMessage {
-		return errors.New(`"*" is only allowed for Feishu messages; list the allowed senders`)
+	if slices.Contains(source.AllowedActors, "*") && !isChatMessageSource(source.Kind) {
+		return errors.New(`"*" is only allowed for Feishu or Slack messages; list the allowed senders`)
 	}
 	keys, err := requiredConfig(source)
 	if err != nil {
@@ -337,7 +337,7 @@ func validateSource(source core.SuperAgentSource) error {
 // Source that polls signs in with its token and has no webhook to verify.
 func requiredConfig(source core.SuperAgentSource) ([]string, error) {
 	switch source.Kind {
-	case core.SuperAgentSourceFeishuMessage:
+	case core.SuperAgentSourceFeishuMessage, core.SuperAgentSourceSlackMessage:
 		return []string{"channel_id"}, nil
 	case core.SuperAgentSourceFeishuDoc:
 		return []string{"channel_id", "documents"}, nil

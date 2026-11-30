@@ -126,3 +126,39 @@ func TestReplyImageAndFileUseUploadV2(t *testing.T) {
 		t.Fatalf("uploads = %+v", fake.uploads)
 	}
 }
+
+func TestSuperAgentProgressEmojiMappingAndStatelessReaction(t *testing.T) {
+	fake := &fakeSlackAPI{}
+	platform := newTestPlatform(t, fake)
+
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{"OnIt", "hourglass_flowing_sand"},
+		{"Alarm", "warning"},
+		{"DONE", "white_check_mark"},
+		{"CrossMark", "x"},
+	}
+	for _, tc := range cases {
+		if got := normalizeSlackEmoji(tc.input); got != tc.want {
+			t.Errorf("normalizeSlackEmoji(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+
+	// Encoded message ref must work without ChatID or msgChats cache (post-restart).
+	refMsg := &core.Message{ID: "slackmsg:C99:1700.99", SourceMessageID: "slackmsg:C99:1700.99"}
+	reactionID, err := platform.AddReaction(context.Background(), refMsg, "OnIt")
+	if err != nil || reactionID != "hourglass_flowing_sand" {
+		t.Fatalf("AddReaction = %q, %v", reactionID, err)
+	}
+	if err := platform.DeleteReaction(context.Background(), refMsg, reactionID); err != nil {
+		t.Fatalf("DeleteReaction: %v", err)
+	}
+	if len(fake.addedRx) != 1 || fake.addedRx[0].channel != "C99" || fake.addedRx[0].ts != "1700.99" || fake.addedRx[0].name != "hourglass_flowing_sand" {
+		t.Fatalf("addedRx = %+v", fake.addedRx)
+	}
+	if len(fake.removedRx) != 1 || fake.removedRx[0].channel != "C99" || fake.removedRx[0].ts != "1700.99" || fake.removedRx[0].name != "hourglass_flowing_sand" {
+		t.Fatalf("removedRx = %+v", fake.removedRx)
+	}
+}

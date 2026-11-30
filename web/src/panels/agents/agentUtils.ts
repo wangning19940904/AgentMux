@@ -183,7 +183,7 @@ export function agentChannels(agent: SuperAgent | undefined, channels: Channel[]
   if (!agent) return result;
   const targetID = resourceTargetID(agent);
   const named = new Set(agent.sources
-    .filter((source) => source.kind === "feishu_message" || source.kind === "feishu_doc" || source.kind === "channel")
+    .filter((source) => source.kind === "feishu_message" || source.kind === "feishu_doc" || source.kind === "slack_message" || source.kind === "channel")
     .map((source) => source.config?.channel_id?.trim())
     .filter(Boolean));
   for (const channel of channels) {

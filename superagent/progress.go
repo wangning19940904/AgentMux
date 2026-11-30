@@ -132,7 +132,9 @@ func (s *Service) openProgress(ctx context.Context, agent core.SuperAgent, trigg
 		return false
 	}
 	progress := &core.SuperAgentProgress{
-		Style: style, ChannelID: target.ChannelID, ChatID: target.ChatID, RequestID: target.MessageID,
+		Style: style, ChannelID: target.ChannelID, ChatID: target.ChatID,
+		RequestID: chatReactionMessageID(trigger.SourceKind, target.ChatID, target.MessageID),
+		ThreadID:  target.ThreadID,
 	}
 	trigger.Progress = progress
 	if style == core.SuperAgentProgressReaction {
@@ -147,7 +149,7 @@ func (s *Service) openProgress(ctx context.Context, agent core.SuperAgent, trigg
 	progress.Header = truncateRunes(strings.TrimSpace(reply), maxChatReplyRunes-1000)
 	phase, status := s.describeProgress(ctx, tickets)
 	text := progressText(progress.Header, status, "")
-	id, err := s.progress.PostChatStatus(ctx, target.ChannelID, target.ChatID, target.MessageID, text, style == core.SuperAgentProgressCard)
+	id, err := s.progress.PostChatStatus(ctx, target.ChannelID, target.ChatID, target.threadTarget(), text, style == core.SuperAgentProgressCard)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.log.Warn("super agent could not post its progress; it shows only a reaction", "trigger", trigger.ID, "err", err)
@@ -240,7 +242,10 @@ func (s *Service) requestOpen(ctx context.Context, agentID, threadKey, request, 
 	return false
 }
 
-var atMention = regexp.MustCompile(`<at\b[^>]*>([^<]*)</at>`)
+var (
+	atMention      = regexp.MustCompile(`<at\b[^>]*>([^<]*)</at>`)
+	slackAtMention = regexp.MustCompile(`<@([A-Z0-9]+)(?:\|([^>]+))?>`)
+)
 
 // noteProgress shows what the brain said about a request in its status
 // message instead of sending it. It reports false when the request has no
@@ -253,7 +258,18 @@ func (s *Service) noteProgress(ctx context.Context, request, text string) bool {
 		return false
 	}
 	// A status message notifies nobody, so a mention in it is only a name.
-	text = oneLine(atMention.ReplaceAllString(text, "@$1"), maxNoteRunes)
+	text = atMention.ReplaceAllString(text, "@$1")
+	text = slackAtMention.ReplaceAllStringFunc(text, func(match string) string {
+		parts := slackAtMention.FindStringSubmatch(match)
+		if len(parts) >= 3 && parts[2] != "" {
+			return "@" + parts[2]
+		}
+		if len(parts) >= 2 && parts[1] != "" {
+			return "@" + parts[1]
+		}
+		return match
+	})
+	text = oneLine(text, maxNoteRunes)
 	if text == "" {
 		return false
 	}
@@ -479,7 +495,7 @@ func (s *Service) editRefused(progress *core.SuperAgentProgress, err error) bool
 // and spends the old message's last edit, when it has one, on saying so.
 func (s *Service) moveStatus(ctx context.Context, progress *core.SuperAgentProgress, status, notes string) (bool, string) {
 	text := progressText("", status, notes)
-	id, err := s.progress.PostChatStatus(ctx, progress.ChannelID, progress.ChatID, progress.RequestID, text, false)
+	id, err := s.progress.PostChatStatus(ctx, progress.ChannelID, progress.ChatID, firstNonEmpty(progress.ThreadID, progress.RequestID), text, false)
 	if err != nil {
 		return s.editRefused(progress, err), ""
 	}

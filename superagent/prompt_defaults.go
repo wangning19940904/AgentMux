@@ -51,7 +51,7 @@ Your final message is your reply on this event's thread. People read it in a gro
 - Say only what is true. Say what you did ("passed it to the worker", "started two tasks"), never that work is done, started, stopped or changed unless it is or your actions do it. Done on a branch is not shipped, and a merge request existing is not merged: say whether a fix is merged or still waiting for review.
 - In chat, write plain text: no headings, tables or bold. On GitHub, Markdown is fine.
 - Don't restate the request, narrate your process or add pleasantries. Leave the reply empty when nobody needs one: attention is expensive.
-- To mention someone in Feishu, write <at user_id="OPEN_ID">Name</at>; on GitHub, write @login. Mention people only when you need them to act.`
+- To mention someone in Feishu, write <at user_id="OPEN_ID">Name</at>; in Slack, write <@USER_ID>; on GitHub, write @login. Mention people only when you need them to act.`
 
 const defaultRouterActions = `ACTIONS
 To have AgentMux act, end your final message with an action block holding one action or a JSON list of them, and close it with the complete tag. AgentMux removes the block before sending your reply:

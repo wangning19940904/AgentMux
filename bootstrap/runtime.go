@@ -147,6 +147,8 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	// default, when it only counts running turns.
 	engine.SetTurnScheduler(srv.TurnScheduler())
 	feishuAPI := &superagent.FeishuAPI{Channels: st.GetChannel, Grants: st}
+	slackAPI := &superagent.SlackAPI{Channels: st.GetChannel}
+	chatDirectory := &superagent.ChatDirectory{Channels: st.GetChannel, Feishu: feishuAPI, Slack: slackAPI}
 	// Push notifications: agents waiting for a person, and Tickets that
 	// finished or failed. A nil push service passes both through unchanged.
 	var superAgentStore superagent.Store = st
@@ -164,8 +166,9 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		Mail:             &superagent.IMAPClient{},
 		GitHub:           &superagent.GitHubClient{},
 		Docs:             feishuAPI,
-		Directory:        feishuAPI,
+		Directory:        chatDirectory,
 		Scopes:           feishuAPI,
+		SlackScopes:      slackAPI,
 		RuntimeAvailable: server.AgentRuntimeAvailable,
 		DetectTools:      superagent.DetectWorkerTools,
 		MCP:              mcpRegistry,
@@ -180,6 +183,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	engine.SetBrainHook(superAgents)
 	relay.SetLocalConsumer(superAgents)
 	srv.SetSuperAgents(superAgents, feishuAPI)
+	srv.SetSlackDirectory(slackAPI)
 	if cfg.Observability.Enabled {
 		if obsErr := attachObservability(ctx, log, cfg, st, srv, engine, usageEngine, history); obsErr != nil {
 			if strictObservability {

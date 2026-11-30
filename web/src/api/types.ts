@@ -1575,7 +1575,7 @@ export interface OrchestrationTask {
 
 // "channel" is a channel bound to the agent's brain. The daemon derives it from
 // the binding on every read and never stores it.
-export type SuperAgentSourceKind = "feishu_message" | "feishu_doc" | "email" | "github_webhook" | "callback" | "channel";
+export type SuperAgentSourceKind = "feishu_message" | "feishu_doc" | "slack_message" | "email" | "github_webhook" | "callback" | "channel";
 
 export interface SuperAgentWorker {
   id: string;
@@ -2181,6 +2181,41 @@ export interface FeishuAddBotResult {
   added: boolean;
   // The group's owner or an admin must approve new members first.
   pending?: boolean;
+}
+
+export interface SlackChat {
+  chat_id: string;
+  name: string;
+  description?: string;
+  is_private?: boolean;
+  bot_in?: boolean;
+}
+
+export interface SlackUser {
+  user_id: string;
+  name?: string;
+  display_name?: string;
+  email?: string;
+  avatar?: string;
+  chat_ids?: string[];
+}
+
+export interface SlackChatList {
+  items: SlackChat[];
+  truncated?: boolean;
+}
+
+export interface SlackUserList {
+  items: SlackUser[];
+  truncated?: boolean;
+  warnings?: string[];
+}
+
+export interface SlackScopeStatus {
+  granted?: string[];
+  missing?: string[];
+  bot_name?: string;
+  team?: string;
 }
 
 // SuperAgentTimer is a wake-up an agent set for itself on a thread. A

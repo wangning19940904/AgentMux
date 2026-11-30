@@ -34,6 +34,12 @@ func (s *Server) SetSuperAgents(service *superagent.Service, directory superagen
 	}
 }
 
+// SetSlackDirectory attaches the Slack Web API directory used by Super Agent
+// Source setup and chat naming.
+func (s *Server) SetSlackDirectory(directory superagent.SlackDirectory) {
+	s.slackDirectory = directory
+}
+
 // RemoteHosts exposes the SSH host manager to the Super Agent worker fleet. It
 // returns an untyped nil when remote control is unavailable.
 func (s *Server) RemoteHosts() superagent.HostDialer {
@@ -134,6 +140,7 @@ func (s *Server) registerSuperAgentRoutes() {
 		return s.feishuDirectory.Users(r.Context(), channelID, body.OpenIDs, body.Emails)
 	}))
 	s.registerFeishuUserRoutes()
+	s.registerSlackDirectoryRoutes()
 	s.mux.HandleFunc("GET /api/v1/super-agents/github/setup", s.handleSuperAgentGitHubSetup)
 	s.mux.HandleFunc("POST /api/v1/super-agents/github/account", s.handleSuperAgentGitHubAccount)
 	s.mux.HandleFunc("GET /api/v1/super-agents/github/operator", s.handleSuperAgentGitHubOperator)

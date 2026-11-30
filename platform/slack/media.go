@@ -22,12 +22,15 @@ const (
 )
 
 var feishuToSlackEmoji = map[string]string{
-	"ok":       "ok_hand",
-	"thumbsup": "+1",
-	"muscle":   "muscle",
-	"thanks":   "pray",
-	"done":     "white_check_mark",
-	"eyes":     "eyes",
+	"ok":        "ok_hand",
+	"thumbsup":  "+1",
+	"muscle":    "muscle",
+	"thanks":    "pray",
+	"done":      "white_check_mark",
+	"eyes":      "eyes",
+	"onit":      "hourglass_flowing_sand",
+	"alarm":     "warning",
+	"crossmark": "x",
 }
 
 func (platform *Platform) ReplyImage(ctx context.Context, msg *core.Message, fileName string, data []byte) error {

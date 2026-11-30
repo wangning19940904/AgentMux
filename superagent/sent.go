@@ -111,7 +111,7 @@ func (s *Service) loadSent(ctx context.Context, agentID string) ([]sentRecord, e
 // repliedTo finds the agent's own message that msg replies to: the message
 // it answers directly, else the root of its thread.
 func (s *Service) repliedTo(ctx context.Context, agentID string, msg *core.Message) *core.SuperAgentRepliedMessage {
-	ids := compactIDs(msg.ParentID, msg.RootID)
+	ids := compactIDs(msg.ParentID, msg.RootID, msg.ThreadID)
 	if len(ids) == 0 {
 		return nil
 	}
@@ -126,8 +126,12 @@ func (s *Service) repliedTo(ctx context.Context, agentID string, msg *core.Messa
 		if id == msg.ID || id == msg.SourceMessageID {
 			continue
 		}
+		slackRef := ""
+		if msg.ChatID != "" && !strings.HasPrefix(id, "slackmsg:") {
+			slackRef = "slackmsg:" + msg.ChatID + ":" + id
+		}
 		for index := len(records) - 1; index >= 0; index-- {
-			if record := records[index]; record.MessageID == id {
+			if record := records[index]; record.MessageID == id || (slackRef != "" && record.MessageID == slackRef) {
 				return &core.SuperAgentRepliedMessage{MessageID: id, Text: record.Text, ThreadKey: record.About.Thread, TicketIDs: record.About.Tickets}
 			}
 		}

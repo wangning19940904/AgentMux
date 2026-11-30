@@ -41,13 +41,15 @@ type askView struct {
 	Text       string `json:"text"`
 }
 
-// eventPlace is the place a thread is in: a Feishu group, or a GitHub issue
-// or pull request.
+// eventPlace is the place a thread is in: a chat group/channel, or a GitHub
+// issue or pull request.
 func eventPlace(threadKey string) string {
-	if rest, ok := strings.CutPrefix(threadKey, "feishu:"); ok {
-		parts := strings.SplitN(rest, ":", 3)
-		if len(parts) >= 2 {
-			return "feishu:" + parts[0] + ":" + parts[1]
+	for _, prefix := range []string{"feishu:", "slack:"} {
+		if rest, ok := strings.CutPrefix(threadKey, prefix); ok {
+			parts := strings.SplitN(rest, ":", 3)
+			if len(parts) >= 2 {
+				return "chat:" + parts[0] + ":" + parts[1]
+			}
 		}
 	}
 	return strings.ToLower(threadKey)
@@ -57,7 +59,7 @@ func eventPlace(threadKey string) string {
 func destinationPlace(reply []byte) string {
 	var feishu feishuReply
 	if json.Unmarshal(reply, &feishu) == nil && feishu.ChatID != "" {
-		return "feishu:" + feishu.ChannelID + ":" + feishu.ChatID
+		return "chat:" + feishu.ChannelID + ":" + feishu.ChatID
 	}
 	var mail mailReply
 	if json.Unmarshal(reply, &mail) == nil && mail.MailTo != "" {

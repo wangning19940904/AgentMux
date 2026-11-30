@@ -57,6 +57,10 @@ export function locate(origin: Origin): Located {
     const [, channelID, chatID] = thread.split(":");
     if (channelID && chatID) return chat(channelID, chatID);
   }
+  if (thread.startsWith("slack:")) {
+    const [, channelID, chatID] = thread.split(":");
+    if (channelID && chatID) return chat(channelID, chatID);
+  }
   const replyChannel = typeof origin.reply?.channel_id === "string" ? origin.reply.channel_id : "";
   const replyChat = typeof origin.reply?.chat_id === "string" ? origin.reply.chat_id : "";
   if (replyChannel && replyChat) return chat(replyChannel, replyChat);

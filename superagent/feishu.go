@@ -24,6 +24,26 @@ type feishuReply struct {
 	ChannelID string `json:"channel_id"`
 	ChatID    string `json:"chat_id"`
 	MessageID string `json:"message_id,omitempty"`
+	// ThreadID is the thread root ts when replying inside an existing Slack
+	// thread, kept separate from MessageID so reactions still target the child.
+	ThreadID string `json:"thread_id,omitempty"`
+}
+
+func (r feishuReply) threadTarget() string {
+	return firstNonEmpty(r.ThreadID, r.MessageID)
+}
+
+func isChatMessageSource(kind string) bool {
+	return kind == core.SuperAgentSourceFeishuMessage || kind == core.SuperAgentSourceSlackMessage
+}
+
+func isDirectChatType(chatType string) bool {
+	switch strings.ToLower(strings.TrimSpace(chatType)) {
+	case "p2p", "dm", "direct", "private":
+		return true
+	default:
+		return false
+	}
 }
 
 // InterceptMessage is the Engine's inbound hook. It claims a message for a
@@ -47,11 +67,12 @@ func (s *Service) InterceptMessage(ctx context.Context, msg *core.Message) (bool
 		return false, nil
 	}
 	claimed := false
-	for _, claim := range s.claims.channelSources(msg.ChannelID, core.SuperAgentSourceFeishuMessage) {
+	direct := isDirectChatType(msg.ChatType)
+	for _, claim := range s.claims.chatChannelSources(msg.ChannelID) {
 		if chats := splitList(claim.source.Config["chat_ids"]); len(chats) > 0 && !slices.Contains(chats, msg.ChatID) {
 			continue
 		}
-		trigger := feishuMessageTrigger(claim.source, msg)
+		trigger := chatMessageTrigger(claim.source, msg)
 		// A reply to one of the agent's own messages addresses it, and says
 		// which work it is about.
 		trigger.InReplyTo = s.repliedTo(ctx, claim.agent.ID, msg)
@@ -62,9 +83,9 @@ func (s *Service) InterceptMessage(ctx context.Context, msg *core.Message) (bool
 		// has answered. It is marked before it is stored, so the router never
 		// finishes first.
 		key := ""
-		if (msg.MentionedBot || msg.ChatType == "p2p" || replied) && claim.agent.Enabled && claim.source.Enabled && actorAllowed(claim.source, trigger.Actor) {
+		if (msg.MentionedBot || direct || replied) && claim.agent.Enabled && claim.source.Enabled && actorAllowed(claim.source, trigger.Actor) {
 			key = reactionKey(claim.agent.ID, claim.source.ID, trigger.DedupeKey)
-			s.react(ctx, key, trigger.Reply)
+			s.react(ctx, key, claim.source.Kind, trigger.Reply)
 		}
 		inserted, err := s.Ingest(ctx, claim.agent, claim.source, trigger)
 		if key != "" && (err != nil || !inserted) {
@@ -82,15 +103,43 @@ func (s *Service) InterceptMessage(ctx context.Context, msg *core.Message) (bool
 	return claimed, nil
 }
 
-func feishuMessageTrigger(source core.SuperAgentSource, msg *core.Message) core.SuperAgentTrigger {
-	addressed := msg.MentionedBot || msg.ChatType == "p2p" || source.Config["require_mention"] == "false"
+func chatMessageTrigger(source core.SuperAgentSource, msg *core.Message) core.SuperAgentTrigger {
+	addressed := msg.MentionedBot || isDirectChatType(msg.ChatType) || source.Config["require_mention"] == "false"
 	root := firstNonEmpty(msg.RootID, msg.ThreadID, msg.SourceMessageID, msg.ID)
-	reply, _ := json.Marshal(feishuReply{ChannelID: msg.ChannelID, ChatID: msg.ChatID, MessageID: firstNonEmpty(msg.SourceMessageID, msg.ID)})
-	return core.SuperAgentTrigger{
-		DedupeKey: firstNonEmpty(msg.SourceMessageID, msg.ID),
-		ThreadKey: "feishu:" + msg.ChannelID + ":" + msg.ChatID + ":" + root,
-		Actor:     msg.UserID, ActorName: msg.UserName, Addressed: addressed, Text: msg.Text, Reply: reply,
+	messageID := firstNonEmpty(msg.SourceMessageID, msg.ID)
+	threadID := ""
+	if source.Kind == core.SuperAgentSourceSlackMessage && root != "" && root != messageID {
+		threadID = root
 	}
+	reply, _ := json.Marshal(feishuReply{ChannelID: msg.ChannelID, ChatID: msg.ChatID, MessageID: messageID, ThreadID: threadID})
+	prefix := "feishu:"
+	if source.Kind == core.SuperAgentSourceSlackMessage {
+		prefix = "slack:"
+	}
+	text := msg.Text
+	if len(msg.Attachments) > 0 {
+		var refs []string
+		for _, attachment := range msg.Attachments {
+			location := firstNonEmpty(attachment.Path, attachment.URL)
+			if location == "" {
+				continue
+			}
+			label := firstNonEmpty(attachment.Name, attachment.Kind, "attachment")
+			refs = append(refs, fmt.Sprintf("- [%s] %s: %s", firstNonEmpty(attachment.Kind, "file"), label, location))
+		}
+		if len(refs) > 0 {
+			text = strings.TrimSpace(text) + "\n\nAttachments:\n" + strings.Join(refs, "\n")
+		}
+	}
+	return core.SuperAgentTrigger{
+		DedupeKey: messageID,
+		ThreadKey: prefix + msg.ChannelID + ":" + msg.ChatID + ":" + root,
+		Actor:     msg.UserID, ActorName: msg.UserName, Addressed: addressed, Text: text, Reply: reply,
+	}
+}
+
+func feishuMessageTrigger(source core.SuperAgentSource, msg *core.Message) core.SuperAgentTrigger {
+	return chatMessageTrigger(source, msg)
 }
 
 // EventTypes tells the event relay which raw platform events to request on a

@@ -101,10 +101,11 @@ type Options struct {
 	// Directory names the Feishu groups a Super Agent listens in and the
 	// people there, so its router can address them. Scopes checks that a
 	// Feishu bot receives the messages a Source expects.
-	Directory Directory
-	Scopes    FeishuScopeChecker
-	Log       *slog.Logger
-	Now       func() time.Time
+	Directory   Directory
+	Scopes      FeishuScopeChecker
+	SlackScopes SlackScopeChecker
+	Log         *slog.Logger
+	Now         func() time.Time
 	// ChannelHasAgent reports whether a channel has its own Agent to take the
 	// messages a Super Agent does not claim.
 	ChannelHasAgent func(context.Context, string) bool
@@ -219,6 +220,7 @@ type Service struct {
 	state       string
 	directory   Directory
 	scopes      FeishuScopeChecker
+	slackScopes SlackScopeChecker
 	mailbox     Mailbox
 	// healthRecords and placement decide where new Tickets run; see
 	// placement.go.
@@ -299,7 +301,7 @@ func New(options Options) *Service {
 		cards: options.Cards,
 		mail:  options.Mail, github: options.GitHub, docs: options.Docs, documents: map[string][]documentRef{}, channelHasAgent: options.ChannelHasAgent,
 		runtimeAvailable: options.RuntimeAvailable, detectTools: options.DetectTools, mcp: options.MCP, state: options.StateDir,
-		directory: options.Directory, scopes: options.Scopes, healthRecords: options.Health,
+		directory: options.Directory, scopes: options.Scopes, slackScopes: options.SlackScopes, healthRecords: options.Health,
 		machineUIDs:  options.MachineUIDs,
 		chatActivity: map[string]time.Time{}, heldAgents: map[string]bool{},
 	}
@@ -876,7 +878,7 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 	// A message that did not address the bot is marked once the router
 	// chooses to answer it, until the answer is sent.
 	if reply != "" && reactsTo(trigger) {
-		s.react(ctx, triggerReactionKey(trigger), trigger.Reply)
+		s.react(ctx, triggerReactionKey(trigger), trigger.SourceKind, trigger.Reply)
 	}
 	replied := false
 	class := triggerDelivery(trigger)
