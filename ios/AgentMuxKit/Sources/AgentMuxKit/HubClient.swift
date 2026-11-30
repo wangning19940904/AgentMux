@@ -35,9 +35,11 @@ public final class HubClient: Sendable {
     private let sessions: SessionStore
     private let session: URLSession
     private let pinning: PinningDelegate
+    private let userAgent: String?
 
     /// `protocolClasses` lets tests answer requests without a network.
-    public init(link: HubLink, sessions: SessionStore, protocolClasses: [AnyClass]? = nil) {
+    public init(link: HubLink, sessions: SessionStore, protocolClasses: [AnyClass]? = nil, userAgent: String? = nil) {
+        self.userAgent = userAgent
         self.link = link
         self.sessions = sessions
         let configuration = URLSessionConfiguration.ephemeral
@@ -87,13 +89,24 @@ public final class HubClient: Sendable {
         return try await send(request)
     }
 
+    func post<Input: Encodable, Output: Decodable>(_ path: String, _ input: Input) async throws -> Output {
+        var req = request(path, method: "POST")
+        req.httpBody = try JSONEncoder().encode(input)
+        return try await send(req)
+    }
+
     // MARK: - Transport
 
-    private func request(_ path: String, method: String = "GET", query: [URLQueryItem] = []) -> URLRequest {
+    func request(_ path: String, method: String = "GET", query: [URLQueryItem] = []) -> URLRequest {
         var components = URLComponents(url: link.url.appending(path: path), resolvingAgainstBaseURL: false)!
-        if !query.isEmpty { components.queryItems = query }
+        if !query.isEmpty {
+            components.queryItems = query
+            // Go query parsing treats an unescaped plus as a space.
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
+        if let userAgent { request.setValue(userAgent, forHTTPHeaderField: "User-Agent") }
         request.setValue("1", forHTTPHeaderField: Self.consoleHeader)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if method != "GET" { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
@@ -103,7 +116,7 @@ public final class HubClient: Sendable {
         return request
     }
 
-    private func send<T: Decodable>(_ request: URLRequest) async throws -> T {
+    func send<T: Decodable>(_ request: URLRequest) async throws -> T {
         let (body, response) = try await data(for: request)
         rememberSession(response)
         guard (200..<300).contains(response.statusCode) else { throw failure(response.statusCode, body) }

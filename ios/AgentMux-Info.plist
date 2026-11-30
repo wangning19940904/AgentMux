@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>AgentMux connects to the hub you selected on your local network.</string>
 	<!-- agentmux://hub?url=…&fp=… from the Console's QR code. -->
 	<key>CFBundleURLTypes</key>
 	<array>
