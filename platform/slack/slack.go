@@ -1,3 +1,4 @@
+// Package slack implements the Slack platform adapter using Socket Mode and the Slack Web API.
 package slack
 
 import (

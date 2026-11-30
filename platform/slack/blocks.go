@@ -241,10 +241,9 @@ func splitLongLine(line string, limit int) []string {
 	if limit <= 0 || len(line) <= limit {
 		return []string{line}
 	}
-	runes := []rune(line)
 	parts := make([]string, 0, len(line)/limit+1)
 	var buf strings.Builder
-	for _, char := range runes {
+	for _, char := range line {
 		encodedLen := len(string(char))
 		if buf.Len() > 0 && buf.Len()+encodedLen > limit {
 			parts = append(parts, buf.String())
