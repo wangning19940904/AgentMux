@@ -97,20 +97,44 @@ const (
 )
 
 const (
-	MeetingTTSModeAPI          = "api"
-	MeetingTTSModeLocal        = "local"
-	DefaultAckReactionEnabled  = "true"
-	DefaultAckReactionEmojis   = "OK,THUMBSUP,MUSCLE,THANKS"
-	DefaultMeetingVoice        = "false"
-	DefaultMeetingTTSBaseURL   = "https://api.openai.com/v1"
-	DefaultMeetingTTSModel     = "gpt-4o-mini-tts"
-	DefaultMeetingTTSVoice     = "alloy"
-	DefaultMeetingTTSMode      = MeetingTTSModeAPI
-	DefaultMeetingLocalModel   = "kokoro-82m-zh-int8"
-	DefaultMeetingLocalVoice   = "3"
-	DefaultMeetingReplyMode    = MeetingReplyModeStream
-	DefaultMeetingResponseMode = MeetingResponseModeStreamText
+	MeetingTTSModeAPI             = "api"
+	MeetingTTSModeLocal           = "local"
+	DefaultAckReactionEnabled     = "true"
+	DefaultAckReactionEmojis      = "OK,THUMBSUP,MUSCLE,THANKS"
+	DefaultSlackAckReactionEmojis = "eyes"
+	DefaultMeetingVoice           = "false"
+	DefaultMeetingTTSBaseURL      = "https://api.openai.com/v1"
+	DefaultMeetingTTSModel        = "gpt-4o-mini-tts"
+	DefaultMeetingTTSVoice        = "alloy"
+	DefaultMeetingTTSMode         = MeetingTTSModeAPI
+	DefaultMeetingLocalModel      = "kokoro-82m-zh-int8"
+	DefaultMeetingLocalVoice      = "3"
+	DefaultMeetingReplyMode       = MeetingReplyModeStream
+	DefaultMeetingResponseMode    = MeetingResponseModeStreamText
 )
+
+func SupportsRichChannelFeatures(platformType string) bool {
+	switch platformType {
+	case "feishu", "lark", "slack":
+		return true
+	default:
+		return false
+	}
+}
+
+func DefaultReplyModeFor(platformType string) string {
+	if platformType == "slack" {
+		return ReplyModeStreamCard
+	}
+	return ReplyModeStreamMessage
+}
+
+func DefaultAckReactionEmojisFor(platformType string) string {
+	if platformType == "slack" {
+		return DefaultSlackAckReactionEmojis
+	}
+	return DefaultAckReactionEmojis
+}
 
 // Trigger kinds. A trigger is the unified automation entry: cron schedules,
 // inbound webhooks and engine lifecycle events all flow through it

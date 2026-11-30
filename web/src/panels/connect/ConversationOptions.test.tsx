@@ -19,3 +19,18 @@ it("directs conversation mode changes to the Agent and keeps the channel queue l
   expect(container.querySelector('input[type="number"][max="100"]')).not.toBeNull();
   await act(async () => root.unmount());
 });
+
+it("renders shared conversation options for Slack without Feishu meeting fields", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.setItem("agentmux.lang", "zh");
+  const container = document.createElement("div"); document.body.append(container);
+  const root = createRoot(container); const updateConfig = vi.fn();
+  await act(async () => { root.render(<I18nProvider language="zh"><FeishuChannelOptions draft={{ type: "slack", config: {} }} updateConfig={updateConfig} codexAgent={false} /></I18nProvider>); });
+  expect(container.textContent).toContain("Socket Mode");
+  const emojiInput = Array.from(container.querySelectorAll("input")).find(input => input.value === "eyes");
+  expect(emojiInput).toBeDefined();
+  const selects = Array.from(container.querySelectorAll("select"));
+  expect(selects.some(select => Array.from(select.options).some(option => option.value === "lark_cli"))).toBe(false);
+  expect(container.querySelector("textarea")).toBeNull();
+  await act(async () => root.unmount());
+});

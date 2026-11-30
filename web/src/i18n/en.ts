@@ -2078,6 +2078,7 @@ export const en = {
     "connect.cfgAppId": "App ID",
     "connect.cfgAppSecret": "App Secret",
     "connect.exclusiveConnectionHint": "When enabled, older connections for the same App on this machine and trusted remote targets are stopped first.",
+    "connect.slackSetupHint": "Enable Socket Mode and Interactivity in your Slack App, and grant scopes as needed: chat:write, app_mentions:read, im:history, channels:history, groups:history, reactions:write, files:read, files:write.",
     "connect.cfgBotToken": "Bot Token",
     "connect.cfgClientId": "Client ID",
     "connect.cfgClientSecret": "Client Secret",

@@ -23,6 +23,29 @@ func (e *Engine) streamTurn(ctx context.Context, sess AgentSession, text string,
 	return e.consumeTurn(ctx, sess, events, reply, data)
 }
 
+func (e *Engine) observeChannelSend(ctx context.Context, sess AgentSession, msg *Message, data map[string]string) (<-chan *Event, error) {
+	if msg == nil {
+		return e.observeSend(ctx, sess, "", data)
+	}
+	if len(msg.Attachments) > 0 {
+		return e.observeSendInput(ctx, sess, AgentTurnInput{Text: msg.Text, Attachments: msg.Attachments}, data)
+	}
+	return e.observeSend(ctx, sess, msg.Text, data)
+}
+
+func (e *Engine) streamChannelTurn(ctx context.Context, sess AgentSession, msg *Message, reply func(string), data map[string]string) (string, error) {
+	events, err := e.observeChannelSend(ctx, sess, msg, data)
+	if err != nil {
+		e.log.Error("send to session", "err", err)
+		e.emit(ctx, HookError, withError(data, err))
+		if reply != nil {
+			reply("failed: " + err.Error())
+		}
+		return "", err
+	}
+	return e.consumeTurn(ctx, sess, events, reply, data)
+}
+
 // consumeTurn drains a session event channel, forwarding textual output through
 // reply (deduplicated) and surfacing errors. It returns the last answer text
 // and the first error event.
@@ -79,7 +102,7 @@ func (e *Engine) consumeTurn(ctx context.Context, sess AgentSession, events <-ch
 // streamTurnMessage drives a single turn onto a StreamMessageReplier,
 // rendering the whole answer as one in-place updating plain-text message.
 func (e *Engine) streamTurnMessage(ctx context.Context, mr StreamMessageReplier, sess AgentSession, msg *Message, data map[string]string) {
-	events, err := e.observeSend(ctx, sess, msg.Text, data)
+	events, err := e.observeChannelSend(ctx, sess, msg, data)
 	if err != nil {
 		e.log.Error("send to session", "err", err)
 		e.emit(ctx, HookError, withError(data, err))
@@ -123,7 +146,7 @@ func (e *Engine) streamTurnMessage(ctx context.Context, mr StreamMessageReplier,
 // message as the agent streams output and marks it done/failed at the end. On
 // any streaming setup failure it degrades to a single final update.
 func (e *Engine) streamTurnCard(ctx context.Context, sr StreamReplier, sess AgentSession, msg *Message, data map[string]string) {
-	events, err := e.observeSend(ctx, sess, msg.Text, data)
+	events, err := e.observeChannelSend(ctx, sess, msg, data)
 	if err != nil {
 		e.log.Error("send to session", "err", err)
 		e.emit(ctx, HookError, withError(data, err))

@@ -21,6 +21,7 @@ import {
   FEISHU_REPLY_MODES,
   FEISHU_REPLY_SCOPES,
   FeishuSetupPhase,
+  SLACK_DEFAULTS,
   completeFeishuDraft,
   configValue,
   defaultChannelConfig,
@@ -51,6 +52,7 @@ export function ChannelEditor({
   const { t } = useI18n();
   const fields = CHANNEL_FIELDS[draft.type ?? ""] ?? [];
   const isFeishuLike = draft.type === "feishu" || draft.type === "lark";
+  const isRichChannel = isFeishuLike || draft.type === "slack";
   const selectedAgent = agents.find((agent) => agent.id === draft.agent_id);
 	const isCodexAgent = selectedAgent?.runtime_id === "codex" || selectedAgent?.runtime_id === "codex-app" || selectedAgent?.runtime_id === "traecli";
   const autoSetupPlatformRef = useRef("");
@@ -196,8 +198,10 @@ export function ChannelEditor({
               </div>
             </div>
           )}
-          <FeishuChannelOptions draft={draft} updateConfig={updateConfig} codexAgent={isCodexAgent} />
         </>
+      )}
+      {isRichChannel && (
+        <FeishuChannelOptions draft={draft} updateConfig={updateConfig} codexAgent={isCodexAgent} />
       )}
       <div className="table-actions">
         <label className="switch-row">
@@ -229,9 +233,12 @@ export function FeishuChannelOptions({
 }) {
   const { t } = useI18n();
   const config = draft.config ?? {};
+  const isFeishuLike = draft.type === "feishu" || draft.type === "lark";
+  const isSlack = draft.type === "slack";
+  const defaults = isSlack ? SLACK_DEFAULTS : FEISHU_DEFAULTS;
   const controlCapability = draft.control_capability ?? draft.codex_control_capability;
-  const replyMode = configValue(config, "reply_mode", FEISHU_DEFAULTS.reply_mode);
-  const ackEnabled = configValue(config, "ack_reaction_enabled", FEISHU_DEFAULTS.ack_reaction_enabled) !== "false";
+  const replyMode = configValue(config, "reply_mode", defaults.reply_mode);
+  const ackEnabled = configValue(config, "ack_reaction_enabled", defaults.ack_reaction_enabled) !== "false";
   const legacyMeetingVoice = configValue(config, "meeting_voice_enabled", FEISHU_DEFAULTS.meeting_voice_enabled) === "true";
   const legacyMeetingReplyMode = configValue(config, "meeting_reply_mode", FEISHU_DEFAULTS.meeting_reply_mode);
   const meetingResponseMode = configValue(
@@ -298,12 +305,12 @@ export function FeishuChannelOptions({
 
   return (
     <div className="channel-options">
-      <p className="subtle-copy">{t("connect.exclusiveConnectionHint")}</p>
+      <p className="subtle-copy">{t(isSlack ? "connect.slackSetupHint" : "connect.exclusiveConnectionHint")}</p>
       <div className="field-grid">
         <label className="field">
           <span>{t("connect.replyScope")}</span>
           <select
-            value={configValue(config, "reply_scope", FEISHU_DEFAULTS.reply_scope)}
+            value={configValue(config, "reply_scope", defaults.reply_scope)}
             onChange={(e) => updateConfig("reply_scope", e.target.value)}
           >
             {FEISHU_REPLY_SCOPES.map((option) => (
@@ -335,7 +342,7 @@ export function FeishuChannelOptions({
             value={configValue(
               config,
               "turn_timeout_minutes",
-              configValue(config, "codex_turn_timeout_minutes", FEISHU_DEFAULTS.turn_timeout_minutes),
+              configValue(config, "codex_turn_timeout_minutes", defaults.turn_timeout_minutes),
             )}
             onChange={(e) => updateConfig("turn_timeout_minutes", e.target.value)}
           />
@@ -348,9 +355,11 @@ export function FeishuChannelOptions({
                 {t(option.labelKey)}
               </option>
             ))}
-            <option value="lark_cli" disabled>
-              {t("connect.replyModeLarkCli")}
-            </option>
+            {isFeishuLike && (
+              <option value="lark_cli" disabled>
+                {t("connect.replyModeLarkCli")}
+              </option>
+            )}
           </select>
         </label>
         <label className="switch-row channel-option-toggle">
@@ -367,10 +376,12 @@ export function FeishuChannelOptions({
         <label className="field">
           <span>{t("connect.ackReactionEmojis")}</span>
           <input
-            value={configValue(config, "ack_reaction_emojis", FEISHU_DEFAULTS.ack_reaction_emojis)}
+            value={configValue(config, "ack_reaction_emojis", defaults.ack_reaction_emojis)}
             onChange={(e) => updateConfig("ack_reaction_emojis", e.target.value)}
           />
         </label>
+        {isFeishuLike && (
+          <>
         <label className="field" style={{ gridColumn: "1 / -1" }}>
           <span>{t("connect.meetingGreeting")}</span>
           <textarea
@@ -476,6 +487,8 @@ export function FeishuChannelOptions({
 					onRetry={() => void loadTTSModels()}
 				/>
 			)}
+          </>
+        )}
           </>
         )}
       </div>

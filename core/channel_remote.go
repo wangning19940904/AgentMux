@@ -199,6 +199,7 @@ func cloneChannelMessage(msg *Message) *Message {
 	}
 	clone := *msg
 	clone.Images = append([][]byte(nil), msg.Images...)
+	clone.Attachments = append([]AgentAttachment(nil), msg.Attachments...)
 	clone.RuntimeSettingsAction = nil
 	clone.AgentInteractionAction = nil
 	clone.ChannelTaskAction = nil

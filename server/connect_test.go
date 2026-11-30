@@ -734,3 +734,38 @@ func TestCodexRemoteControlChannelValidation(t *testing.T) {
 		t.Fatalf("remote control defaults = %+v", saved.Config)
 	}
 }
+
+func TestSlackChannelConfigNormalization(t *testing.T) {
+	s, _ := newTestServer(t)
+	channel := core.Channel{
+		Name: "Slack Team", Type: "slack",
+		Config: map[string]string{"bot_token": "xoxb-test", "app_token": "xapp-test"},
+	}
+	rec := doJSON(t, s, http.MethodPost, "/api/v1/channels", channel)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create slack channel: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var saved core.Channel
+	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Config[core.ChannelConfigReplyMode] != core.ReplyModeStreamCard {
+		t.Fatalf("slack reply_mode = %q, want stream_card", saved.Config[core.ChannelConfigReplyMode])
+	}
+	if saved.Config[core.ChannelConfigAckReaction] != "true" ||
+		saved.Config[core.ChannelConfigAckReactionEmojis] != core.DefaultSlackAckReactionEmojis {
+		t.Fatalf("slack ack reaction config = %+v", saved.Config)
+	}
+	if saved.Config[core.ChannelConfigReplyScope] != core.ReplyScopeDMAndMentions ||
+		saved.Config[core.ChannelConfigPrivateMode] != core.DefaultPrivateChatMode ||
+		saved.Config[core.ChannelConfigGroupMode] != core.DefaultGroupChatMode {
+		t.Fatalf("slack routing defaults = %+v", saved.Config)
+	}
+
+	bad := channel
+	bad.Config = map[string]string{"bot_token": "xoxb-test", "app_token": "xapp-test", core.ChannelConfigReplyMode: "invalid"}
+	rec = doJSON(t, s, http.MethodPost, "/api/v1/channels", bad)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid slack reply_mode should return 400, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}

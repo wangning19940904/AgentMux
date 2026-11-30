@@ -1,58 +1,192 @@
-// Package slack implements the Slack platform adapter using Socket Mode: a
-// WebSocket connection receives Events API payloads (no public IP required)
-// and replies go through chat.postMessage. Requires a bot token (xoxb-) with
-// chat:write plus an app-level token (xapp-) with connections:write, and the
-// app must subscribe to app_mention and message.im events.
 package slack
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"time"
+	"unicode"
 
 	slackapi "github.com/slack-go/slack"
 	"github.com/slack-go/slack/slackevents"
 	"github.com/slack-go/slack/socketmode"
 	"github.com/wangning19940904/AgentMux/core"
-	"github.com/wangning19940904/AgentMux/platform/settingsui"
+)
+
+const (
+	defaultStreamUpdateInterval = 1200 * time.Millisecond
+	defaultSlackStartupTimeout  = 45 * time.Second
+	maxSeenMessages             = 2048
+)
+
+var (
+	slackMentionAllPattern = regexp.MustCompile(`<!(?:channel|here|everyone)(?:\|[^>]*)?>`)
+	slackLeadingMentionRe  = regexp.MustCompile(`^<@[A-Z0-9]+(?:\|[^>]*)?>[\s,:：，]*`)
+)
+
+type slackAPI interface {
+	AuthTestContext(ctx context.Context) (*slackapi.AuthTestResponse, error)
+	PostMessageContext(ctx context.Context, channelID string, options ...slackapi.MsgOption) (string, string, error)
+	UpdateMessageContext(ctx context.Context, channelID, timestamp string, options ...slackapi.MsgOption) (string, string, string, error)
+	AddReactionContext(ctx context.Context, name string, item slackapi.ItemRef) error
+	RemoveReactionContext(ctx context.Context, name string, item slackapi.ItemRef) error
+	UploadFileV2Context(ctx context.Context, params slackapi.UploadFileV2Parameters) (*slackapi.FileSummary, error)
+	GetFileContext(ctx context.Context, downloadURL string, writer io.Writer) error
+	GetConversationInfoContext(ctx context.Context, input *slackapi.GetConversationInfoInput) (*slackapi.Channel, error)
+	GetUserInfoContext(ctx context.Context, user string) (*slackapi.User, error)
+	CreateConversationContext(ctx context.Context, params slackapi.CreateConversationParams) (*slackapi.Channel, error)
+	InviteUsersToConversationContext(ctx context.Context, channelID string, users ...string) (*slackapi.Channel, error)
+	OpenViewContext(ctx context.Context, triggerID string, view slackapi.ModalViewRequest) (*slackapi.ViewResponse, error)
+}
+
+var (
+	_ core.Platform                      = (*Platform)(nil)
+	_ core.PlatformHealthReporter        = (*Platform)(nil)
+	_ core.StreamReplier                 = (*Platform)(nil)
+	_ core.TaskStreamReplier             = (*Platform)(nil)
+	_ core.FeedbackTaskStreamReplier     = (*Platform)(nil)
+	_ core.StreamMessageReplier          = (*Platform)(nil)
+	_ core.HelpCardReplier               = (*Platform)(nil)
+	_ core.ModelPickerReplier            = (*Platform)(nil)
+	_ core.RuntimeSettingsPickerReplier  = (*Platform)(nil)
+	_ core.AgentInteractionReplier       = (*Platform)(nil)
+	_ core.AgentInteractionUpdateReplier = (*Platform)(nil)
+	_ core.QueueReplier                  = (*Platform)(nil)
+	_ core.ConversationPlatform          = (*Platform)(nil)
+	_ core.ConversationModeReplier       = (*Platform)(nil)
+	_ core.ChannelImageReplier           = (*Platform)(nil)
+	_ core.ChannelFileReplier            = (*Platform)(nil)
+	_ core.MessageReactioner             = (*Platform)(nil)
+	_ core.MessagePoster                 = (*Platform)(nil)
+	_ core.StatusMessenger               = (*Platform)(nil)
+	_ core.CardMessenger                 = (*Platform)(nil)
 )
 
 func init() {
 	core.RegisterPlatform("slack", func(cfg map[string]any) (core.Platform, error) {
-		p := &Platform{}
-		p.botToken, _ = cfg["bot_token"].(string)
-		p.appToken, _ = cfg["app_token"].(string)
-		if p.botToken == "" || p.appToken == "" {
+		platform := &Platform{}
+		platform.botToken, _ = cfg["bot_token"].(string)
+		platform.appToken, _ = cfg["app_token"].(string)
+		platform.project, _ = cfg["project"].(string)
+		if platform.botToken == "" || platform.appToken == "" {
 			return nil, fmt.Errorf("slack: bot_token and app_token are required")
 		}
-		return p, nil
+		return platform, nil
 	})
 }
 
-// Platform is the Slack Socket Mode adapter.
 type Platform struct {
 	botToken string
 	appToken string
+	project  string
 
-	mu     sync.Mutex
-	client *slackapi.Client
-	seen   map[string]bool // message ts dedup (app_mention + message overlap)
+	mu             sync.Mutex
+	api            slackAPI
+	botUserID      string
+	seen           map[string]bool
+	msgChats       map[string]string
+	streamInterval time.Duration
+	attachmentDir  string
+	nowFn          func() time.Time
+
+	chatInfo  sync.Map
+	userAdmin sync.Map
+	modals    sync.Map
+
+	healthMu        sync.Mutex
+	closing         bool
+	healthState     string
+	healthError     string
+	healthStartedAt time.Time
+	connectedAt     time.Time
+	lastHeartbeatAt time.Time
+	lastEventAt     time.Time
+	lastInboundAt   time.Time
 }
 
-// Name returns the registered name.
-func (p *Platform) Name() string { return "slack" }
+func (platform *Platform) Name() string { return "slack" }
 
-// Start opens the Socket Mode connection and forwards inbound messages until
-// ctx is cancelled.
-func (p *Platform) Start(ctx context.Context, inbound chan<- *core.Message) error {
-	client := slackapi.New(p.botToken, slackapi.OptionAppLevelToken(p.appToken))
+func (platform *Platform) now() time.Time {
+	if platform.nowFn != nil {
+		return platform.nowFn()
+	}
+	return time.Now()
+}
+
+func (platform *Platform) updateInterval() time.Duration {
+	if platform.streamInterval > 0 {
+		return platform.streamInterval
+	}
+	return defaultStreamUpdateInterval
+}
+
+func (platform *Platform) filesDir() string {
+	if strings.TrimSpace(platform.attachmentDir) != "" {
+		return platform.attachmentDir
+	}
+	return filepath.Join(os.TempDir(), "agentmux-slack-files")
+}
+
+func (platform *Platform) slackAPI() slackAPI {
+	platform.mu.Lock()
+	defer platform.mu.Unlock()
+	if platform.api == nil {
+		platform.api = slackapi.New(platform.botToken, slackapi.OptionAppLevelToken(platform.appToken))
+	}
+	return platform.api
+}
+
+func (platform *Platform) currentBotUserID() string {
+	platform.mu.Lock()
+	defer platform.mu.Unlock()
+	return platform.botUserID
+}
+
+func (platform *Platform) ensureBotUserID(ctx context.Context) string {
+	if id := platform.currentBotUserID(); id != "" {
+		return id
+	}
+	platform.mu.Lock()
+	hasAPI := platform.api != nil
+	platform.mu.Unlock()
+	if !hasAPI {
+		return ""
+	}
+	authCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if resp, err := platform.slackAPI().AuthTestContext(authCtx); err == nil && resp != nil && resp.UserID != "" {
+		platform.mu.Lock()
+		platform.botUserID = resp.UserID
+		platform.mu.Unlock()
+		return resp.UserID
+	}
+	return ""
+}
+
+func (platform *Platform) Start(ctx context.Context, inbound chan<- *core.Message) error {
+	platform.beginHealth()
+	client := slackapi.New(platform.botToken, slackapi.OptionAppLevelToken(platform.appToken))
 	socket := socketmode.New(client)
-	p.mu.Lock()
-	p.client = client
-	p.seen = map[string]bool{}
-	p.mu.Unlock()
+	platform.mu.Lock()
+	platform.api = client
+	platform.seen = map[string]bool{}
+	platform.msgChats = map[string]string{}
+	platform.mu.Unlock()
+
+	authCtx, cancelAuth := context.WithTimeout(ctx, 10*time.Second)
+	if authResp, err := client.AuthTestContext(authCtx); err == nil && authResp != nil && authResp.UserID != "" {
+		platform.mu.Lock()
+		platform.botUserID = authResp.UserID
+		platform.mu.Unlock()
+	}
+	cancelAuth()
 
 	go func() {
 		for {
@@ -63,205 +197,444 @@ func (p *Platform) Start(ctx context.Context, inbound chan<- *core.Message) erro
 				if !ok {
 					return
 				}
-				p.handleEvent(ctx, socket, evt, inbound)
+				platform.handleEvent(ctx, socket.Ack, evt, inbound)
 			}
 		}
 	}()
 
 	err := socket.RunContext(ctx)
 	if ctx.Err() != nil {
+		platform.markClosing()
 		return nil
+	}
+	if err != nil {
+		platform.markError(err)
 	}
 	return err
 }
 
-func (p *Platform) handleEvent(ctx context.Context, socket *socketmode.Client, evt socketmode.Event, inbound chan<- *core.Message) {
-	if evt.Type == socketmode.EventTypeInteractive {
-		p.handleInteractive(ctx, socket, evt, inbound)
+func (platform *Platform) handleEvent(ctx context.Context, ack func(socketmode.Request, ...any), evt socketmode.Event, inbound chan<- *core.Message) {
+	switch evt.Type {
+	case socketmode.EventTypeConnecting:
+		platform.markConnecting()
 		return
-	}
-	if evt.Type != socketmode.EventTypeEventsAPI {
+	case socketmode.EventTypeConnected, socketmode.EventTypeHello:
+		platform.markReady()
 		return
-	}
-	data, ok := evt.Data.(slackevents.EventsAPIEvent)
-	if !ok {
+	case socketmode.EventTypeDisconnect:
+		platform.markDisconnected()
 		return
-	}
-	if evt.Request != nil {
-		socket.Ack(*evt.Request)
-	}
-	if data.Type != slackevents.CallbackEvent {
+	case socketmode.EventTypeInvalidAuth:
+		platform.markError(errors.New("slack: invalid app_token or authentication failed"))
 		return
-	}
-
-	var msg *core.Message
-	switch ev := data.InnerEvent.Data.(type) {
-	case *slackevents.AppMentionEvent:
-		if ev.BotID != "" || ev.User == "" || p.duplicate(ev.TimeStamp) {
-			return
-		}
-		text := stripMention(ev.Text)
-		if text == "" {
-			return
-		}
-		msg = &core.Message{
-			ID: ev.TimeStamp, ChatID: ev.Channel, UserID: ev.User,
-			Text: text, Platform: "slack",
-		}
-	case *slackevents.MessageEvent:
-		// Direct messages only; channel messages are handled via app_mention
-		// so the bot does not answer every channel conversation.
-		if ev.ChannelType != "im" || ev.BotID != "" || ev.User == "" || ev.Text == "" {
-			return
-		}
-		if p.duplicate(ev.TimeStamp) {
-			return
-		}
-		msg = &core.Message{
-			ID: ev.TimeStamp, ChatID: ev.Channel, UserID: ev.User,
-			Text: ev.Text, Platform: "slack",
-		}
+	case socketmode.EventTypeConnectionError:
+		platform.markConnectionError(evt.Data)
+		return
+	case socketmode.EventTypeIncomingError:
+		platform.markIncomingError(evt.Data)
+		return
+	case socketmode.EventTypeInteractive, socketmode.EventTypeEventsAPI, socketmode.EventTypeSlashCommand:
+		platform.markEvent()
 	default:
 		return
 	}
 
-	select {
-	case inbound <- msg:
-	case <-ctx.Done():
-	}
-}
-
-func (p *Platform) handleInteractive(ctx context.Context, socket *socketmode.Client, evt socketmode.Event, inbound chan<- *core.Message) {
-	callback, ok := evt.Data.(slackapi.InteractionCallback)
 	if evt.Request != nil {
-		socket.Ack(*evt.Request)
+		ack(*evt.Request)
 	}
-	if !ok || callback.Type != slackapi.InteractionTypeBlockActions || len(callback.ActionCallback.BlockActions) == 0 {
+	var msg *core.Message
+	switch data := evt.Data.(type) {
+	case slackevents.EventsAPIEvent:
+		if data.Type == slackevents.CallbackEvent {
+			msg = platform.messageFromEventsAPI(ctx, data)
+		}
+	case slackapi.InteractionCallback:
+		msg = platform.messageFromInteractiveCallback(ctx, data)
+	case slackapi.SlashCommand:
+		msg = platform.messageFromSlashCommand(data, evt.Request)
+	}
+	if msg == nil {
 		return
 	}
-	action := callback.ActionCallback.BlockActions[0]
-	value := action.Value
-	if action.SelectedOption.Value != "" {
-		value = action.SelectedOption.Value
-	}
-	if strings.HasPrefix(action.ActionID, "agentmux_help_") {
-		command := strings.ToLower(strings.TrimSpace(value))
-		if !core.IsHelpCommandAction(command) {
-			return
-		}
-		messageID := callback.Container.MessageTs
-		if messageID == "" {
-			messageID = callback.MessageTs
-		}
-		msg := &core.Message{
-			ID: callback.ActionTs, InteractionMessageID: messageID,
-			ChatID: callback.Channel.ID, UserID: callback.User.ID,
-			Platform: "slack", Text: command,
-		}
-		select {
-		case inbound <- msg:
-		case <-ctx.Done():
-		}
-		return
-	}
-	var decoded slackRuntimeSettingsAction
-	if err := json.Unmarshal([]byte(value), &decoded); err != nil || decoded.Setting == "" {
-		return
-	}
-	messageID := callback.Container.MessageTs
-	if messageID == "" {
-		messageID = callback.MessageTs
-	}
-	msg := &core.Message{
-		ID:                   callback.ActionTs,
-		InteractionMessageID: messageID,
-		ChatID:               callback.Channel.ID,
-		UserID:               callback.User.ID,
-		Platform:             "slack",
-		RuntimeSettingsAction: &core.RuntimeSettingsAction{
-			Scope: core.RuntimeSettingsScope(decoded.Scope), Setting: core.RuntimeSetting(decoded.Setting), Value: decoded.Value, Reset: decoded.Reset,
-		},
-	}
+	platform.markInbound()
 	select {
 	case inbound <- msg:
 	case <-ctx.Done():
 	}
 }
 
-func (p *Platform) duplicate(ts string) bool {
+func (platform *Platform) messageFromSlashCommand(command slackapi.SlashCommand, req *socketmode.Request) *core.Message {
+	if command.Command != "/amux" || command.ChannelID == "" || command.UserID == "" {
+		return nil
+	}
+	id := command.TriggerID
+	if id == "" && req != nil {
+		id = req.EnvelopeID
+	}
+	if id != "" && platform.duplicate(command.ChannelID, "slash:"+id) {
+		return nil
+	}
+	args := strings.TrimSpace(command.Text)
+	text, ok := slackChannelCommand(strings.TrimPrefix(args, "/"))
+	if !ok {
+		text = "/help"
+	}
+	display := strings.TrimSpace(command.Command + " " + args)
+	// Slack delivers slash commands outside threads, without a message timestamp.
+	// Route to the main conversation and leave reaction and thread targets empty.
+	return &core.Message{
+		ChatID: command.ChannelID, ChatType: slackChatTypeFromChannelID(command.ChannelID),
+		ConversationKey: "chat:" + command.ChannelID, ChatMode: "chat", MentionedBot: true,
+		UserID: command.UserID, Text: text, DisplayText: &display,
+		Platform: "slack", Project: platform.project, Timestamp: platform.now(),
+	}
+}
+
+func slackChannelCommand(input string) (string, bool) {
+	end := strings.IndexFunc(input, unicode.IsSpace)
+	if end < 0 {
+		end = len(input)
+	}
+	name := "/" + strings.ToLower(input[:end])
+	switch name {
+	case "/help", "/new", "/reset", "/steer", "/steer-task", "/bind", "/retry-group", "/permissions", "/yolo":
+	default:
+		if !core.IsHelpCommandAction(name) {
+			return "", false
+		}
+	}
+	if args := strings.TrimLeftFunc(input[end:], unicode.IsSpace); args != "" {
+		return name + " " + args, true
+	}
+	return name, true
+}
+
+func (platform *Platform) messageFromEventsAPI(ctx context.Context, data slackevents.EventsAPIEvent) *core.Message {
+	var event *slackevents.MessageEvent
+	var forceMentioned bool
+	switch ev := data.InnerEvent.Data.(type) {
+	case *slackevents.MessageEvent:
+		event = ev
+	case *slackevents.AppMentionEvent:
+		if ev.Edited != nil {
+			return nil
+		}
+		forceMentioned = true
+		event = &slackevents.MessageEvent{
+			Channel: ev.Channel, User: ev.User, BotID: ev.BotID, Text: ev.Text,
+			TimeStamp: ev.TimeStamp, ThreadTimeStamp: ev.ThreadTimeStamp,
+		}
+		// The SDK's AppMentionEvent omits files. Keep the original payload when
+		// app_mention arrives before the matching message.channels event.
+		if cb, ok := data.Data.(*slackevents.EventsAPICallbackEvent); ok && cb.InnerEvent != nil {
+			if err := json.Unmarshal(*cb.InnerEvent, event); err != nil {
+				return nil
+			}
+		}
+	default:
+		return nil
+	}
+	botUserID := platform.ensureBotUserID(ctx)
+	if event.BotID != "" || event.User == "" || (botUserID != "" && event.User == botUserID) {
+		return nil
+	}
+	if !allowedMessageSubType(event.SubType) {
+		return nil
+	}
+	chatType, ok := normalizeSlackChatType(event.ChannelType, event.Channel)
+	if !ok {
+		return nil
+	}
+	text, displayText, mentionedBot, mentionAll := parseInboundSlackText(event.Text, botUserID, forceMentioned)
+	if text == "" && len(event.Files) == 0 {
+		return nil
+	}
+	if platform.duplicate(event.Channel, event.TimeStamp) {
+		return nil
+	}
+	var attachments []core.AgentAttachment
+	var notes []string
+	if len(event.Files) > 0 {
+		attachments, notes = platform.downloadInboundFiles(ctx, event.Channel, event.TimeStamp, event.Files)
+	}
+	if len(notes) > 0 {
+		noteBlock := strings.Join(notes, "\n")
+		if text != "" {
+			text += "\n\n" + noteBlock
+		} else {
+			text = noteBlock
+		}
+	}
+	if text == "" && len(attachments) > 0 {
+		text = "请查看附件。"
+		if displayText == "" {
+			displayText = attachmentSummary(attachments)
+		}
+	}
+	if text == "" {
+		return nil
+	}
+	rootID, threadID := normalizeSlackThread(event.TimeStamp, event.ThreadTimeStamp)
+	platform.recordMessageChat(event.TimeStamp, event.Channel)
+	return &core.Message{
+		SourceMessageID: event.TimeStamp,
+		ID:              event.TimeStamp,
+		ChatID:          event.Channel,
+		ChatType:        chatType,
+		RootID:          rootID,
+		ThreadID:        threadID,
+		UserID:          event.User,
+		Text:            text,
+		DisplayText:     &displayText,
+		Attachments:     attachments,
+		MentionedBot:    mentionedBot,
+		MentionAll:      mentionAll,
+		Platform:        "slack",
+		Project:         platform.project,
+		Timestamp:       platform.now(),
+	}
+}
+
+func allowedMessageSubType(subType string) bool {
+	switch strings.TrimSpace(subType) {
+	case "", "file_share", "thread_broadcast":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeSlackChatType(channelType, channelID string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(channelType)) {
+	case "im":
+		return "dm", true
+	case "channel", "group", "mpim":
+		return "group", true
+	case "":
+		if channelID == "" {
+			return "", false
+		}
+		return slackChatTypeFromChannelID(channelID), true
+	default:
+		return "", false
+	}
+}
+
+func slackChatTypeFromChannelID(channelID string) string {
+	if strings.HasPrefix(strings.TrimSpace(channelID), "D") {
+		return "dm"
+	}
+	return "group"
+}
+
+func normalizeSlackThread(messageTS, threadTS string) (rootID, threadID string) {
+	threadTS = strings.TrimSpace(threadTS)
+	if threadTS == "" || threadTS == strings.TrimSpace(messageTS) {
+		return "", ""
+	}
+	return threadTS, threadTS
+}
+
+func parseInboundSlackText(raw, botUserID string, forceMentioned bool) (text, displayText string, mentionedBot, mentionAll bool) {
+	trimmed := strings.TrimSpace(raw)
+	mentionAll = slackMentionAllPattern.MatchString(trimmed)
+	mentionedBot = forceMentioned || containsBotMention(trimmed, botUserID)
+	if trimmed == "" {
+		return "", "", mentionedBot, mentionAll
+	}
+	cleaned := stripBotMentionPrefix(trimmed, botUserID, forceMentioned)
+	if strings.HasPrefix(cleaned, "!") {
+		if command, ok := slackChannelCommand(cleaned[1:]); ok {
+			return command, cleaned, mentionedBot, mentionAll
+		}
+	}
+	return cleaned, cleaned, mentionedBot, mentionAll
+}
+
+func containsBotMention(text, botUserID string) bool {
+	if botUserID == "" || text == "" {
+		return false
+	}
+	return strings.Contains(text, "<@"+botUserID+">") || strings.Contains(text, "<@"+botUserID+"|")
+}
+
+func stripBotMentionPrefix(text, botUserID string, forceMentioned bool) string {
+	trimmed := strings.TrimSpace(text)
+	if botUserID != "" {
+		prefixExact := "<@" + botUserID + ">"
+		prefixNamed := "<@" + botUserID + "|"
+		for {
+			if strings.HasPrefix(trimmed, prefixExact) {
+				trimmed = strings.TrimLeft(trimmed[len(prefixExact):], " \t,:：，")
+				continue
+			}
+			if strings.HasPrefix(trimmed, prefixNamed) {
+				if closeIdx := strings.Index(trimmed, ">"); closeIdx != -1 {
+					trimmed = strings.TrimLeft(trimmed[closeIdx+1:], " \t,:：，")
+					continue
+				}
+			}
+			break
+		}
+		return strings.TrimSpace(trimmed)
+	}
+	if forceMentioned {
+		return strings.TrimSpace(slackLeadingMentionRe.ReplaceAllString(trimmed, ""))
+	}
+	return trimmed
+}
+
+func (platform *Platform) duplicate(channelID, ts string) bool {
 	if ts == "" {
 		return false
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.seen[ts] {
+	key := channelID + ":" + ts
+	platform.mu.Lock()
+	defer platform.mu.Unlock()
+	if platform.seen == nil {
+		platform.seen = map[string]bool{}
+	}
+	if platform.seen[key] {
 		return true
 	}
-	if len(p.seen) > 2048 {
-		p.seen = map[string]bool{}
+	if len(platform.seen) > maxSeenMessages {
+		platform.seen = map[string]bool{}
 	}
-	p.seen[ts] = true
+	platform.seen[key] = true
 	return false
 }
 
-// Reply sends text back to the originating channel.
-func (p *Platform) Reply(ctx context.Context, msg *core.Message, text string) error {
-	return p.Send(ctx, msg.ChatID, text)
+func (platform *Platform) recordMessageChat(ts, channelID string) {
+	if ts == "" || channelID == "" {
+		return
+	}
+	platform.mu.Lock()
+	defer platform.mu.Unlock()
+	if platform.msgChats == nil {
+		platform.msgChats = map[string]string{}
+	}
+	if len(platform.msgChats) > maxSeenMessages {
+		platform.msgChats = map[string]string{}
+	}
+	platform.msgChats[ts] = channelID
 }
 
-// Send delivers text to a channel or DM id.
-func (p *Platform) Send(ctx context.Context, chatID, text string) error {
-	if chatID == "" {
-		return fmt.Errorf("slack: empty chat id")
+func (platform *Platform) lookupMessageChat(ts string) string {
+	platform.mu.Lock()
+	defer platform.mu.Unlock()
+	return platform.msgChats[ts]
+}
+
+func shouldReplyInThread(msg *core.Message) bool {
+	if msg == nil {
+		return false
 	}
-	p.mu.Lock()
-	client := p.client
-	p.mu.Unlock()
-	if client == nil {
-		client = slackapi.New(p.botToken, slackapi.OptionAppLevelToken(p.appToken))
+	if msg.ID == "" && msg.SourceMessageID == "" && msg.RootID == "" && msg.ThreadID == "" && msg.InteractionMessageID == "" {
+		return false
 	}
-	_, _, err := client.PostMessageContext(ctx, chatID, slackapi.MsgOptionText(text, false))
-	if err != nil {
-		return fmt.Errorf("slack send: %w", err)
+	if msg.ReplyInThread {
+		return true
+	}
+	if msg.ChatMode == "chat" && strings.HasPrefix(msg.ConversationKey, "chat:") {
+		return false
+	}
+	if msg.ThreadID != "" || msg.RootID != "" {
+		return true
+	}
+	chatType := strings.ToLower(strings.TrimSpace(msg.ChatType))
+	return chatType != "" && chatType != "dm" && chatType != "p2p" && chatType != "direct" && chatType != "private"
+}
+
+func slackThreadTS(msg *core.Message) string {
+	if !shouldReplyInThread(msg) {
+		return ""
+	}
+	for _, candidate := range []string{msg.RootID, msg.ThreadID, msg.InteractionMessageID, msg.SourceMessageID, msg.ID} {
+		if candidate = strings.TrimSpace(candidate); candidate != "" {
+			_, rawTS := parseMessageRef(candidate)
+			if rawTS != "" {
+				return rawTS
+			}
+			return candidate
+		}
+	}
+	return ""
+}
+
+func threadOptions(msg *core.Message) []slackapi.MsgOption {
+	if threadTS := slackThreadTS(msg); threadTS != "" {
+		return []slackapi.MsgOption{slackapi.MsgOptionTS(threadTS)}
 	}
 	return nil
 }
 
-func (p *Platform) ReplyRuntimeSettingsPicker(ctx context.Context, msg *core.Message, state core.RuntimeSettingsPickerState) error {
+func (platform *Platform) Reply(ctx context.Context, msg *core.Message, text string) error {
+	_, err := platform.ReplyMessage(ctx, msg, text)
+	return err
+}
+
+func (platform *Platform) ReplyMessage(ctx context.Context, msg *core.Message, text string) (string, error) {
+	if msg == nil || msg.ChatID == "" {
+		return "", fmt.Errorf("slack: empty chat id")
+	}
+	formatted := markdownToMrkdwn(text)
+	options := append([]slackapi.MsgOption{slackapi.MsgOptionText(formatted, false)}, threadOptions(msg)...)
+	channelID, ts, err := platform.slackAPI().PostMessageContext(ctx, msg.ChatID, options...)
+	if err != nil {
+		return "", fmt.Errorf("slack reply: %w", err)
+	}
+	if channelID == "" {
+		channelID = msg.ChatID
+	}
+	platform.recordMessageChat(ts, channelID)
+	return encodeMessageRef(channelID, ts), nil
+}
+
+func (platform *Platform) Send(ctx context.Context, chatID, text string) error {
+	_, err := platform.SendMessage(ctx, chatID, text)
+	return err
+}
+
+func (platform *Platform) SendMessage(ctx context.Context, chatID, text string) (string, error) {
+	if chatID == "" {
+		return "", fmt.Errorf("slack: empty chat id")
+	}
+	formatted := markdownToMrkdwn(text)
+	channelID, ts, err := platform.slackAPI().PostMessageContext(ctx, chatID, slackapi.MsgOptionText(formatted, false))
+	if err != nil {
+		return "", fmt.Errorf("slack send: %w", err)
+	}
+	if channelID == "" {
+		channelID = chatID
+	}
+	platform.recordMessageChat(ts, channelID)
+	return encodeMessageRef(channelID, ts), nil
+}
+
+func (platform *Platform) ReplyRuntimeSettingsPicker(ctx context.Context, msg *core.Message, state core.RuntimeSettingsPickerState) error {
 	if msg == nil || msg.ChatID == "" {
 		return fmt.Errorf("slack: empty chat id")
 	}
-	client := p.slackClient()
-	_, _, err := client.PostMessageContext(ctx, msg.ChatID,
+	options := append([]slackapi.MsgOption{
 		slackapi.MsgOptionText("Runtime settings", false),
 		slackapi.MsgOptionBlocks(slackRuntimeSettingsBlocks(state)...),
-	)
+	}, threadOptions(msg)...)
+	_, _, err := platform.slackAPI().PostMessageContext(ctx, msg.ChatID, options...)
 	if err != nil {
 		return fmt.Errorf("slack settings picker: %w", err)
 	}
 	return nil
 }
 
-func (p *Platform) ReplyHelpCard(ctx context.Context, msg *core.Message, state core.HelpCardState) error {
+func (platform *Platform) UpdateRuntimeSettingsPicker(ctx context.Context, msg *core.Message, state core.RuntimeSettingsPickerState) error {
 	if msg == nil || msg.ChatID == "" {
-		return fmt.Errorf("slack: empty chat id")
-	}
-	_, _, err := p.slackClient().PostMessageContext(ctx, msg.ChatID,
-		slackapi.MsgOptionText(state.Introduction, false),
-		slackapi.MsgOptionBlocks(slackHelpBlocks(state)...),
-	)
-	if err != nil {
-		return fmt.Errorf("slack help card: %w", err)
-	}
-	return nil
-}
-
-func (p *Platform) UpdateRuntimeSettingsPicker(ctx context.Context, msg *core.Message, state core.RuntimeSettingsPickerState) error {
-	if msg == nil || msg.ChatID == "" || msg.ID == "" {
 		return fmt.Errorf("slack: missing picker message reference")
 	}
-	client := p.slackClient()
-	_, _, _, err := client.UpdateMessageContext(ctx, msg.ChatID, msg.ID,
+	messageTS := firstNonEmpty(msg.InteractionMessageID, msg.ID)
+	if messageTS == "" {
+		return fmt.Errorf("slack: missing picker message reference")
+	}
+	_, _, _, err := platform.slackAPI().UpdateMessageContext(ctx, msg.ChatID, messageTS,
 		slackapi.MsgOptionText("Runtime settings", false),
 		slackapi.MsgOptionBlocks(slackRuntimeSettingsBlocks(state)...),
 	)
@@ -271,108 +644,37 @@ func (p *Platform) UpdateRuntimeSettingsPicker(ctx context.Context, msg *core.Me
 	return nil
 }
 
-func (p *Platform) slackClient() *slackapi.Client {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.client == nil {
-		p.client = slackapi.New(p.botToken, slackapi.OptionAppLevelToken(p.appToken))
+func (platform *Platform) ReplyHelpCard(ctx context.Context, msg *core.Message, state core.HelpCardState) error {
+	if msg == nil || msg.ChatID == "" {
+		return fmt.Errorf("slack: empty chat id")
 	}
-	return p.client
+	options := append([]slackapi.MsgOption{
+		slackapi.MsgOptionText(state.Introduction, false),
+		slackapi.MsgOptionBlocks(slackHelpBlocks(state)...),
+	}, threadOptions(msg)...)
+	_, _, err := platform.slackAPI().PostMessageContext(ctx, msg.ChatID, options...)
+	if err != nil {
+		return fmt.Errorf("slack help card: %w", err)
+	}
+	return nil
 }
 
-type slackRuntimeSettingsAction struct {
-	Scope   string `json:"s"`
-	Setting string `json:"k"`
-	Value   string `json:"v,omitempty"`
-	Reset   bool   `json:"r,omitempty"`
+func (platform *Platform) ReplyModelPicker(ctx context.Context, msg *core.Message, state core.ModelPickerState) error {
+	if msg == nil || msg.ChatID == "" {
+		return fmt.Errorf("slack: empty chat id")
+	}
+	options := append([]slackapi.MsgOption{
+		slackapi.MsgOptionText("Model settings", false),
+		slackapi.MsgOptionBlocks(slackModelPickerBlocks(state)...),
+	}, threadOptions(msg)...)
+	_, _, err := platform.slackAPI().PostMessageContext(ctx, msg.ChatID, options...)
+	if err != nil {
+		return fmt.Errorf("slack model picker: %w", err)
+	}
+	return nil
 }
 
-func slackRuntimeSettingsBlocks(state core.RuntimeSettingsPickerState) []slackapi.Block {
-	summary := settingsui.SummaryText(state, settingsui.Format{
-		Bold: func(s string) string { return "*" + s + "*" },
-		Code: func(s string) string { return "`" + s + "`" },
-	})
-	blocks := []slackapi.Block{slackapi.NewSectionBlock(
-		slackapi.NewTextBlockObject("mrkdwn", summary, false, false), nil, nil,
-	)}
-	if state.Notice != "" {
-		blocks = append(blocks, slackapi.NewSectionBlock(slackapi.NewTextBlockObject("mrkdwn", ":warning: "+state.Notice, false, false), nil, nil))
-	}
-	if state.Hint != "" {
-		blocks = append(blocks, slackapi.NewContextBlock("agentmux_settings_hint", slackapi.NewTextBlockObject("mrkdwn", state.Hint, false, false)))
-	}
-	for _, group := range settingsui.Groups(state) {
-		blocks = append(blocks, slackSettingsSelect(group))
-	}
-	return blocks
-}
-
-func slackHelpBlocks(state core.HelpCardState) []slackapi.Block {
-	intro := "*" + state.AgentName + " · 帮助*\n" + state.Introduction
-	if state.RuntimeName != "" {
-		intro += "\n*当前运行时*：`" + state.RuntimeName + "`"
-	}
-	blocks := []slackapi.Block{slackapi.NewSectionBlock(
-		slackapi.NewTextBlockObject("mrkdwn", intro, false, false), nil, nil,
-	)}
-	commands := "*支持的命令*"
-	buttons := make([]slackapi.BlockElement, 0)
-	for index, command := range state.Commands {
-		commands += "\n`" + command.Command + "`  " + command.Description
-		if !command.Actionable || !core.IsHelpCommandAction(command.Command) {
-			continue
-		}
-		button := slackapi.NewButtonBlockElement(
-			fmt.Sprintf("agentmux_help_%d", index), command.Command,
-			slackapi.NewTextBlockObject("plain_text", command.Command, false, false),
-		)
-		if command.Command == "/model" {
-			button.WithStyle(slackapi.StylePrimary)
-		} else if command.Command == "/clear" || command.Command == "/stop" {
-			button.WithStyle(slackapi.StyleDanger)
-		}
-		buttons = append(buttons, button)
-	}
-	blocks = append(blocks, slackapi.NewSectionBlock(slackapi.NewTextBlockObject("mrkdwn", commands, false, false), nil, nil))
-	for i := 0; i < len(buttons); i += 5 {
-		end := min(i+5, len(buttons))
-		blocks = append(blocks, slackapi.NewActionBlock(fmt.Sprintf("agentmux_help_actions_%d", i/5), buttons[i:end]...))
-	}
-	return blocks
-}
-
-func slackSettingsSelect(group settingsui.Group) slackapi.Block {
-	options := make([]*slackapi.OptionBlockObject, 0, len(group.Options))
-	var initial *slackapi.OptionBlockObject
-	for _, entry := range group.Options {
-		action := slackRuntimeSettingsAction{
-			Scope: string(entry.Action.Scope), Setting: string(entry.Action.Setting),
-			Value: entry.Action.Value, Reset: entry.Action.Reset,
-		}
-		data, _ := json.Marshal(action)
-		option := slackapi.NewOptionBlockObject(string(data), slackapi.NewTextBlockObject("plain_text", entry.Label, false, false), nil)
-		options = append(options, option)
-		if entry.Selected {
-			initial = option
-		}
-	}
-	selectElement := slackapi.NewOptionsSelectBlockElement("static_select", slackapi.NewTextBlockObject("plain_text", group.Title, false, false), "agentmux_settings_"+group.ID, options...)
-	if initial != nil {
-		selectElement.WithInitialOption(initial)
-	}
-	return slackapi.NewActionBlock("agentmux_settings_"+group.ID, selectElement)
-}
-
-// Stop is a no-op; RunContext exits on ctx cancellation.
-func (p *Platform) Stop(ctx context.Context) error { return nil }
-
-// stripMention removes the leading <@BOTID> from an app_mention text.
-func stripMention(text string) string {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "<@") {
-		if idx := strings.Index(text, ">"); idx != -1 {
-			return strings.TrimSpace(text[idx+1:])
-		}
-	}
-	return text
+func (platform *Platform) Stop(ctx context.Context) error {
+	platform.markClosing()
+	return nil
 }
