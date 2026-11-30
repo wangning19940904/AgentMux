@@ -11,19 +11,18 @@ import { NAVIGATION_SEARCH_ALIASES } from "./navigationSearchAliases";
 
 const groups = [
   { id: "agents", items: [{ id: "agents" }, { id: "frameworks" }] },
-  { id: "connectivity", items: [{ id: "channels" }, { id: "schedules" }, { id: "triggers" }, { id: "meetings" }] },
   { id: "operations", items: [{ id: "usage" }, { id: "health" }, { id: "sessions" }] },
-  { id: "system", items: [{ id: "machines" }, { id: "accounts" }] },
+  { id: "system", items: [{ id: "machines" }, { id: "events" }, { id: "accounts" }] },
 ] as const;
 
 describe("sidebar navigation model", () => {
   it("finds the group to expand for a deep-linked child", () => {
-    expect(navigationGroupForTab(groups, "meetings")?.id).toBe("connectivity");
+    expect(navigationGroupForTab(groups, "events")?.id).toBe("system");
     expect(navigationGroupForTab(groups, "unknown")).toBeNull();
   });
 
   it("opens runtime analytics on its first dashboard", () => {
-    expect(primaryGroupDestination(groups[2], "agents")).toBe("usage");
+    expect(primaryGroupDestination(groups[1], "agents")).toBe("usage");
   });
 
   it("places account management in the system rail", () => {
@@ -31,8 +30,8 @@ describe("sidebar navigation model", () => {
   });
 
   it("navigates a newly selected primary group to its first child", () => {
-    expect(primaryGroupDestination(groups[3], "meetings")).toBe("machines");
-    expect(primaryGroupDestination(groups[3], "accounts")).toBeNull();
+    expect(primaryGroupDestination(groups[2], "usage")).toBe("machines");
+    expect(primaryGroupDestination(groups[2], "accounts")).toBeNull();
   });
 
   it("places model configuration with agents and records with runtime analytics", () => {
@@ -44,10 +43,9 @@ describe("sidebar navigation model", () => {
 describe("navigation by role", () => {
   // Mirrors the Console's full navigation.
   const consoleGroups = [
-    { id: "agents", items: ["agents", "work", "network", "frameworks", "skills", "mcp", "memory"].map((id) => ({ id })) },
-    { id: "connectivity", items: ["channels", "schedules", "triggers", "meetings"].map((id) => ({ id })) },
-    { id: "operations", items: ["usage", "health", "sessions", "machine-status", "observability", "feedback", "guard"].map((id) => ({ id })) },
-    { id: "system", items: ["machines", "accounts", "settings"].map((id) => ({ id })) },
+    { id: "agents", items: ["agents", "network", "frameworks", "skills", "mcp", "memory"].map((id) => ({ id })) },
+    { id: "operations", items: ["usage", "health", "work", "sessions", "machine-status", "observability", "feedback", "guard"].map((id) => ({ id })) },
+    { id: "system", items: ["machines", "events", "accounts", "settings"].map((id) => ({ id })) },
   ];
 
   it("shows administrators everything", () => {
@@ -60,7 +58,7 @@ describe("navigation by role", () => {
     expect(member.map((group) => group.id)).toEqual(["agents", "system"]);
     expect(member.flatMap((group) => group.items.map((item) => item.id))).toEqual(["network", "accounts", "settings"]);
     expect(MEMBER_LANDING_TAB).toBe("accounts");
-    for (const tab of ["health", "agents", "machines", "channels", "usage"]) {
+    for (const tab of ["health", "agents", "machines", "events", "usage"]) {
       expect(tabAllowedForRole(tab, "member"), tab).toBe(false);
     }
   });
@@ -114,11 +112,12 @@ describe("navigation search", () => {
       assistant: "agents",
       zcb: "mcp",
       duihua: "sessions",
-      feishu: "channels",
-      cron: "schedules",
-      webhook: "triggers",
-      事件订阅: "triggers",
-      "event subscription": "triggers",
+      feishu: "agents",
+      cron: "agents",
+      webhook: "agents",
+      会议: "agents",
+      事件订阅: "events",
+      "event subscription": "events",
       router: "frameworks",
       magpie: "frameworks",
       moxing: "frameworks",

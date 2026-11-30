@@ -6,6 +6,17 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "智能体", "助手", "机器人", "AI 助手", "代理",
     "zhinengti", "zhi neng ti", "znt",
     "agent", "agents", "assistant", "bot", "ai agent",
+    // An agent's channels, scheduled tasks, triggers and meetings open from
+    // its row.
+    "渠道", "连接器", "接入", "消息渠道", "qudao", "qu dao", "qd",
+    "channel", "channels", "connector",
+    "飞书", "feishu", "lark", "slack", "telegram", "discord", "钉钉", "dingtalk",
+    "定时任务", "定时", "计划任务", "周期任务", "Cron", "dingshirenwu", "ding shi ren wu", "dsrw",
+    "schedule", "schedules", "scheduled task", "cron", "recurring task",
+    "触发器", "Webhook", "入站", "chufaqi", "chu fa qi", "cfq",
+    "trigger", "triggers", "webhook", "inbound", "meego",
+    "会议", "视频会议", "huiyi", "hui yi", "hy",
+    "meeting", "meetings", "video call", "conference", "vc",
   ],
   "super-agents": [
     "超级智能体", "超级 Agent", "工单", "常驻智能体",
@@ -54,28 +65,6 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "huihua", "hui hua", "hh", "duihua", "dui hua", "dh",
     "session", "sessions", "chat", "conversation", "thread", "task history",
   ],
-  meetings: [
-    "会议", "视频会议", "通话", "妙记", "会议纪要", "会议助手",
-    "huiyi", "hui yi", "hy", "shipinhuiyi", "shi pin hui yi", "sphy",
-    "meeting", "meetings", "video call", "conference", "minutes", "vc",
-  ],
-  channels: [
-    "渠道", "连接器", "接入", "消息渠道", "集成",
-    "qudao", "qu dao", "qd", "jicheng", "ji cheng", "jc",
-    "channel", "channels", "connector", "integration",
-    "飞书", "feishu", "lark", "slack", "telegram", "discord", "钉钉", "dingtalk",
-  ],
-  schedules: [
-    "定时任务", "定时", "计划任务", "周期任务", "Cron",
-    "dingshirenwu", "ding shi ren wu", "dsrw", "dingshi", "ding shi", "ds",
-    "schedule", "schedules", "scheduled task", "cron", "recurring task",
-  ],
-  triggers: [
-    "触发器", "触发", "Webhook", "事件回调", "回调", "自动化", "事件订阅", "消息转发", "订阅", "入站", "出站",
-    "chufaqi", "chu fa qi", "cfq", "chufa", "chu fa", "cf", "huidiao", "hui diao", "hd",
-    "trigger", "triggers", "webhook", "event callback", "callback", "automation",
-    "event subscription", "subscription", "relay", "inbound", "outbound", "meego",
-  ],
   "machine-status": [
     "机器状态", "机器监控", "主机监控", "资源监控", "服务器状态", "负载", "磁盘", "内存", "CPU", "网速",
     "jiqizhuangtai", "ji qi zhuang tai", "jqzt", "jiqijiankong", "ji qi jian kong", "jqjk",
@@ -109,6 +98,12 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "shouwei", "shou wei", "sw", "quanxian", "quan xian", "qx",
     "guard", "security", "permission", "permissions", "policy", "approval", "access control", "risk control",
   ],
+  events: [
+    "事件", "事件动作", "事件订阅", "事件回调", "回调", "出站", "订阅", "消息转发", "集成",
+    "shijian", "shi jian", "sj", "huidiao", "hui diao", "hd", "dingyue", "ding yue", "dy",
+    "event", "events", "event action", "event subscription", "subscription", "callback", "event callback",
+    "outbound", "relay", "integration", "automation",
+  ],
   machines: [
     "设备", "远程机器", "机器", "主机", "服务器", "电脑", "远端", "SSH 主机", "手机", "配对设备", "连接手机",
     "shebei", "she bei", "sb", "shouji", "shou ji", "yuanchengjiqi", "yuan cheng ji qi", "ycjq", "jiqi", "ji qi", "jq",
@@ -133,11 +128,6 @@ export type NavigationTabID = keyof typeof NAVIGATION_SEARCH_ALIASES;
 export const NAVIGATION_GROUP_SEARCH_ALIASES: Record<string, ReadonlyArray<string>> = {
   agents: [
     "智能体", "AI", "zhinengti", "zhi neng ti", "znt", "agent", "agents", "assistant",
-  ],
-  connectivity: [
-    "连接与自动化", "连接与集成", "自动化", "触发器", "渠道", "会议", "Webhook", "接入",
-    "lianjieyuzidonghua", "lian jie yu zi dong hua", "ljyzdh",
-    "connectivity", "connection", "automation", "integration", "integrations", "trigger", "meeting",
   ],
   operations: [
     "运行与分析", "运维治理", "运行", "分析", "会话记录", "用量", "监控", "日志", "记录",

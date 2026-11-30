@@ -2,7 +2,7 @@ import { Bot, LoaderCircle, MessageSquareText, Send, Users, Video, Volume2 } fro
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api";
-import type { ActiveMeeting, MeetingDetail, MeetingResponseMode, MeetingTimelineItem, MeetingTurn } from "../api";
+import type { ActiveMeeting, MeetingChannel, MeetingDetail, MeetingResponseMode, MeetingTimelineItem, MeetingTurn } from "../api";
 import { MeetingJoinControl } from "../MeetingControls";
 import { useMeetings } from "../MeetingContext";
 import { useI18n } from "../i18n";
@@ -16,9 +16,21 @@ type TimelineEntry =
   | { type: "item"; at: string; item: MeetingTimelineItem }
   | { type: "turn"; at: string; turn: MeetingTurn };
 
-export function MeetingsPanel() {
+// channelKey names a channel on its machine, as meetings and channels give it.
+export function meetingChannelKey(targetID: string | undefined, channelID: string) {
+  return `${targetID || "local"}::${channelID}`;
+}
+
+// MeetingsPanel shows the live meetings of the given channels (keys from
+// meetingChannelKey), as an agent's page does for its own channels.
+export function MeetingsPanel({ channelKeys, help }: { channelKeys: string[]; help?: string }) {
   const { t, language } = useI18n();
-  const { overview, lastEvent, refresh } = useMeetings();
+  const { overview: allMeetings, lastEvent, refresh } = useMeetings();
+  const overview = useMemo(() => {
+    const keys = new Set(channelKeys);
+    const mine = (item: { target_id?: string; channel_id: string }) => keys.has(meetingChannelKey(item.target_id, item.channel_id));
+    return { ...allMeetings, channels: allMeetings.channels.filter(mine), meetings: allMeetings.meetings.filter(mine) };
+  }, [allMeetings, channelKeys]);
   const [selectedKey, setSelectedKey] = useState("");
   const [detail, setDetail] = useState<MeetingDetail | null>(null);
   const [mode, setMode] = useState<"direct" | "agent">("direct");
@@ -106,7 +118,7 @@ export function MeetingsPanel() {
   if (overview.meetings.length === 0) {
     return (
       <div className="meeting-page">
-        <MeetingPageToolbar />
+        <MeetingPageToolbar help={help} channels={overview.channels} />
         <section className="surface meeting-panel-empty">
           <div className="meeting-empty-icon"><Video size={28} /></div>
           <h2>{t("meetings.emptyTitle")}</h2>
@@ -118,7 +130,7 @@ export function MeetingsPanel() {
 
   return (
     <div className="meeting-page">
-      <MeetingPageToolbar />
+      <MeetingPageToolbar help={help} channels={overview.channels} />
       <section className="meeting-workspace">
         <aside className="surface meeting-list-pane">
         <header><h2>{t("meetings.active")}</h2><span className="count-badge">{overview.meetings.length}</span></header>
@@ -184,12 +196,12 @@ export function MeetingsPanel() {
   );
 }
 
-function MeetingPageToolbar() {
+function MeetingPageToolbar({ help, channels }: { help?: string; channels: MeetingChannel[] }) {
   const { t } = useI18n();
   return (
     <header className="meeting-page-toolbar">
-      <p>{t("meetings.subtitle")}</p>
-      <MeetingJoinControl />
+      <p>{help ?? t("meetings.subtitle")}</p>
+      <MeetingJoinControl channels={channels} />
     </header>
   );
 }

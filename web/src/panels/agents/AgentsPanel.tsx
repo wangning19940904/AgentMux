@@ -1,5 +1,5 @@
-import { Network, Pencil, RefreshCw, Search, Trash2, X } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Cable, Network, Pencil, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, setMachineOverride, type AgentInstance, type SuperAgent } from "../../api";
 import { useI18n } from "../../i18n";
 import { useCachedResource } from "../../useCachedResource";
@@ -33,6 +33,17 @@ import { AgentAvatar } from "./AgentAvatar";
 import { RuntimeBadge } from "./RuntimeBadge";
 import { SuperAgentDrawer } from "./SuperAgentForm";
 import { newSuperAgent } from "../superAgentModel";
+import { AgentConnections } from "./AgentConnections";
+import {
+  subjectBindingID,
+  subjectChannels,
+  subjectName,
+  subjectTargetID,
+  subjectTriggers,
+  unassignedConnections,
+  type AgentSubject,
+  type ConnectionSection,
+} from "./connectionsModel";
 import { confirmAction } from "../../components/ConfirmDialog";
 
 // An agent's workers, triggers and Tickets open over the Agents page.
@@ -88,6 +99,9 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
   const [rowBusy, setRowBusy] = useState("");
   const [deleteCandidate, setDeleteCandidate] = useState<AgentInstance | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  // The open channels-and-automation view: a row's key (subjectKey), or
+  // "unassigned" for what belongs to no agent.
+  const [connections, setConnections] = useState<{ key: string; section: ConnectionSection } | null>(null);
   const createRequestHandled = useRef(false);
 
   const allInstances = agents.data ?? [];
@@ -152,6 +166,28 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
   const workAgentRow = workAgent
     ? items.find((item) => resourceTargetID(item) === resourceTargetID(workAgent) && unifiedAgentFor(item, unifiedItems)?.id === workAgent.id)
     : undefined;
+
+  // Every row of the page, as the channels and triggers it owns see it.
+  const subjects = useMemo<Array<{ key: string; subject: AgentSubject }>>(() => [
+    ...items.map((row) => ({ key: `row:${targetKey(row.target_id, row.id)}`, subject: { row, agent: unifiedAgentFor(row, unifiedItems) } })),
+    ...routedAgents.map((agent) => ({ key: `agent:${targetKey(agent.target_id, agent.id)}`, subject: { agent } })),
+  ], [items, unifiedItems, routedAgents]);
+  // Until every list has loaded, nothing can be called unassigned.
+  const unassigned = useMemo(() => bindingsReady && agents.hasValue && unified.hasValue
+    ? unassignedConnections(subjects.map((item) => item.subject), channelItems, triggerItems)
+    : { channels: [], triggers: [] }, [bindingsReady, agents.hasValue, unified.hasValue, subjects, channelItems, triggerItems]);
+  const unassignedCount = unassigned.channels.length + unassigned.triggers.length;
+  const reloadConnections = useCallback(
+    () => Promise.all([channels.reload(), triggers.reload(), unified.reload()]),
+    [channels.reload, triggers.reload, unified.reload],
+  );
+  const connectionsSubject = connections && connections.key !== "unassigned"
+    ? subjects.find((item) => item.key === connections.key)?.subject
+    : undefined;
+
+  function openConnections(key: string) {
+    setConnections({ key, section: "channels" });
+  }
 
   const workAgentAvatar = workAgent
     ? <AgentAvatar avatar={workAgent.avatar} channels={agentChannels(workAgent, channelItems, workAgentRow ? boundChannelsForAgent(workAgentRow, channelItems) : [])} />
@@ -534,6 +570,50 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
         </div>
       )}
 
+      {connections && (connections.key === "unassigned" || connectionsSubject) && (
+        <ConnectionsDrawer
+          title={connectionsSubject ? subjectName(connectionsSubject) : t("agents.connections.unassignedTitle")}
+          subtitle={connectionsSubject
+            ? <>{t("agents.connections.open")} <TargetBadge target_id={subjectTargetID(connectionsSubject)} target_name={connectionsSubject.row?.target_name ?? connectionsSubject.agent?.target_name} /></>
+            : t("agents.connections.unassignedSubtitle")}
+          avatar={connectionsSubject
+            ? <AgentAvatar avatar={connectionsSubject.agent?.avatar} channels={subjectChannels(connectionsSubject, channelItems)} />
+            : undefined}
+          onClose={() => setConnections(null)}
+        >
+          {connectionsSubject ? (
+            <AgentConnections
+              section={connections.section}
+              onSectionChange={(section: ConnectionSection) => setConnections((current) => current && { ...current, section })}
+              channels={subjectChannels(connectionsSubject, channelItems)}
+              triggers={subjectTriggers(connectionsSubject, triggerItems, channelItems)}
+              loading={channels.loading || triggers.loading}
+              machineChannels={channelItems.filter((channel) => resourceTargetID(channel) === subjectTargetID(connectionsSubject))}
+              agentOptions={allInstances.filter((agent) => !agent.id.startsWith("config:") && resourceTargetID(agent) === subjectTargetID(connectionsSubject))}
+              binding={{ agentID: subjectBindingID(connectionsSubject), targetID: subjectTargetID(connectionsSubject) }}
+              superAgent={connectionsSubject.agent}
+              onEditAgent={connectionsSubject.agent ? () => {
+                const agent = connectionsSubject.agent!;
+                setConnections(null);
+                openAgent(agent, "edit");
+              } : undefined}
+              onChanged={reloadConnections}
+            />
+          ) : (
+            <AgentConnections
+              section={connections.section}
+              onSectionChange={(section: ConnectionSection) => setConnections((current) => current && { ...current, section })}
+              channels={unassigned.channels}
+              triggers={unassigned.triggers}
+              loading={channels.loading || triggers.loading}
+              machineChannels={channelItems}
+              agentOptions={allInstances.filter((agent) => !agent.id.startsWith("config:"))}
+              onChanged={reloadConnections}
+            />
+          )}
+        </ConnectionsDrawer>
+      )}
+
       {deleteCandidate && (
         <DeleteAgentDialog
           agent={deleteCandidate}
@@ -577,6 +657,10 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
         {!drawerOpen && notice && <div className={`surface-body session-notice${noticeClass}`}>{notice}</div>}
         {bindingError && <div className="surface-body session-notice error" role="alert">
           {t("agents.bindingsLoadFailed")} {bindingError}
+        </div>}
+        {unassignedCount > 0 && <div className="surface-body session-notice agent-unassigned-notice" role="status">
+          <span>{t("agents.connections.unassignedNotice", { count: unassignedCount })}</span>
+          <button className="ghost-action" type="button" onClick={() => openConnections("unassigned")}>{t("agents.connections.review")}</button>
         </div>}
         <div className="surface-body agent-registry-list">
           {agents.loading && agents.data === null && <div className="empty-state">{t("common.loading")}</div>}
@@ -656,6 +740,10 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
                 }
               >
                 <div className="agent-row-actions">
+                  <button className="ghost-action" onClick={() => openConnections(`row:${itemKey}`)} onDoubleClick={(event) => event.stopPropagation()}>
+                    <Cable size={15} />
+                    {t("agents.connections.open")}
+                  </button>
                   {itemUnified && (
                     <button className="ghost-action" onClick={() => openAgent(itemUnified, "work")} onDoubleClick={(event) => event.stopPropagation()}>
                       <Network size={15} />
@@ -730,6 +818,10 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
                 }
               >
                 <div className="agent-row-actions">
+                  <button className="ghost-action" onClick={() => openConnections(`agent:${agentKey}`)} onDoubleClick={(event) => event.stopPropagation()}>
+                    <Cable size={15} />
+                    {t("agents.connections.open")}
+                  </button>
                   <button className="ghost-action" onClick={() => openAgent(agent, "work")} onDoubleClick={(event) => event.stopPropagation()}>
                     <Network size={15} />
                     {t("agents.work.open")}
@@ -748,6 +840,38 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
           })}
         </div>
       </section>
+    </div>
+  );
+}
+
+// ConnectionsDrawer holds an agent's channels and automation over the page,
+// as its work opens.
+function ConnectionsDrawer({ title, subtitle, avatar, onClose, children }: {
+  title: string;
+  subtitle: ReactNode;
+  avatar?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="provider-drawer-layer">
+      <button className="provider-drawer-backdrop" type="button" aria-label={t("common.close")} onClick={onClose} />
+      <aside className="provider-drawer agent-drawer agent-work-drawer" role="dialog" aria-modal="true" aria-labelledby="agent-connections-title">
+        <div className="provider-builder-head">
+          <div className="provider-form-title">
+            {avatar}
+            <div>
+              <h2 id="agent-connections-title">{title}</h2>
+              <span className="muted">{subtitle}</span>
+            </div>
+          </div>
+          <div className="table-actions">
+            <button className="ghost-action drawer-close" type="button" onClick={onClose}><X size={15} aria-hidden="true" />{t("common.close")}</button>
+          </div>
+        </div>
+        <div className="surface-body provider-builder-body agent-drawer-body">{children}</div>
+      </aside>
     </div>
   );
 }

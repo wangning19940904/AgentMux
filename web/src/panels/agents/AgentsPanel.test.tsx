@@ -310,3 +310,58 @@ it("makes a new agent on the machine picked in its form", async () => {
   }
   expect(activeMachineScope()).toBe("all");
 });
+
+it("opens an agent's channels, scheduled tasks and webhooks from its row, and lists what no agent owns", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.setItem("agentmux:active-remote", "local");
+  const chat = { ...newAgent(["codex"]), id: "ning", name: "Ning" };
+  vi.spyOn(api, "agentInstances").mockResolvedValue([chat]);
+  vi.spyOn(api, "agents").mockResolvedValue(["codex"]);
+  for (const key of ["mcp", "skills"] as const) vi.spyOn(api, key).mockResolvedValue([]);
+  vi.spyOn(api, "platforms").mockResolvedValue(["feishu"]);
+  vi.spyOn(api, "tools").mockResolvedValue({ cli: [], bundles: [], frameworks: [], skills: [], mcp: [], marketplace: [], warnings: [] });
+  vi.spyOn(api, "superAgents").mockResolvedValue([]);
+  vi.spyOn(api, "channels").mockResolvedValue([
+    { id: "ning-bot", name: "Ning bot", type: "feishu", enabled: true, agent_id: "ning" },
+    { id: "loose-bot", name: "Loose bot", type: "feishu", enabled: true, agent_id: "" },
+  ]);
+  vi.spyOn(api, "triggers").mockResolvedValue([
+    { id: "nightly", name: "Nightly digest", kind: "cron", enabled: true, agent_id: "ning", cron_expr: "0 3 * * *" },
+    { id: "hook", name: "Deploy hook", kind: "webhook", enabled: true, channel_id: "ning-bot", hook_path: "/hooks/deploy" },
+    { id: "notify", name: "Notify on done", kind: "event", enabled: true, event: "task.completed" },
+  ]);
+  const saveTrigger = vi.spyOn(api, "upsertTrigger").mockResolvedValue({ id: "new", name: "", kind: "cron", enabled: true });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const button = (scope: ParentNode, text: string) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === text)!;
+  try {
+    await act(async () => root.render(<I18nProvider language="en"><AgentsPanel /></I18nProvider>));
+    expect(container.textContent).toContain("1 channels, scheduled tasks or webhooks are not linked to any agent.");
+
+    await act(async () => button(container.querySelector("article")!, "Channels & automation").click());
+    const drawer = () => container.querySelector('[aria-labelledby="agent-connections-title"]')!;
+    expect(drawer().querySelector("h2")?.textContent).toBe("Ning");
+    expect(drawer().textContent).toContain("Ning bot");
+    expect(drawer().textContent).not.toContain("Loose bot");
+
+    await act(async () => button(drawer(), "Scheduled Tasks").click());
+    expect(drawer().textContent).toContain("Nightly digest");
+    expect(drawer().textContent).not.toContain("Deploy hook");
+    // A new scheduled task starts with this agent on its machine.
+    await act(async () => button(drawer(), "New scheduled task").click());
+    const agentSelect = [...drawer().querySelectorAll<HTMLSelectElement>("select")].find((select) => [...select.options].some((option) => option.value === "ning"))!;
+    expect(agentSelect.value).toBe("ning");
+
+    await act(async () => button(drawer(), "Triggers").click());
+    expect(drawer().textContent).toContain("Deploy hook");
+    expect(drawer().textContent).not.toContain("Notify on done");
+    expect(saveTrigger).not.toHaveBeenCalled();
+
+    await act(async () => button(drawer(), "Close").click());
+    await act(async () => button(container, "Review").click());
+    expect(drawer().querySelector("h2")?.textContent).toBe("Not linked to an agent");
+    expect(drawer().textContent).toContain("Loose bot");
+    expect(button(drawer(), "New channel")).toBeUndefined();
+    expect(button(drawer(), "Meetings")).toBeUndefined();
+  } finally { await act(async () => root.unmount()); }
+});

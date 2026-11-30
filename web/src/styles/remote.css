@@ -2314,3 +2314,12 @@
 .session-drawer .tool-message-body { padding: 0 10px 10px; }
 .session-drawer .detail-header { padding: 12px; }
 .session-drawer .message { gap: 5px; padding: 8px 10px; box-shadow: none; }
+
+/* An agent's channels and automation: sections over the drawer's body. */
+.agent-connections { gap: 14px; }
+.agent-connections-tabs { justify-self: start; max-width: 100%; overflow-x: auto; }
+.agent-connections-tabs button { min-height: 30px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; }
+.agent-connections .meeting-page { min-height: 0; }
+
+/* Channels or triggers no agent owns, offered for review. */
+.agent-unassigned-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
