@@ -522,6 +522,9 @@ type SuperAgentTicket struct {
 	// Workspace is the directory the Ticket's worker writes in, and while
 	// HeldSince is set, the Ticket's claim on it.
 	Workspace *SuperAgentTicketWorkspace `json:"workspace,omitempty"`
+	// Folder is the Ticket's own folder on its worker's machine, given to a
+	// worker that shares its directory with other Tickets.
+	Folder *SuperAgentTicketFolder `json:"folder,omitempty"`
 	// Links are the other threads that steered or asked about this Ticket, so
 	// the router can tell them when it moves.
 	Links      []SuperAgentTicketLink `json:"links,omitempty"`
@@ -705,6 +708,19 @@ type SuperAgentTicketWorkspace struct {
 	Dir       string    `json:"dir,omitempty"`
 	Isolated  bool      `json:"isolated,omitempty"`
 	HeldSince time.Time `json:"held_since,omitzero"`
+}
+
+// SuperAgentTicketFolder is a folder that belongs to one Ticket on its
+// worker's machine (HostID, empty for this one). The worker is told to keep
+// its clones, worktrees and other files for the Ticket there, and AgentMux
+// removes it some time after the Ticket finishes, archiving the commits and
+// changes that existed nowhere else in Archive on the same machine.
+type SuperAgentTicketFolder struct {
+	HostID    string    `json:"host_id,omitempty"`
+	Path      string    `json:"path"`
+	CreatedAt time.Time `json:"created_at"`
+	RemovedAt time.Time `json:"removed_at,omitzero"`
+	Archive   string    `json:"archive,omitempty"`
 }
 
 // Cost tiers say roughly what a worker's turn costs, from its framework and

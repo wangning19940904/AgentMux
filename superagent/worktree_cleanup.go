@@ -47,6 +47,7 @@ func (s *Service) sweepTicketWorktrees(ctx context.Context) {
 		}
 		return
 	}
+	s.sweepTicketFolders(ctx, tickets, now)
 	removed := 0
 	for _, ticket := range tickets {
 		if removed >= maxWorktreeRemovals || ctx.Err() != nil {

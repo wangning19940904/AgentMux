@@ -875,6 +875,23 @@ there, and every Ticket has a folder below it:
   ignores, such as build output and installed dependencies, go with the directory. A
   worktree with uncommitted work, or on a detached HEAD, is kept. A linked directory and a
   remote worker's directory are never removed.
+- A worker that shares its directory with other Tickets (one whose Agent is not in worktree
+  mode, on this machine or another) also gets a ticket folder on its own
+  machine, `~/.agentmux/ticket-folders/<agent id>/<ticket id>/`. Its first turn, and any
+  turn after the folder was removed, starts with a `TICKET FOLDER:` note asking it to make
+  every new clone, worktree, download, build and evidence file for the Ticket there instead
+  of beside the projects in the shared directory. The Ticket records the folder under
+  `folder`. A machine running an older AgentMux makes none, and the worker works as before.
+- A ticket folder is removed after the same quiet time as a worktree. Its machine first
+  archives what existed only there in `~/.agentmux/ticket-folders/<agent id>/archive/<ticket
+  id>.tar.gz`: for each git repository in it, a bundle of the commits on no remote (a
+  repository with no remote at all is bundled whole up to 100 MB), a patch of uncommitted
+  changes to tracked files, and a `MANIFEST.json`. A worktree of a repository outside the
+  folder is removed through that repository, so its branch stays there. Untracked files,
+  builds and caches are not kept. Archives are deleted after 90 days. The Ticket records
+  `folder.removed_at` and `folder.archive`, and a later turn gets a new folder and a note
+  naming the archive. A removal runs beside routing, at most ten per hourly sweep, and is
+  retried at the next sweep when the machine cannot be reached.
 - Deleting a Super Agent keeps its home, since worktrees there can hold work that was
   never committed.
 
