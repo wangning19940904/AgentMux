@@ -31,7 +31,7 @@ import type {
   SuperAgent,
   SuperAgentActivity,
   SuperAgentWork,
-  SuperAgentWorkHistory,
+  SuperAgentTaskPage,
   MachineWork,
   SuperAgentPlan,
   SuperAgentReport,
@@ -368,6 +368,25 @@ function mergeFleetTools(batch: FleetBatchResult<ToolsResponse>): ToolsResponse 
 async function superAgentAction(path: string, id: string, targetID?: string) {
   if (!targetID || targetID === activeMachineScope()) return post<{ ok: boolean }>(path, { id });
   return (await fleetCall<{ ok: boolean }>({ key: "action", method: "POST", path, body: { id } }, [targetID], { confirm: false })).first;
+}
+
+// superAgentRead asks one machine for a read of its agents' work: the
+// machine the open view talks to, or a machine of the fleet. null when the
+// machine is on a build without the route.
+async function superAgentRead<T>(targetID: string, path: string): Promise<T | null> {
+  if (!fleetMode()) {
+    try {
+      return await getChecked<T>(path);
+    } catch (error) {
+      if (error instanceof APIError && [404, 405].includes(error.status) && !String(error.body.error ?? "").includes("task not found")) return null;
+      throw error;
+    }
+  }
+  const batch = await fleetMonitorQuery<T>([{ key: "read", path }], [targetID]);
+  const response = operationFor<T>(batch.targets[0]?.responses ?? [], "read");
+  if (response?.ok && response.data) return response.data;
+  if (response && [404, 405].includes(response.status) && !String(response.error ?? "").includes("task not found")) return null;
+  throw new Error(response?.error || "unavailable");
 }
 
 export const api = {
@@ -1112,25 +1131,18 @@ export const api = {
     }));
     return answers.flat();
   },
-  // A page of one machine's finished work, newest first: after is the next
-  // of the page before, or "" for the first, and limit how many Tickets the
-  // page starts from. null when the machine is on a build without history.
-  superAgentWorkHistory: async (targetID: string, after: string, limit = 20): Promise<SuperAgentWorkHistory | null> => {
-    const path = `/api/v1/super-agents/work/history?after=${encodeURIComponent(after)}&limit=${limit}`;
-    if (!fleetMode()) {
-      try {
-        return await getChecked<SuperAgentWorkHistory>(path);
-      } catch (error) {
-        if (error instanceof APIError && [404, 405].includes(error.status)) return null;
-        throw error;
-      }
-    }
-    const batch = await fleetMonitorQuery<SuperAgentWorkHistory>([{ key: "history", path }], [targetID]);
-    const response = operationFor<SuperAgentWorkHistory>(batch.targets[0]?.responses ?? [], "history");
-    if (response?.ok && response.data) return response.data;
-    if (response && [404, 405].includes(response.status)) return null;
-    throw new Error(response?.error || "unavailable");
+  // A page of one machine's finished tasks, newest first: offset and limit
+  // count tasks, agent keeps one agent's and q those that mention it. null
+  // when the machine is on a build without it.
+  superAgentTaskPage: (targetID: string, query: { offset: number; limit: number; q?: string; agent?: string }) => {
+    const params = new URLSearchParams({ offset: String(query.offset), limit: String(query.limit) });
+    if (query.q) params.set("q", query.q);
+    if (query.agent) params.set("agent", query.agent);
+    return superAgentRead<SuperAgentTaskPage>(targetID, `/api/v1/super-agents/work/tasks?${params}`);
   },
+  // The work of the finished task a Ticket belongs to, for drawing its flow.
+  superAgentTaskWork: (targetID: string, ticketID: string) =>
+    superAgentRead<SuperAgentWork>(targetID, `/api/v1/super-agents/work/task?id=${encodeURIComponent(ticketID)}`),
   approveSuperAgentPlan: (agentID: string, planID: string, remember: boolean) =>
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/approve", { agent_id: agentID, plan_id: planID, remember }),
   declineSuperAgentPlan: (agentID: string, planID: string, note = "") =>

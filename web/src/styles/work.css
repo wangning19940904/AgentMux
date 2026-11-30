@@ -472,7 +472,9 @@ path.work-arrow.link { fill: var(--work-link); }
 
 /* Finished tasks: a table of fixed columns, one line per task. */
 .work-history-status { font-size: 12px; }
-.work-history-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.work-history-focus { display: grid; gap: 6px; }
+.work-history-focus-head { justify-content: space-between; font-size: 12px; }
+.work-history-table tbody.loading { opacity: 0.55; transition: opacity 0.15s; }
 .work-history-scroll { overflow-x: auto; }
 .work-history-table {
   width: 100%;

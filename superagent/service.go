@@ -62,12 +62,14 @@ type Store interface {
 	ListPendingSuperAgentTriggers(context.Context, int) ([]core.SuperAgentTrigger, error)
 	ListSuperAgentTriggers(context.Context, string, int) ([]core.SuperAgentTrigger, error)
 	ListSuperAgentTriggersBetween(context.Context, string, time.Time, time.Time, int) ([]core.SuperAgentTrigger, error)
+	ListSuperAgentTriggersByIDs(context.Context, []string) ([]core.SuperAgentTrigger, error)
+	ListSuperAgentTriggersWithDisposition(context.Context, string, time.Time) ([]core.SuperAgentTrigger, error)
 	UpsertSuperAgentTicket(context.Context, core.SuperAgentTicket) error
 	GetSuperAgentTicket(context.Context, string) (*core.SuperAgentTicket, error)
 	ListSuperAgentTickets(context.Context, string, int) ([]core.SuperAgentTicket, error)
 	ListSuperAgentThreadTickets(context.Context, string, string) ([]core.SuperAgentTicket, error)
 	ListSuperAgentTicketsByStatus(context.Context, ...string) ([]core.SuperAgentTicket, error)
-	ListFinishedSuperAgentTickets(context.Context, time.Time, string, int) ([]core.SuperAgentTicket, error)
+	ListSuperAgentTicketsChangedSince(context.Context, time.Time) ([]core.SuperAgentTicket, error)
 	UpsertSuperAgentTimer(context.Context, core.SuperAgentTimer) error
 	GetSuperAgentTimer(context.Context, string) (*core.SuperAgentTimer, error)
 	ListDueSuperAgentTimers(context.Context, time.Time, int) ([]core.SuperAgentTimer, error)
@@ -163,6 +165,9 @@ type Service struct {
 	people      map[string]personEntry
 	scopeChecks map[string]scopeState
 	activities  map[string]activity
+	// tasks is what the history of finished tasks is listed from; see
+	// task_index.go. It has its own lock.
+	tasks taskIndex
 	// turnStarts says when each running turn began, and suspects when each
 	// supervision condition was first seen holding; see supervision.go.
 	turnStarts map[string]time.Time

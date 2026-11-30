@@ -2204,11 +2204,24 @@ export interface SuperAgentWork {
   events?: SuperAgentWorkEvent[];
 }
 
-// SuperAgentWorkHistory is a page of one machine's finished work, newest
-// first, with the requests, events and follow-ups of its Tickets. next reads
-// the page after it; it is absent after the last.
-export interface SuperAgentWorkHistory extends SuperAgentWork {
-  next?: string;
+// SuperAgentTaskRow is one finished task in one line: the Tickets that
+// belong together, keyed by the id of the first.
+export interface SuperAgentTaskRow {
+  key: string;
+  title: string;
+  requester?: string;
+  super_agent_id: string;
+  super_agent_name: string;
+  started_at: string;
+  ended_at: string;
+  tally: { total: number; running: number; queued: number; done: number; failed: number; stopped: number };
+}
+
+// SuperAgentTaskPage is a page of one machine's finished tasks, newest
+// first, and how many match the query in all.
+export interface SuperAgentTaskPage {
+  tasks: SuperAgentTaskRow[];
+  total: number;
 }
 
 // An event a router delivered to a Ticket that was already there: a later

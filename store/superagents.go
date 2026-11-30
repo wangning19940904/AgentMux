@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/wangning19940904/AgentMux/core"
@@ -155,23 +156,66 @@ func (s *Store) ListSuperAgentTicketsByStatus(ctx context.Context, statuses ...s
 	return out, nil
 }
 
-// ListFinishedSuperAgentTickets returns the Tickets of every agent that are
-// neither queued nor running, the newest first. With a Ticket's creation
-// time and id it returns those that come after that Ticket in this order,
-// for reading the history a page at a time.
-func (s *Store) ListFinishedSuperAgentTickets(ctx context.Context, afterCreated time.Time, afterID string, limit int) ([]core.SuperAgentTicket, error) {
-	query := `SELECT data FROM super_agent_tickets WHERE status NOT IN (?,?)`
-	args := []any{core.SuperAgentTicketQueued, core.SuperAgentTicketRunning}
-	if afterID != "" {
-		created := formatControlTime(afterCreated)
-		query += ` AND (created_at<? OR (created_at=? AND id>?))`
-		args = append(args, created, created, afterID)
+// changedSince is the text a stored time is compared with to find rows
+// changed at or after a time: its whole second without a zone. Stored times
+// carry a fraction of a second only when there is one, so the second itself
+// is the bound that compares as text with every value written in it.
+func changedSince(at time.Time) string {
+	return at.UTC().Format("2006-01-02T15:04:05")
+}
+
+// ListSuperAgentTicketsChangedSince returns the Tickets of every agent
+// updated at or after a time, the earliest change first; the zero time
+// returns them all.
+func (s *Store) ListSuperAgentTicketsChangedSince(ctx context.Context, since time.Time) ([]core.SuperAgentTicket, error) {
+	query, args := `SELECT data FROM super_agent_tickets`, []any{}
+	if !since.IsZero() {
+		query, args = query+` WHERE updated_at>=?`, append(args, changedSince(since))
 	}
-	rows, err := s.db.QueryContext(ctx, query+` ORDER BY created_at DESC, id LIMIT ?`, append(args, limit)...)
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY updated_at, id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	return scanSuperAgentRows[core.SuperAgentTicket](rows)
+}
+
+// ListSuperAgentTriggersByIDs returns the events with these ids, in no
+// particular order; ids not found are left out.
+func (s *Store) ListSuperAgentTriggersByIDs(ctx context.Context, ids []string) ([]core.SuperAgentTrigger, error) {
+	var out []core.SuperAgentTrigger
+	for start := 0; start < len(ids); start += 500 {
+		chunk := ids[start:min(start+500, len(ids))]
+		args := make([]any, len(chunk))
+		for index, id := range chunk {
+			args[index] = id
+		}
+		rows, err := s.db.QueryContext(ctx, `SELECT data FROM super_agent_triggers WHERE id IN (`+
+			strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		items, err := scanSuperAgentRows[core.SuperAgentTrigger](rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, items...)
+	}
+	return out, nil
+}
+
+// ListSuperAgentTriggersWithDisposition returns the events of every agent
+// with a disposition that changed at or after a time, the earliest change
+// first; the zero time returns them all.
+func (s *Store) ListSuperAgentTriggersWithDisposition(ctx context.Context, disposition string, since time.Time) ([]core.SuperAgentTrigger, error) {
+	query, args := `SELECT data FROM super_agent_triggers WHERE disposition=?`, []any{disposition}
+	if !since.IsZero() {
+		query, args = query+` AND updated_at>=?`, append(args, changedSince(since))
+	}
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY updated_at, id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanSuperAgentRows[core.SuperAgentTrigger](rows)
 }
 
 // ListSuperAgentTriggersBetween returns an agent's events received between
