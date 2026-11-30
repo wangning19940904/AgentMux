@@ -29,6 +29,7 @@ import {
 } from "./connectShared";
 import { shouldAutoStartChannelSetup } from "./channelSetupModel";
 import { useFeishuAutomation, useFeishuRegistration } from "./feishuScan";
+import { SlackSetupGuide } from "./SlackSetupGuide";
 
 export function ChannelEditor({
   draft,
@@ -199,6 +200,9 @@ export function ChannelEditor({
             </div>
           )}
         </>
+      )}
+      {draft.type === "slack" && (
+        <SlackSetupGuide draft={draft} onFillName={(name) => update({ name })} />
       )}
       {isRichChannel && (
         <FeishuChannelOptions draft={draft} updateConfig={updateConfig} codexAgent={isCodexAgent} />

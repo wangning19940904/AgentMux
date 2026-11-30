@@ -122,6 +122,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/setup/feishu/automation/begin", s.handleFeishuAutomationBegin)
 	s.mux.HandleFunc("POST /api/v1/setup/feishu/automation/poll", s.handleFeishuAutomationPoll)
 	s.mux.HandleFunc("POST /api/v1/setup/feishu/automation/configure", s.handleFeishuAutomationConfigure)
+	s.mux.HandleFunc("POST /api/v1/setup/slack/verify", s.handleSlackSetupVerify)
 	s.registerRemoteRoutes()
 	s.mux.HandleFunc("GET /api/v1/triggers", s.handleTriggersList)
 	s.mux.HandleFunc("POST /api/v1/triggers", s.handleTriggerUpsert)

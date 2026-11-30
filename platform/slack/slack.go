@@ -99,6 +99,7 @@ type Platform struct {
 
 	chatInfo  sync.Map
 	userAdmin sync.Map
+	userNames sync.Map
 	modals    sync.Map
 
 	healthMu        sync.Mutex
@@ -353,6 +354,9 @@ func (platform *Platform) messageFromEventsAPI(ctx context.Context, data slackev
 	if platform.duplicate(event.Channel, event.TimeStamp) {
 		return nil
 	}
+	text = platform.resolveMentionNames(ctx, text)
+	displayText = platform.resolveMentionNames(ctx, displayText)
+	userName := platform.resolveUserDisplayName(ctx, event.User)
 	var attachments []core.AgentAttachment
 	var notes []string
 	if len(event.Files) > 0 {
@@ -385,6 +389,7 @@ func (platform *Platform) messageFromEventsAPI(ctx context.Context, data slackev
 		RootID:          rootID,
 		ThreadID:        threadID,
 		UserID:          event.User,
+		UserName:        userName,
 		Text:            text,
 		DisplayText:     &displayText,
 		Attachments:     attachments,

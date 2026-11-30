@@ -33,6 +33,7 @@ import type {
   SlackScopeStatus,
   SlackUser,
   SlackUserList,
+  SlackVerifyResult,
   SuperAgent,
   SuperAgentActivity,
   SuperAgentWork,
@@ -1203,6 +1204,8 @@ export const api = {
     postChecked<SlackUser[]>(`/api/v1/super-agents/slack/users?channel_id=${encodeURIComponent(channelID)}`, lookup),
   slackScopeStatus: (channelID: string) =>
     getChecked<SlackScopeStatus>(`/api/v1/super-agents/slack/scopes?channel_id=${encodeURIComponent(channelID)}`),
+  verifySlackSetup: (body: { channel_id?: string; bot_token?: string; app_token?: string }) =>
+    postChecked<SlackVerifyResult>("/api/v1/setup/slack/verify", body),
   remoteAgentInstances: (hostID: string) => getLocal<AgentInstance[] | null>(`/api/v1/remote/proxy/${encodeURIComponent(hostID)}/agent-instances`),
   orchestrations: (active = false) =>
     fleetMode() ? fleetReadArray<Orchestration>(`/api/v1/orchestrations?active=${active}`) : get<Orchestration[] | null>(`/api/v1/orchestrations?active=${active}`),

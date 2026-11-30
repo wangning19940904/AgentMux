@@ -2218,6 +2218,20 @@ export interface SlackScopeStatus {
   team?: string;
 }
 
+export interface SlackVerifyResult {
+  ok: boolean;
+  bot_ok: boolean;
+  socket_ok: boolean;
+  bot_name?: string;
+  bot_user_id?: string;
+  team?: string;
+  team_url?: string;
+  granted_scopes?: string[];
+  missing_scopes?: string[];
+  bot_error?: string;
+  socket_error?: string;
+}
+
 // SuperAgentTimer is a wake-up an agent set for itself on a thread. A
 // follow-up is done once it has fired.
 export interface SuperAgentTimer {
