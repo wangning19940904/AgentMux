@@ -82,8 +82,16 @@ func useTestSSHConfig(t *testing.T, config string) {
 		t.Fatal(err)
 	}
 	script := "#!/bin/sh\nexec " + shellQuote(executable) + " -F " + shellQuote(configPath) + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(script), 0o700); err != nil {
+	wrapper := filepath.Join(dir, "ssh")
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
+	}
+	// Run the new wrapper once before any test starts a deadline. macOS can
+	// take seconds to start a file it has never run (it is checked first),
+	// which used up the one-second dial timeout of the tests and failed
+	// them at `ssh -G`; later runs start at once.
+	if output, err := exec.Command(wrapper, "-V").CombinedOutput(); err != nil {
+		t.Fatalf("test ssh wrapper: %v: %s", err, output)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("SSH_AUTH_SOCK", "")
