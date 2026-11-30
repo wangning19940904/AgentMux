@@ -269,9 +269,9 @@ button.account[aria-current="page"] {
 /* Top lead headers that flow straight into a hairline metric/filter band suppress redundant double borders. */
 .usage-dashboard-header > .surface-header,
 .health-dashboard > .surface:first-child > .surface-header,
-.main-feedback .page-stack > .surface:first-child > .surface-header,
+.feedback-page > .surface:first-child > .surface-header,
 .connect-summary > .surface-header,
-.observability-hero,
+.page-tabs-bar,
 .usage-dashboard > .overview-statistics > .surface-body {
   border-bottom: 0;
 }

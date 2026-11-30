@@ -71,9 +71,9 @@ type Message struct {
 }
 
 const (
-	routeWaiting  = "/#sessions"
+	routeWaiting  = "/#work/sessions"
 	routeTickets  = "/#super-agents"
-	routeMachines = "/#machine-status"
+	routeMachines = "/#health/machines"
 	routeSettings = "/#settings"
 	routeMessages = "/#messages"
 )

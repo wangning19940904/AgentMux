@@ -123,7 +123,7 @@ func TestNotifierCollapsesBursts(t *testing.T) {
 		t.Fatalf("window end should send one summary of two: %+v", sent)
 	}
 	summary := sent[0].Render("en")
-	if summary.Title != "2 requests are waiting for you" || summary.Body != "Docs" || summary.Tag != "summary:waiting" || summary.URL != "/#sessions" {
+	if summary.Title != "2 requests are waiting for you" || summary.Body != "Docs" || summary.Tag != "summary:waiting" || summary.URL != "/#work/sessions" {
 		t.Fatalf("summary = %+v", summary)
 	}
 
@@ -204,7 +204,7 @@ func TestPresenceWaitsOutBlips(t *testing.T) {
 func TestMessagesNameThingsButCarryNoContent(t *testing.T) {
 	at := time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
 	question := WaitingEvent("dev-1", "int-1", Waiting{Question: true, Agent: "Docs", Machine: "Build box"}, at).Render("en")
-	if question.Title != "An agent has a question for you" || question.Body != "Docs on Build box" || question.URL != "/#sessions" || question.Tag != "waiting:device:dev-1:int-1" {
+	if question.Title != "An agent has a question for you" || question.Body != "Docs on Build box" || question.URL != "/#work/sessions" || question.Tag != "waiting:device:dev-1:int-1" {
 		t.Fatalf("question = %+v", question)
 	}
 	ticket := core.SuperAgentTicket{ID: "t9", Status: core.SuperAgentTicketReady, Title: "rotate the prod key sk-live-123", Output: "secret output"}
