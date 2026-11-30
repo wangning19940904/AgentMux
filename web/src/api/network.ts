@@ -198,14 +198,22 @@ export type NetworkHub = {
   listening: boolean;
   // The address the network listener serves on; absent when it is off.
   listen_address?: string;
+  // The listener address the Console set (PUT /hub listen), and the one
+  // config.toml sets, which wins and cannot be changed from the Console.
+  stored_listen: string;
+  configured_listen: string;
+  // Why stored_listen could not be opened when the server started.
+  listen_error?: string;
   // Whether this server is itself a directory.
   directory: boolean;
 };
 
-// PUT /hub replaces both: a name left out is cleared.
+// PUT /hub changes only the fields it is given. listen turns the network
+// listener on at that address (host:port or a port) or off when empty.
 export type NetworkHubUpdate = {
-  name: string;
-  endpoints: string[];
+  name?: string;
+  endpoints?: string[];
+  listen?: string;
 };
 
 // What POST /cards and PUT /cards/{id} take (network.CardDraft): everything
@@ -487,6 +495,8 @@ const hubView = (hub: NetworkHub): NetworkHub => ({
   endpoints: list(hub.endpoints),
   stored_endpoints: list(hub.stored_endpoints),
   configured_endpoints: list(hub.configured_endpoints),
+  stored_listen: hub.stored_listen ?? "",
+  configured_listen: hub.configured_listen ?? "",
 });
 
 export const networkAPI = {

@@ -3,8 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/wangning19940904/AgentMux/core"
@@ -96,7 +100,13 @@ type networkHubView struct {
 	ConfiguredEndpoints []string `json:"configured_endpoints"`
 	Listening           bool     `json:"listening"`
 	ListenAddress       string   `json:"listen_address,omitempty"`
-	Directory           bool     `json:"directory"`
+	// StoredListen is the listener address the Console set; ConfiguredListen,
+	// [network] listen in config.toml, wins over it and the Console cannot
+	// change it. ListenError says why StoredListen could not be opened.
+	StoredListen     string `json:"stored_listen"`
+	ConfiguredListen string `json:"configured_listen"`
+	ListenError      string `json:"listen_error,omitempty"`
+	Directory        bool   `json:"directory"`
 }
 
 func (s *Server) networkHub(ctx context.Context) (networkHubView, error) {
@@ -109,13 +119,44 @@ func (s *Server) networkHub(ctx context.Context) (networkHubView, error) {
 		return networkHubView{}, err
 	}
 	s.net.mu.Lock()
-	listenAddress := s.net.listenAddress
+	listenAddress, listenError := s.net.listenAddress, s.net.listenError
 	s.net.mu.Unlock()
 	return networkHubView{
 		HubID: identity.HubID, Name: record.Name, Endpoints: descriptor.Endpoints, Fingerprint: network.Fingerprint(identity.SignPublic),
 		StoredEndpoints: nonNilList(record.Endpoints), ConfiguredEndpoints: nonNilList(s.cfg.Network.Endpoints),
-		Listening: listenAddress != "", ListenAddress: listenAddress, Directory: s.cfg.Network.Directory,
+		Listening: listenAddress != "", ListenAddress: listenAddress,
+		StoredListen: record.Listen, ConfiguredListen: strings.TrimSpace(s.cfg.Network.Listen), ListenError: listenError,
+		Directory: s.cfg.Network.Directory,
 	}, nil
+}
+
+// normalizeNetworkListen checks a listener address from the Console: host:port,
+// :port, or a bare port, which listens on every interface. Empty turns the
+// listener off.
+func normalizeNetworkListen(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	if _, err := strconv.Atoi(value); err == nil {
+		value = ":" + value
+	}
+	_, port, err := net.SplitHostPort(value)
+	if err != nil {
+		return "", fmt.Errorf("%s is not host:port or a port", value)
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 1 || number > 65535 {
+		return "", fmt.Errorf("%s is not a port from 1 to 65535", port)
+	}
+	return value, nil
+}
+
+func derefStrings(values *[]string) []string {
+	if values == nil {
+		return nil
+	}
+	return *values
 }
 
 func nonNilList(values []string) []string {
@@ -139,15 +180,29 @@ func (s *Server) handleNetworkHubUpdate(w http.ResponseWriter, r *http.Request) 
 	if !s.requireAdmin(w, r) {
 		return
 	}
+	// Each field is changed only when the body has it: the Hubs tab saves the
+	// profile and turns the listener on or off separately.
 	body, ok := decodeJSON[struct {
-		Name      string   `json:"name"`
-		Endpoints []string `json:"endpoints"`
+		Name      *string   `json:"name"`
+		Endpoints *[]string `json:"endpoints"`
+		Listen    *string   `json:"listen"`
 	}](w, r)
 	if !ok {
 		return
 	}
-	endpoints := []string{}
-	for _, endpoint := range body.Endpoints {
+	var listen string
+	if body.Listen != nil {
+		var err error
+		if listen, err = normalizeNetworkListen(*body.Listen); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+	}
+	var endpoints []string
+	if body.Endpoints != nil {
+		endpoints = []string{}
+	}
+	for _, endpoint := range derefStrings(body.Endpoints) {
 		endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 		if endpoint == "" {
 			continue
@@ -159,13 +214,36 @@ func (s *Server) handleNetworkHubUpdate(w http.ResponseWriter, r *http.Request) 
 		}
 		endpoints = append(endpoints, endpoint)
 	}
-	if _, _, err := s.NetworkIdentity(r.Context()); err != nil {
+	_, record, err := s.NetworkIdentity(r.Context())
+	if err != nil {
 		writeNetworkError(w, err)
 		return
 	}
-	if err := s.st.SetNetworkProfile(r.Context(), strings.TrimSpace(body.Name), endpoints); err != nil {
-		writeNetworkError(w, err)
-		return
+	if body.Listen != nil {
+		if err := s.switchNetworkListen(r.Context(), listen); err != nil {
+			switch {
+			case errors.Is(err, errNetworkListenConfigured):
+				writeErr(w, http.StatusConflict, err.Error())
+			case errors.Is(err, errNetworkNeedsStore):
+				writeNetworkError(w, err)
+			default:
+				writeErr(w, http.StatusUnprocessableEntity, "the network listener could not be opened at "+listen+": "+err.Error())
+			}
+			return
+		}
+	}
+	if body.Name != nil || body.Endpoints != nil {
+		name := record.Name
+		if body.Name != nil {
+			name = strings.TrimSpace(*body.Name)
+		}
+		if body.Endpoints == nil {
+			endpoints = record.Endpoints
+		}
+		if err := s.st.SetNetworkProfile(r.Context(), name, endpoints); err != nil {
+			writeNetworkError(w, err)
+			return
+		}
 	}
 	hub, err := s.networkHub(r.Context())
 	if err != nil {

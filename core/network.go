@@ -36,9 +36,12 @@ type HubDescriptor struct {
 // in base64. The private keys never leave the hub; package network turns the
 // record into keys it can sign and open with.
 type HubIdentityRecord struct {
-	HubID       string    `json:"hub_id"`
-	Name        string    `json:"name,omitempty"`
-	Endpoints   []string  `json:"endpoints"`
+	HubID     string   `json:"hub_id"`
+	Name      string   `json:"name,omitempty"`
+	Endpoints []string `json:"endpoints"`
+	// Listen is the network listener's address as the Console set it, empty
+	// while the Console leaves it off. [network] listen in config.toml wins.
+	Listen      string    `json:"listen,omitempty"`
 	SignPublic  string    `json:"sign_public"`
 	SignPrivate string    `json:"-"`
 	BoxPublic   string    `json:"box_public"`

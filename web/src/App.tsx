@@ -35,7 +35,7 @@ import { MeetingInvitationOverlay } from "./MeetingControls";
 import { MeetingProvider } from "./MeetingContext";
 import { prefetchPanel, RegisteredPanel } from "./panelRegistry";
 import { SidebarSearchPopover } from "./components/SidebarSearchPopover";
-import { SidebarGroup } from "./components/SidebarGroup";
+import { SidebarGroup, SidebarLink } from "./components/SidebarGroup";
 import { SETTINGS_SECTIONS, settingsSectionFromHash, type SettingsSection } from "./settingsNavigation";
 import { MobileDrawer, MobileTabBar, mobileTabItems } from "./MobileNavigation";
 import { ConnectionBanner } from "./pwa/ConnectionBanner";
@@ -91,7 +91,9 @@ import {
 type Tab = NavigationTabID;
 
 type NavItem = { id: Tab; labelKey: string; icon: typeof LayoutGrid };
-type NavGroup = { id: string; labelKey: string; icon: typeof LayoutGrid; items: NavItem[] };
+// A standalone group is a top-level destination of its own: the sidebar shows
+// it as one link rather than a group to open.
+type NavGroup = { id: string; labelKey: string; icon: typeof LayoutGrid; items: NavItem[]; standalone?: boolean };
 
 const NAV_GROUPS: NavGroup[] = [
   {
@@ -101,12 +103,18 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "agents", labelKey: "nav.agents", icon: Bot },
       { id: "work", labelKey: "nav.work", icon: ListChecks },
-      { id: "network", labelKey: "nav.network", icon: Network },
       { id: "frameworks", labelKey: "nav.frameworks", icon: Blocks },
       { id: "skills", labelKey: "nav.skills", icon: Sparkles },
       { id: "mcp", labelKey: "nav.mcp", icon: Boxes },
       { id: "memory", labelKey: "nav.memory", icon: Brain },
     ],
+  },
+  {
+    id: "network",
+    labelKey: "nav.network",
+    icon: Network,
+    standalone: true,
+    items: [{ id: "network", labelKey: "nav.network", icon: Network }],
   },
   {
     id: "connectivity",
@@ -625,7 +633,18 @@ function Shell({
         </div>
 
         <nav id="primary-navigation" className="nav primary-nav" aria-label={t("nav.primary")}>
-          {sidebarGroups.map((group) => (
+          {sidebarGroups.map((group) => group.standalone ? (
+            <SidebarLink
+              key={group.id}
+              id={group.items[0].id}
+              label={t(group.labelKey)}
+              icon={group.icon}
+              current={visibleTab === group.items[0].id}
+              disabled={navigationLocked}
+              onSelect={setTab}
+              onPrefetch={prefetchPanel}
+            />
+          ) : (
             <SidebarGroup
               key={group.id}
               id={group.id}

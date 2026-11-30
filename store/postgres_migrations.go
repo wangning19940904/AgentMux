@@ -407,6 +407,8 @@ CREATE INDEX IF NOT EXISTS idx_super_agent_timers_agent ON super_agent_timers(su
 		{version: 52, name: "network_directory", sql: networkDirectoryPostgresMigration},
 		// The Agent Network's controls: limits, blocks, threads (network_policy.go).
 		{version: 53, name: "agent_network_policy", sql: networkPolicyPostgresMigration},
+		// The network listener's address when the Console sets it (network.go).
+		{version: 54, name: "network_listen", sql: networkListenPostgresMigration},
 	}
 }
 

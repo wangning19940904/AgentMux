@@ -29,6 +29,8 @@ connect_timeout_seconds = 10
 # The Agent Network: other hubs reach this one at this listener to exchange
 # cards and mail (docs/architecture/agent-network.md). It serves /network/v1/
 # only, never the management API, and checks every caller's signature.
+# The Console can turn the listener on and off too (Connections -> Hub);
+# listen set here wins and the Console cannot change it.
 # [network]
 # listen = "0.0.0.0:8768"
 # endpoints = []          # what other hubs dial, when it is not listen

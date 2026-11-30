@@ -102,6 +102,7 @@ function ThisHub({ shared }: { shared: NetworkShared }) {
           </div>
         </dl>
       </div>
+      <ListenerControl shared={shared} />
       {editing && (
         <form className="surface-body network-form" onSubmit={(event) => void save(event)} aria-label={t("hubs.edit")}>
           <label style={fieldStyle}>
@@ -120,6 +121,58 @@ function ThisHub({ shared }: { shared: NetworkShared }) {
         </form>
       )}
     </section>
+  );
+}
+
+// ListenerControl turns the network listener on or off. config.toml's
+// [network] listen wins, so while it is set there is nothing to change here.
+function ListenerControl({ shared }: { shared: NetworkShared }) {
+  const t = useNetworkText();
+  const { hub } = shared;
+  const [address, setAddress] = useState(hub.stored_listen || ":8768");
+  const { busy, problem, notice, run } = useRunner();
+
+  if (hub.configured_listen) {
+    return <div className="surface-body"><p className="muted">{t("hubs.listenConfigured")}</p></div>;
+  }
+  if (!shared.admin) return null;
+
+  async function turnOn(event: FormEvent) {
+    event.preventDefault();
+    const listen = address.trim();
+    await run("listen", async () => {
+      const updated = await networkAPI.updateHub({ listen });
+      await shared.reloadHub();
+      return updated;
+    }, t("hubs.listenTurnedOn", { address: listen }));
+  }
+
+  async function turnOff() {
+    await run("listen", async () => {
+      await networkAPI.updateHub({ listen: "" });
+      await shared.reloadHub();
+    }, t("hubs.listenTurnedOff"));
+  }
+
+  const unchanged = hub.listening && address.trim() === hub.stored_listen;
+  return (
+    <form className="surface-body network-form" onSubmit={(event) => void turnOn(event)} aria-label={t("hubs.listener")}>
+      {notice && <div className="session-notice" role="status">{notice}</div>}
+      {problem && <div className="session-notice error" role="alert">{problem}</div>}
+      <label style={fieldStyle}>
+        <span>{t("hubs.listenAddress")}</span>
+        <input className="network-mono" spellCheck={false} value={address} placeholder=":8768" onChange={(event) => setAddress(event.target.value)} />
+        <small className="muted">{t("hubs.listenHint")}</small>
+      </label>
+      <div className="control-row">
+        <button className="primary-action" type="submit" disabled={Boolean(busy) || !address.trim() || unchanged}>
+          {hub.listening ? t("hubs.listenChange") : t("hubs.listenOn")}
+        </button>
+        {hub.listening && (
+          <button className="ghost-action" type="button" disabled={Boolean(busy)} onClick={() => void turnOff()}>{t("hubs.listenOff")}</button>
+        )}
+      </div>
+    </form>
   );
 }
 

@@ -56,3 +56,36 @@ export function SidebarGroup<T extends string>({
     </div>
   );
 }
+
+// SidebarLink is a top-level destination with no pages under it: one button
+// that opens the page, styled like a group's button but without a chevron.
+export function SidebarLink<T extends string>({
+  id, label, icon: Icon, current, disabled, onSelect, onPrefetch,
+}: {
+  id: T;
+  label: string;
+  icon: LucideIcon;
+  current: boolean;
+  disabled: boolean;
+  onSelect: (id: T) => void;
+  onPrefetch?: (id: T) => void;
+}) {
+  return (
+    <div className="sidebar-nav-group">
+      <button
+        type="button"
+        className={`nav-item nav-primary-item sidebar-link${current ? " active" : ""}`}
+        aria-current={current ? "page" : undefined}
+        aria-label={label}
+        title={label}
+        disabled={disabled}
+        onClick={() => onSelect(id)}
+        onFocus={() => onPrefetch?.(id)}
+        onMouseEnter={() => onPrefetch?.(id)}
+      >
+        <Icon size={17} aria-hidden="true" />
+        <span>{label}</span>
+      </button>
+    </div>
+  );
+}

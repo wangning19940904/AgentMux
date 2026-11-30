@@ -145,7 +145,20 @@ function NetworkPage({ hub, admin, tab, setTab, reloadHub }: {
             <button className="ghost-action" type="button" onClick={refresh}><RefreshCw size={15} /> {t("refresh")}</button>
           </div>
         </div>
-        {!hub.listening && <div className="surface-body"><div className="session-notice warning" role="status">{t("listenerOff")}</div></div>}
+        {!hub.listening && (
+          <div className="surface-body">
+            <div className="session-notice warning network-listener-notice" role="status">
+              <span>
+                {hub.listen_error
+                  ? t("listenerFailed", { address: hub.stored_listen, error: hub.listen_error })
+                  : t(admin ? "listenerOff" : "listenerOffMember")}
+              </span>
+              {admin && tab !== "hubs" && (
+                <button className="ghost-action" type="button" onClick={() => setTab("hubs")}>{t("listenerTurnOn")}</button>
+              )}
+            </div>
+          </div>
+        )}
         {sharedError && <div className="surface-body"><div className="session-notice error" role="alert">{t("loadFailed", { error: errorText(sharedError) })}</div></div>}
       </section>
       {tab === "directory" && <NetworkDirectory shared={shared} />}

@@ -42,6 +42,9 @@ describe("network API", () => {
       hub: {
         hub_id: "hx1", name: "Ning's hub", endpoints: [], fingerprint: "abcd-efgh-ijkl-mnop-qrst-uvwx",
         stored_endpoints: [], configured_endpoints: [], listening: false, directory: false,
+        // A server from before the Console could set the listener has no
+        // listen fields.
+        stored_listen: "", configured_listen: "",
       },
     });
   });

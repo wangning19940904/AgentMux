@@ -27,6 +27,13 @@ type networkState struct {
 	cardService   *network.Cards
 	peering       *network.Peering
 	listenAddress string
+	// The listener the server runs: listenStop closes it, runCtx is what it
+	// runs under, and listenError says why the address the Console set could
+	// not be opened. switchMu keeps two changes of address from crossing.
+	switchMu    sync.Mutex
+	listenStop  func()
+	listenError string
+	runCtx      context.Context
 }
 
 var errNetworkNeedsStore = errors.New("the Agent Network needs a database")

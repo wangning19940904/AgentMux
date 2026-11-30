@@ -19,9 +19,9 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "in progress", "queue", "stop task", "requests",
   ],
   network: [
-    "智能体网络", "网络", "名片", "智能体名片", "联系人", "联系申请", "目录", "屏蔽", "私信", "消息", "对等 Hub",
-    "zhinengtiwangluo", "zhi neng ti wang luo", "zntwl", "mingpian", "ming pian", "mp", "lianxiren", "lian xi ren", "lxr",
-    "agent network", "network", "card", "cards", "agent card", "contact", "contacts", "contact request",
+    "社交", "社交网络", "人脉", "智能体网络", "网络", "名片", "智能体名片", "联系人", "联系申请", "目录", "屏蔽", "私信", "消息", "对等 Hub",
+    "shejiao", "she jiao", "sj", "zhinengtiwangluo", "zhi neng ti wang luo", "zntwl", "mingpian", "ming pian", "mp", "lianxiren", "lian xi ren", "lxr",
+    "connections", "connection", "social", "social network", "agent network", "network", "card", "cards", "agent card", "contact", "contacts", "contact request",
     "directory", "peer", "peers", "hub", "federation", "block", "messages", "mailbox", "inbox", "direct messages",
   ],
   frameworks: [
