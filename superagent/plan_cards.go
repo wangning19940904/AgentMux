@@ -199,7 +199,7 @@ func (s *Service) sendPlanCard(ctx context.Context, agent core.SuperAgent, trigg
 	if reply = strings.TrimSpace(reply); reply != "" && planChatOnThread(agent, trigger, place.ChannelID, place.ChatID) {
 		plan.Reply = reply
 	}
-	messageID, err := s.cards.PostChatCard(ctx, place.ChannelID, place.ChatID, place.MessageID, planCard(plan))
+	messageID, err := s.cards.PostChatCard(ctx, place.ChannelID, place.ChatID, place.threadTarget(), planCard(plan))
 	if err != nil {
 		if ctx.Err() == nil {
 			s.log.Warn("plan card refused; sending text", "super_agent", agent.ID, "plan", plan.ID, "err", err)
@@ -340,7 +340,11 @@ func (s *Service) answerCardPress(ctx context.Context, agentID string, msg *core
 	if s.replies == nil || msg.ChatID == "" {
 		return
 	}
-	reply, _ := json.Marshal(feishuReply{ChannelID: msg.ChannelID, ChatID: msg.ChatID, MessageID: msg.InteractionMessageID})
+	threadID := firstNonEmpty(msg.RootID, msg.ThreadID)
+	if threadID == msg.InteractionMessageID {
+		threadID = ""
+	}
+	reply, _ := json.Marshal(feishuReply{ChannelID: msg.ChannelID, ChatID: msg.ChatID, MessageID: msg.InteractionMessageID, ThreadID: threadID})
 	source := core.SuperAgentSource{Kind: core.SuperAgentSourceFeishuMessage, Config: map[string]string{"channel_id": msg.ChannelID}}
 	if _, err := s.replies.Send(ctx, source, reply, text); err != nil && ctx.Err() == nil {
 		s.log.Warn("answer a card press", "super_agent", agentID, "err", err)

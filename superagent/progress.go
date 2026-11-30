@@ -134,6 +134,7 @@ func (s *Service) openProgress(ctx context.Context, agent core.SuperAgent, trigg
 	progress := &core.SuperAgentProgress{
 		Style: style, ChannelID: target.ChannelID, ChatID: target.ChatID,
 		RequestID: chatReactionMessageID(trigger.SourceKind, target.ChatID, target.MessageID),
+		ThreadID:  target.ThreadID,
 	}
 	trigger.Progress = progress
 	if style == core.SuperAgentProgressReaction {
@@ -148,7 +149,7 @@ func (s *Service) openProgress(ctx context.Context, agent core.SuperAgent, trigg
 	progress.Header = truncateRunes(strings.TrimSpace(reply), maxChatReplyRunes-1000)
 	phase, status := s.describeProgress(ctx, tickets)
 	text := progressText(progress.Header, status, "")
-	id, err := s.progress.PostChatStatus(ctx, target.ChannelID, target.ChatID, target.MessageID, text, style == core.SuperAgentProgressCard)
+	id, err := s.progress.PostChatStatus(ctx, target.ChannelID, target.ChatID, target.threadTarget(), text, style == core.SuperAgentProgressCard)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.log.Warn("super agent could not post its progress; it shows only a reaction", "trigger", trigger.ID, "err", err)
@@ -494,7 +495,7 @@ func (s *Service) editRefused(progress *core.SuperAgentProgress, err error) bool
 // and spends the old message's last edit, when it has one, on saying so.
 func (s *Service) moveStatus(ctx context.Context, progress *core.SuperAgentProgress, status, notes string) (bool, string) {
 	text := progressText("", status, notes)
-	id, err := s.progress.PostChatStatus(ctx, progress.ChannelID, progress.ChatID, progress.RequestID, text, false)
+	id, err := s.progress.PostChatStatus(ctx, progress.ChannelID, progress.ChatID, firstNonEmpty(progress.ThreadID, progress.RequestID), text, false)
 	if err != nil {
 		return s.editRefused(progress, err), ""
 	}

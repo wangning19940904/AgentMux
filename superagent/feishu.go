@@ -24,6 +24,13 @@ type feishuReply struct {
 	ChannelID string `json:"channel_id"`
 	ChatID    string `json:"chat_id"`
 	MessageID string `json:"message_id,omitempty"`
+	// ThreadID is the thread root ts when replying inside an existing Slack
+	// thread, kept separate from MessageID so reactions still target the child.
+	ThreadID string `json:"thread_id,omitempty"`
+}
+
+func (r feishuReply) threadTarget() string {
+	return firstNonEmpty(r.ThreadID, r.MessageID)
 }
 
 func isChatMessageSource(kind string) bool {
@@ -100,7 +107,11 @@ func chatMessageTrigger(source core.SuperAgentSource, msg *core.Message) core.Su
 	addressed := msg.MentionedBot || isDirectChatType(msg.ChatType) || source.Config["require_mention"] == "false"
 	root := firstNonEmpty(msg.RootID, msg.ThreadID, msg.SourceMessageID, msg.ID)
 	messageID := firstNonEmpty(msg.SourceMessageID, msg.ID)
-	reply, _ := json.Marshal(feishuReply{ChannelID: msg.ChannelID, ChatID: msg.ChatID, MessageID: messageID})
+	threadID := ""
+	if source.Kind == core.SuperAgentSourceSlackMessage && root != "" && root != messageID {
+		threadID = root
+	}
+	reply, _ := json.Marshal(feishuReply{ChannelID: msg.ChannelID, ChatID: msg.ChatID, MessageID: messageID, ThreadID: threadID})
 	prefix := "feishu:"
 	if source.Kind == core.SuperAgentSourceSlackMessage {
 		prefix = "slack:"

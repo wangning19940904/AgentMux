@@ -207,3 +207,49 @@ func TestSlackScopeWarningCoordinationAndCrossChatAsks(t *testing.T) {
 		t.Fatalf("resolveDestination = %+v, %v", dest, err)
 	}
 }
+
+type threadCapturingChatSender struct {
+	channelID, chatID, messageID, text string
+}
+
+func (c *threadCapturingChatSender) ReplyToChat(_ context.Context, channelID, chatID, messageID, text string) (string, error) {
+	c.channelID, c.chatID, c.messageID, c.text = channelID, chatID, messageID, text
+	return "slackmsg:" + chatID + ":1700.99", nil
+}
+
+func TestSlackThreadReplyUsesRootTimestampAndReactsToChildMessage(t *testing.T) {
+	h, _ := slackHarness(t, "C_ENG", []string{"U01ALICE"})
+	reacts := &reactorStub{replies: h.replies, live: map[string]string{}}
+	h.service.reactor = reacts
+	chatSender := &threadCapturingChatSender{}
+	h.service.replies = &Replies{Chats: chatSender}
+	h.router.answer = func(core.InvocationRequest) (string, error) { return "已处理线程回复", nil }
+
+	claimed, err := h.service.InterceptMessage(context.Background(), &core.Message{
+		ID:              "1700.2",
+		SourceMessageID: "1700.2",
+		RootID:          "1700.1",
+		ThreadID:        "1700.1",
+		ChannelID:       "sl1",
+		ChatID:          "C_ENG",
+		ChatType:        "group",
+		UserID:          "U01ALICE",
+		Text:            "继续跟进一下",
+		MentionedBot:    true,
+		Platform:        "slack",
+	})
+	if err != nil || !claimed {
+		t.Fatalf("InterceptMessage claimed=%v err=%v", claimed, err)
+	}
+	h.settle()
+
+	if chatSender.messageID != "1700.1" || chatSender.chatID != "C_ENG" {
+		t.Fatalf("outbound reply target = %+v, want thread root 1700.1", chatSender)
+	}
+	reacts.mu.Lock()
+	events := append([]string(nil), reacts.events...)
+	reacts.mu.Unlock()
+	if len(events) < 2 || events[0] != "add sl1/slackmsg:C_ENG:1700.2" {
+		t.Fatalf("reaction events = %v, want reaction on child message 1700.2", events)
+	}
+}
