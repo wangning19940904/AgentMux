@@ -409,6 +409,8 @@ CREATE INDEX IF NOT EXISTS idx_super_agent_timers_agent ON super_agent_timers(su
 		{version: 53, name: "agent_network_policy", sql: networkPolicyPostgresMigration},
 		// The network listener's address when the Console sets it (network.go).
 		{version: 54, name: "network_listen", sql: networkListenPostgresMigration},
+		// Phone calls placed from the Meetings workspace (phone_calls.go).
+		{version: 55, name: "phone_calls", sql: phoneCallSchema},
 	}
 }
 

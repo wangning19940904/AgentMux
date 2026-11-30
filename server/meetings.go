@@ -393,6 +393,14 @@ func (s *Server) handleMeetingAggregateEvents(w http.ResponseWriter, r *http.Req
 		localUpdates, unsubscribe = s.connect.SubscribeMeetingEvents()
 	}
 	defer unsubscribe()
+	// Phone calls are placed from this console's machine, so they stream
+	// whatever machine the meetings are scoped to.
+	var callUpdates <-chan core.PhoneCall
+	if s.phoneCalls != nil {
+		var stopCalls func()
+		callUpdates, stopCalls = s.phoneCalls.Subscribe()
+		defer stopCalls()
+	}
 
 	remoteUpdates := make(chan remoteMeetingStreamEvent, 64)
 	streamCtx, cancelStreams := context.WithCancel(r.Context())
@@ -429,6 +437,14 @@ func (s *Server) handleMeetingAggregateEvents(w http.ResponseWriter, r *http.Req
 			}
 		case remote := <-remoteUpdates:
 			if !writeMeetingEvent(w, flusher, remote.Name, remote.Payload) {
+				return
+			}
+		case call, open := <-callUpdates:
+			if !open {
+				callUpdates = nil
+				continue
+			}
+			if !writeMeetingEvent(w, flusher, "call.changed", map[string]any{"call": call}) {
 				return
 			}
 		case <-heartbeat.C:
