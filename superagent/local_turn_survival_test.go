@@ -197,7 +197,12 @@ func TestLocalTurnContinuesAcrossARestartMidTurn(t *testing.T) {
 
 func TestRestartFallsBackWhenTheLocalTurnIsGone(t *testing.T) {
 	h, keeper, first, stopFirst := startLocalKeeping(t)
-	// The app-server went away with AgentMux, as after a reboot.
+	// The app-server went away with AgentMux, as after a reboot. AgentMux
+	// stops first: ending the turn while the first process still follows it
+	// would let that process finish the Ticket (with an empty answer) before
+	// any restart, leaving nothing to start over.
+	stopFirst()
+	first.Stop()
 	keeper.mu.Lock()
 	for _, turn := range keeper.turns {
 		turn.interrupted = true
