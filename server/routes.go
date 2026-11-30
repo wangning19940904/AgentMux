@@ -6,6 +6,7 @@ func (s *Server) routes() {
 	s.registerAccountRoutes()
 	s.registerPushRoutes()
 	s.registerMailboxRoutes()
+	s.registerPhoneCallRoutes()
 	s.registerNetworkPeeringRoutes()
 	s.registerNetworkPolicyRoutes()
 	s.registerNetworkDirectoryRoutes()

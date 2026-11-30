@@ -447,7 +447,7 @@ export async function postProgress<T>(
 
 export async function streamMeetingEvents(
   signal: AbortSignal,
-  onEvent: (eventName: "ready" | "meeting.changed" | "meeting.activity" | "meeting.turn", payload: MeetingStreamEvent) => void,
+  onEvent: (eventName: "ready" | "meeting.changed" | "meeting.activity" | "meeting.turn" | "call.changed", payload: MeetingStreamEvent) => void,
 ): Promise<void> {
   const path = `/api/v1/remote/meetings/events?target_id=${encodeURIComponent(activeMachineScope())}`;
   const res = await fetch(apiPath(path), {
@@ -464,7 +464,7 @@ export async function streamMeetingEvents(
   const consumeBlock = (block: string) => {
     const eventLine = block.split(/\r?\n/).find((line) => line.startsWith("event:"));
     const eventName = eventLine?.slice(6).trim();
-    if (eventName === "ready" || eventName === "meeting.changed" || eventName === "meeting.activity" || eventName === "meeting.turn") {
+    if (eventName === "ready" || eventName === "meeting.changed" || eventName === "meeting.activity" || eventName === "meeting.turn" || eventName === "call.changed") {
       const data = block.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
       let payload: MeetingStreamEvent = {};
       if (data) { try { payload = JSON.parse(data) as MeetingStreamEvent; } catch { payload = {}; } }

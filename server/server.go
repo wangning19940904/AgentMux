@@ -26,6 +26,7 @@ import (
 	"github.com/wangning19940904/AgentMux/liveturns"
 	"github.com/wangning19940904/AgentMux/mailbox"
 	orchestrationpkg "github.com/wangning19940904/AgentMux/orchestration"
+	"github.com/wangning19940904/AgentMux/phonecall"
 	pushpkg "github.com/wangning19940904/AgentMux/push"
 	remotepkg "github.com/wangning19940904/AgentMux/remote"
 	sessionstore "github.com/wangning19940904/AgentMux/sessions"
@@ -91,6 +92,7 @@ type Server struct {
 	frameworkHealth *health.Service
 	turnScheduler   *core.TurnScheduler
 	mail            *mailbox.Service
+	phoneCalls      *phonecall.Service // phone_calls.go
 	// net is the Agent Network's shared state; see network.go.
 	net                networkState
 	netDirectories     networkDirectories // network_directory.go
@@ -222,6 +224,7 @@ func New(deps Dependencies) *Server {
 	s.setupPush(deps.PushSender)
 	s.setupLink()
 	s.setupMailbox()
+	s.setupPhoneCalls()
 	s.setupNetwork()
 	s.routes()
 	if s.orchestrations != nil {
@@ -324,6 +327,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if s.mail != nil {
 		go s.mail.Run(ctx)
 	}
+	s.startPhoneCalls(ctx)
 	s.startNetworkDirectorySync(ctx)
 	// Periodic framework checks; with them off (the default) it runs nothing.
 	go s.frameworkHealth.Run(ctx)

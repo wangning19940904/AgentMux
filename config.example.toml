@@ -73,6 +73,13 @@ sources = ["claude", "codex", "cursor", "gemini"]
 offline = false
 # cache_dir = "~/.cache/agentmux"
 
+# ---- Phone calls (Meetings workspace) ----
+# An AI voice agent places calls for you through the o-callpilot skill
+# (ByteDance intranet only). All fields are optional.
+# [phone_calls]
+# callpilot_dir = "~/.claude/skills/o-callpilot"
+# python = "/usr/bin/python3"
+
 # ---- Agent observability ----
 # Full content is redacted, compressed and AES-256-GCM encrypted. On macOS the
 # wrapping key lives in Keychain; without a secure key other platforms fall

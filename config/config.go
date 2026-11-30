@@ -29,6 +29,19 @@ type Config struct {
 	Hooks         []HookConfig        `toml:"hooks"`
 	Usage         UsageConfig         `toml:"usage"`
 	Observability ObservabilityConfig `toml:"observability"`
+	PhoneCalls    PhoneCallsConfig    `toml:"phone_calls"`
+}
+
+// PhoneCallsConfig locates the phone-call providers of the Meetings
+// workspace. Every field is optional: CallpilotDir defaults to the first
+// o-callpilot skill found in the usual agent skill folders, and Python to
+// python3 on PATH.
+type PhoneCallsConfig struct {
+	CallpilotDir string `toml:"callpilot_dir"`
+	Python       string `toml:"python"`
+	// StateDir is the provider's sign-in folder; empty uses its default, so
+	// the Console and an agent using the skill share one sign-in.
+	StateDir string `toml:"state_dir"`
 }
 
 // DatabaseConfig configures the PostgreSQL runtime store.

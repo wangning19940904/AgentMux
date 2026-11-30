@@ -1,4 +1,5 @@
 // Shared response/request types for the console REST layer.
+import type { PhoneCall } from "./phoneCalls";
 
 export interface UsageTotals {
   input_tokens: number;
@@ -853,10 +854,12 @@ export interface MeetingDetail {
 }
 
 export interface MeetingStreamEvent {
-  type?: "meeting.changed" | "meeting.activity" | "meeting.turn" | string;
+  type?: "meeting.changed" | "meeting.activity" | "meeting.turn" | "call.changed" | string;
   channel_id?: string;
   meeting_id?: string;
   meeting?: ActiveMeeting;
+  // Set on call.changed: a phone call of this Console's machine.
+  call?: PhoneCall;
   items?: MeetingTimelineItem[];
   turn?: MeetingTurn;
   created_at?: string;
