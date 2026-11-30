@@ -292,11 +292,32 @@ func (e *Engine) recordBatch(ctx context.Context, records []core.UsageRecord) er
 }
 
 // UsageSources exposes consent-gated usage collectors to the management API.
+// A collector is listed only where it can do something: Cursor appears once
+// it is connected, or when Cursor (Desktop or CLI) or the AgentMux hook is
+// found on this machine. Otherwise every machine in a fleet would offer a
+// Cursor connection that has nothing to read.
 func (e *Engine) UsageSources(ctx context.Context) []CursorUsageSourceStatus {
 	if e == nil || e.cursor == nil {
 		return []CursorUsageSourceStatus{}
 	}
-	return []CursorUsageSourceStatus{e.cursor.Status(ctx)}
+	status := e.cursor.Status(ctx)
+	if !cursorSourceDetected(status) {
+		return []CursorUsageSourceStatus{}
+	}
+	return []CursorUsageSourceStatus{status}
+}
+
+// cursorSourceDetected reports whether a Cursor status describes a machine
+// with something to connect, sync, repair or disconnect.
+func cursorSourceDetected(status CursorUsageSourceStatus) bool {
+	if status.Connected || status.LocalStatus == "available" {
+		return true
+	}
+	switch status.Hook.Status {
+	case "healthy", "drift":
+		return true
+	}
+	return false
 }
 
 // UsageSourceAction applies a management action to a named usage source.
