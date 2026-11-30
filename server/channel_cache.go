@@ -93,6 +93,10 @@ func (c *channelResourceCache[T]) get(ctx context.Context, key string, limit int
 
 func channelIdentityCacheKey(ch core.Channel) string {
 	// Credential changes select a new entry without retaining secrets as keys.
+	if ch.Type == "slack" {
+		digest := sha256.Sum256([]byte(ch.Type + "\x00" + ch.Config["bot_token"]))
+		return hex.EncodeToString(digest[:])
+	}
 	digest := sha256.Sum256([]byte(ch.Type + "\x00" + ch.Config["app_id"] + "\x00" + ch.Config["app_secret"]))
 	return hex.EncodeToString(digest[:])
 }

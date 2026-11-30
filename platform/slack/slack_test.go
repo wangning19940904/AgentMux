@@ -600,3 +600,37 @@ func TestNowDefaultDoesNotPanic(t *testing.T) {
 		t.Fatalf("unexpected time: %v", platform.now())
 	}
 }
+
+func TestInboundMentionAndSenderNameResolution(t *testing.T) {
+	fake := &fakeSlackAPI{
+		users: map[string]*slackapi.User{
+			"U_SENDER": {ID: "U_SENDER", RealName: "Moe Winder"},
+			"U_ALICE":  {ID: "U_ALICE", Profile: slackapi.UserProfile{DisplayNameNormalized: "Alice Chen"}},
+		},
+	}
+	platform := newTestPlatform(t, fake)
+
+	ev := slackevents.EventsAPIEvent{
+		Type: slackevents.CallbackEvent,
+		InnerEvent: slackevents.EventsAPIInnerEvent{
+			Data: &slackevents.MessageEvent{
+				Channel:     "C123",
+				ChannelType: "channel",
+				User:        "U_SENDER",
+				Text:        "<@U_BOT> 请找 <@U_ALICE> 和 <@U_BOB|Bob> 还有 <@U_UNKNOWN> 确认",
+				TimeStamp:   "1705.1",
+			},
+		},
+	}
+	msg := platform.messageFromEventsAPI(context.Background(), ev)
+	if msg == nil {
+		t.Fatal("expected inbound message")
+	}
+	if !msg.MentionedBot || msg.UserName != "Moe Winder" {
+		t.Fatalf("mentioned=%v userName=%q", msg.MentionedBot, msg.UserName)
+	}
+	want := "请找 @Alice Chen 和 @Bob 还有 <@U_UNKNOWN> 确认"
+	if msg.Text != want || msg.DisplayText == nil || *msg.DisplayText != want {
+		t.Fatalf("resolved text = %q, display = %v; want %q", msg.Text, msg.DisplayText, want)
+	}
+}

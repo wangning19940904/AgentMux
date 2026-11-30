@@ -208,6 +208,25 @@ var channelBotOpenAPIBase = map[string]string{
 }
 
 func (s *Server) lookupChannelBotInfo(ctx context.Context, ch core.Channel) *channelBotInfo {
+	if ch.Type == "slack" {
+		botToken := strings.TrimSpace(ch.Config["bot_token"])
+		if botToken == "" || botToken == "<redacted>" {
+			return nil
+		}
+		info, err := s.channelBotCache.get(ctx, channelIdentityCacheKey(ch), 128,
+			func(ctx context.Context) (*channelBotInfo, error) {
+				ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				defer cancel()
+				return fetchSlackBotInfo(ctx, &http.Client{Timeout: 3 * time.Second}, slackSetupAPIBase, botToken)
+			})
+		if err != nil {
+			if s.log != nil {
+				s.log.Warn("lookup channel bot info", "channel", ch.Name, "type", ch.Type, "err", err)
+			}
+			return nil
+		}
+		return info
+	}
 	if ch.Type != "feishu" && ch.Type != "lark" {
 		return nil
 	}

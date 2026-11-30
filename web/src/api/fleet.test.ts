@@ -68,6 +68,49 @@ describe("device ownership", () => {
   });
 });
 
+describe("Slack setup verification routing", () => {
+  it("routes saved remote channels via fleet execute and local channels directly to local", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => "all" });
+    const verifyResult = { ok: true, bot_ok: true, socket_ok: true, bot_name: "RemoteBot", team: "Acme" };
+    const fetchMock = vi.fn(async (path: string, _init?: RequestInit) => {
+      if (path === "/api/v1/remote/fleet/execute") {
+        return new Response(JSON.stringify({
+          targets: [target("ssh-1", "Remote Box", "verify", verifyResult)],
+        }));
+      }
+      return new Response(JSON.stringify(verifyResult));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const remoteRes = await api.verifySlackSetup(
+      { channel_id: "ch-remote", bot_token: "<redacted>", app_token: "<redacted>" },
+      "ssh-1",
+    );
+    expect(remoteRes.ok).toBe(true);
+    expect(remoteRes.bot_name).toBe("RemoteBot");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/remote/fleet/execute");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      target_ids: ["ssh-1"],
+      requests: [{
+        key: "verify",
+        method: "POST",
+        path: "/api/v1/setup/slack/verify",
+        body: { channel_id: "ch-remote", bot_token: "<redacted>", app_token: "<redacted>" },
+      }],
+    });
+
+    vi.stubGlobal("localStorage", { getItem: () => "ssh-2" });
+    await api.verifySlackSetup(
+      { channel_id: "ch-local", bot_token: "<redacted>", app_token: "<redacted>" },
+      "local",
+    );
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/setup/slack/verify");
+
+    await api.verifySlackSetup({ bot_token: "xoxb-new", app_token: "xapp-new" });
+    expect(fetchMock.mock.calls[2]?.[0]).toBe("/api/v1/remote/proxy/ssh-2/setup/slack/verify");
+  });
+});
+
 describe("fleet warning recovery", () => {
   it("identifies the failed endpoint and time without exposing query values", () => {
     const occurredAt = new Date("2026-09-06T08:00:00Z");

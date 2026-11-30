@@ -8,6 +8,7 @@ import type { Channel, FeishuSetupPollResponse, GitHubAccount, GitHubAccountRequ
 import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
 import { completeFeishuDraft, sleep } from "./connect/connectShared";
+import { slackCreateAppURL } from "./connect/slackManifest";
 import { useFeishuAutomation, useFeishuRegistration } from "./connect/feishuScan";
 import { FeishuActorPicker, FeishuChatPicker, FeishuScopeCheck, FeishuUserAuthorize, useFeishuDirectory } from "./superAgentFeishu";
 import { SlackActorPicker, SlackChatPicker, SlackScopeCheck, useSlackDirectory } from "./superAgentSlack";
@@ -949,7 +950,12 @@ function SlackSteps({ source, onChange, channels }: SourceProps & { channels: Ch
             </select>
           </label>
         ) : (
-          <p>{t("superAgents.setup.slack.noChannels")}</p>
+          <div className="setup-scan">
+            <p>{t("superAgents.setup.slack.noChannels")}</p>
+            <button type="button" className="ghost-action" onClick={() => openExternalURL(slackCreateAppURL())}>
+              <ExternalLink size={14} /> {t("connect.slackCreateApp")}
+            </button>
+          </div>
         )}
       </Step>
       <Step index={++index} title={t("superAgents.setup.slack.scopesTitle")}>
