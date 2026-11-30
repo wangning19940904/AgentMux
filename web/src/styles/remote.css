@@ -1497,6 +1497,7 @@
 .super-agent-card > p.muted { margin: 0; font-size: var(--fs-sm); }
 /* A trigger's setup guide: numbered steps, each holding the fields it fills. */
 .setup-steps { display: grid; gap: 16px; margin: 4px 0 0; padding: 0; list-style: none; }
+.setup-approval { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .setup-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; }
 .setup-step-marker {
   display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;

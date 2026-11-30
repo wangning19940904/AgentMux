@@ -20,7 +20,9 @@ import (
 // The brain may propose several Tickets at once with a plan action; nothing
 // starts until the requester's side approves it in the Console. An agent's
 // plan_approval setting says when an accept must be a plan instead: off (the
-// default: accept starts at once, as before), always, or above a tier. When
+// default: accept starts at once, as before), always, or above a tier. A
+// Source's own plan_approval overrides it for the work that Source's events
+// start, so a chat can start work at once while a webhook asks first. When
 // a plan is approved with "don't ask again", the requester's highest approved
 // tier is remembered for the agent, and later work at or under it starts
 // without a card. Plans and trust are kept in the store's settings, never in
@@ -39,6 +41,14 @@ const (
 	trustDecidedBy   = "remembered trust"
 	planEventTitle   = "Plan decision"
 	consoleDecidedBy = "Console"
+
+	// sourcePlanApproval is a Source's override of the agent's
+	// plan_approval, and approvalChannelKey and approvalChatKey name the
+	// Feishu chat its plans are sent to for approval, when its events do not
+	// come from one.
+	sourcePlanApproval = "plan_approval"
+	approvalChannelKey = "approval_channel_id"
+	approvalChatKey    = "approval_chat_id"
 )
 
 // tierRank orders tiers; an unknown tier ranks 0.
@@ -161,12 +171,17 @@ func (s *Service) rosterTiers(ctx context.Context, agent core.SuperAgent, status
 func normalizePlanApproval(agent *core.SuperAgent) error {
 	mode := strings.ToLower(strings.TrimSpace(agent.PlanApproval))
 	switch mode {
-	case "", "off":
+	case "", core.PlanApprovalOff:
 		agent.PlanApproval = ""
 	case core.PlanApprovalAlways, core.PlanApprovalAboveLow, core.PlanApprovalAboveMedium:
 		agent.PlanApproval = mode
 	default:
 		return fmt.Errorf("plan_approval must be off, %s, %s or %s", core.PlanApprovalAlways, core.PlanApprovalAboveLow, core.PlanApprovalAboveMedium)
+	}
+	for index := range agent.Sources {
+		if err := normalizeSourcePlanApproval(&agent.Sources[index]); err != nil {
+			return fmt.Errorf("%s source: %w", agent.Sources[index].Kind, err)
+		}
 	}
 	for index := range agent.Workers {
 		agent.Workers[index].CostTier = strings.ToLower(strings.TrimSpace(agent.Workers[index].CostTier))
@@ -175,6 +190,56 @@ func normalizePlanApproval(agent *core.SuperAgent) error {
 		}
 	}
 	return nil
+}
+
+// normalizeSourcePlanApproval checks a Source's own plan_approval, where empty
+// follows the agent and off is kept, and its approval chat, which needs both
+// the channel and the chat.
+func normalizeSourcePlanApproval(source *core.SuperAgentSource) error {
+	if source.Config == nil {
+		return nil
+	}
+	mode := strings.ToLower(strings.TrimSpace(source.Config[sourcePlanApproval]))
+	switch mode {
+	case "":
+		delete(source.Config, sourcePlanApproval)
+	case core.PlanApprovalOff, core.PlanApprovalAlways, core.PlanApprovalAboveLow, core.PlanApprovalAboveMedium:
+		source.Config[sourcePlanApproval] = mode
+	default:
+		return fmt.Errorf("plan_approval must be empty (the agent's setting), off, %s, %s or %s", core.PlanApprovalAlways, core.PlanApprovalAboveLow, core.PlanApprovalAboveMedium)
+	}
+	channel, chat := strings.TrimSpace(source.Config[approvalChannelKey]), strings.TrimSpace(source.Config[approvalChatKey])
+	if (channel == "") != (chat == "") {
+		return fmt.Errorf("%s and %s go together: the approval chat needs both", approvalChannelKey, approvalChatKey)
+	}
+	for key, value := range map[string]string{approvalChannelKey: channel, approvalChatKey: chat} {
+		if value == "" {
+			delete(source.Config, key)
+		} else {
+			source.Config[key] = value
+		}
+	}
+	return nil
+}
+
+// planApproval is the plan_approval that applies to work an event from a
+// Source starts: the Source's own, unless it follows the agent's. AgentMux's
+// own events about a Ticket or a follow-up carry the Source of the work they
+// are about, so follow-on work is asked for the same way.
+func planApproval(agent core.SuperAgent, sourceID string) string {
+	for _, source := range agent.Sources {
+		if source.ID != sourceID || sourceID == "" {
+			continue
+		}
+		switch mode := source.Config[sourcePlanApproval]; mode {
+		case "":
+		case core.PlanApprovalOff:
+			return ""
+		default:
+			return mode
+		}
+	}
+	return agent.PlanApproval
 }
 
 // planRequired reports whether work of a tier needs a plan under a mode.
@@ -204,9 +269,10 @@ func (s *Service) requester(ctx context.Context, agentID string, trigger core.Su
 	return "", ""
 }
 
-// approvalProblem says why work of a tier for a requester needs a plan, or "".
-func (s *Service) approvalProblem(ctx context.Context, agent core.SuperAgent, requester, tier string) string {
-	if !planRequired(agent.PlanApproval, tier) {
+// approvalProblem says why work of a tier for a requester needs a plan under
+// a plan_approval mode, or "".
+func (s *Service) approvalProblem(ctx context.Context, agent core.SuperAgent, mode, requester, tier string) string {
+	if !planRequired(mode, tier) {
 		return ""
 	}
 	if requester != "" && tierRank(s.trustedTier(ctx, agent.ID, requester)) >= tierRank(tier) {
@@ -549,15 +615,19 @@ func (s *Service) ApprovePlan(ctx context.Context, agentID, planID string, remem
 			return plan, err
 		}
 	}
-	// The thread hears it from AgentMux; the brain sees the Tickets with its
-	// next event, without a turn of its own.
+	// The thread hears it from AgentMux, from the plan's card when that is
+	// in the thread's own chat; the brain sees the Tickets with its next
+	// event, without a turn of its own.
 	trigger := *plan.Trigger
+	shown := s.refreshPlanCard(ctx, agent.ID, plan) && planChatOnThread(agent, trigger, plan.Card.ChannelID, plan.Card.ChatID)
 	message := fmt.Sprintf("Plan “%s” approved: started %d tickets.", plan.Title, len(ids))
 	if plan.Note != "" {
 		message += " " + plan.Note
 	}
-	if sendErr := s.sendReply(ctx, agent, trigger.SourceID, trigger.Reply, message); sendErr != nil {
-		s.log.Warn("tell the thread a plan was approved", "plan", plan.ID, "err", sendErr)
+	if !shown {
+		if sendErr := s.sendReply(ctx, agent, trigger.SourceID, trigger.Reply, message); sendErr != nil {
+			s.log.Warn("tell the thread a plan was approved", "plan", plan.ID, "err", sendErr)
+		}
 	}
 	plan.Trigger = nil
 	return plan, nil
@@ -579,7 +649,12 @@ func (s *Service) DeclinePlan(ctx context.Context, agentID, planID, note, by str
 	if err := s.savePlans(ctx, agent.ID, plans); err != nil {
 		return plan, err
 	}
-	text := fmt.Sprintf("The plan %s (“%s”) you proposed was declined in the Console; nothing was started.", plan.ID, plan.Title)
+	s.refreshPlanCard(ctx, agent.ID, plan)
+	where := "in the Console"
+	if by != consoleDecidedBy {
+		where = "by " + by
+	}
+	text := fmt.Sprintf("The plan %s (“%s”) you proposed was declined %s; nothing was started.", plan.ID, plan.Title, where)
 	if plan.Note != "" {
 		text += " Note: " + plan.Note
 	}
@@ -667,16 +742,25 @@ func (s *Service) pendingPlanViews(ctx context.Context, agentID, threadKey strin
 	return out
 }
 
-// planNote explains plans to the brain of an agent that asks for approval.
-func planNote(agent core.SuperAgent, trusted string) string {
+// planNote explains plans to the brain when work from this event needs
+// approval under mode. card says the plan goes out as a card with buttons,
+// and elsewhere names the chat it goes to when that is not this event's
+// thread.
+func planNote(mode, trusted string, card bool, elsewhere string) string {
 	when := "before any work starts"
-	switch agent.PlanApproval {
+	switch mode {
 	case core.PlanApprovalAboveLow:
 		when = "before medium- or high-tier work starts"
 	case core.PlanApprovalAboveMedium:
 		when = "before high-tier work starts"
 	}
 	note := `This agent needs the requester's approval ` + when + ` (each roster entry has a "cost_tier"). Propose such work with one block like {"action":"plan","title":"…","text":"why, in a sentence or two","tickets":[{"ref":"a","worker_id":"","title":"","instructions":"","done_when":[],"depends_on":[],"machine_policy":""}]}: AgentMux shows it to the requester and starts the tickets only when they approve; refs work in depends_on inside the plan. An accept that needs approval is refused. Say in your reply that a plan awaits approval.`
+	switch {
+	case card && elsewhere != "":
+		note = strings.Replace(note, " Say in your reply that a plan awaits approval.", " AgentMux sends the plan for approval to "+elsewhere+", not to this thread: say on this thread only what its people need to know.", 1)
+	case card:
+		note = strings.Replace(note, " Say in your reply that a plan awaits approval.", " AgentMux posts the plan here as a card with Approve and Decline buttons, and your reply becomes its first line instead of a message of its own: do not announce or restate the plan there. Write only what the person needs besides the plan, such as why you could not look yourself, or leave it empty.", 1)
+	}
 	if trusted != "" {
 		note += " This requester already approved work up to " + trusted + " tier, which starts without a plan."
 	}

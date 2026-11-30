@@ -152,6 +152,9 @@ type routerContext struct {
 	// the event replies to.
 	Stopped   []stoppedView
 	RepliedTo map[string]any
+	// Recent is what the agent sent to the event's chat lately, on any
+	// thread.
+	Recent []recentView
 }
 
 // route asks the router about one event. A router that goes quiet for
@@ -594,6 +597,10 @@ func writeRouterContext(prompt *strings.Builder, agent core.SuperAgent, statuses
 	if len(view.Timers) > 0 {
 		timersJSON, _ := json.MarshalIndent(view.Timers, "", "  ")
 		fmt.Fprintf(prompt, "\nTIMERS ON THIS THREAD (follow-ups you set that are still to come):\n%s\n", timersJSON)
+	}
+	if len(view.Recent) > 0 {
+		recentJSON, _ := json.MarshalIndent(view.Recent, "", "  ")
+		fmt.Fprintf(prompt, "\nSENT HERE LATELY (your messages to this event's chat or person in the last %d hours, on any thread, oldest first):\n%s\n%s\n", int(recentSentWindow.Hours()), recentJSON, recentNote)
 	}
 	if view.Now != "" {
 		fmt.Fprintf(prompt, "\nNOW: %s\n", view.Now)

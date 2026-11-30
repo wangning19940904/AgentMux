@@ -196,14 +196,16 @@ func (s *Service) routerView(ctx context.Context, agent core.SuperAgent, trigger
 	view.Where = describeThread(trigger.ThreadKey, trigger.DedupeKey, names)
 	view.Asks = s.asksIn(agent.ID, trigger.ThreadKey, names)
 	view.Plans = s.pendingPlanViews(ctx, agent.ID, trigger.ThreadKey, names)
-	if agent.PlanApproval != "" {
+	if mode := planApproval(agent, trigger.SourceID); mode != "" {
 		trusted := ""
 		if requester, _ := s.requester(ctx, agent.ID, trigger); requester != "" {
 			trusted = s.trustedTier(ctx, agent.ID, requester)
 		}
-		view.PlanNote = planNote(agent, trusted)
+		card, elsewhere := s.planDelivery(agent, trigger)
+		view.PlanNote = planNote(mode, trusted, card, elsewhere)
 	}
 	view.Timers = s.timerViews(ctx, agent.ID, trigger.ThreadKey)
+	view.Recent = s.recentSent(ctx, agent, trigger, names)
 	var repliedTickets []string
 	if replied := trigger.InReplyTo; replied != nil {
 		view.RepliedTo, repliedTickets = repliedView(*replied, trigger.ThreadKey, names), replied.TicketIDs

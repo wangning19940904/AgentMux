@@ -291,6 +291,9 @@ func normalizeSources(agent *core.SuperAgent, existing *core.SuperAgent) error {
 		seen[source.ID] = true
 		restoreSecrets(source, existing)
 		source.AllowedActors = normalizeActors(source.AllowedActors)
+		if err := normalizeSourceBatch(source); err != nil {
+			return fmt.Errorf("%s source: %w", source.Kind, err)
+		}
 		if err := validateSource(*source); err != nil {
 			return fmt.Errorf("%s source: %w", source.Kind, err)
 		}

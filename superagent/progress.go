@@ -156,7 +156,7 @@ func (s *Service) openProgress(ctx context.Context, agent core.SuperAgent, trigg
 		return false
 	}
 	progress.MessageID, progress.Shown, progress.ShownAt, progress.Phase = id, text, s.now().UTC(), phase
-	s.rememberSent(ctx, agent.ID, id, text, sentAbout{Thread: trigger.ThreadKey, Tickets: compactIDs(ticketIDs...)})
+	s.rememberSent(ctx, agent.ID, id, text, sentAbout{Thread: trigger.ThreadKey, Tickets: compactIDs(ticketIDs...)}, "")
 	return progress.Header != ""
 }
 
@@ -392,7 +392,7 @@ func (s *Service) syncProgress(ctx context.Context, triggerID string) (bool, err
 	s.syncReaction(ctx, progress, phase)
 	upToDate, moved := s.syncMessage(ctx, progress, phase, status, noteLines(progress.Notes, s.now()))
 	if moved != "" {
-		s.rememberSent(ctx, trigger.SuperAgentID, moved, progress.Shown, sentAbout{Thread: trigger.ThreadKey, Tickets: compactIDs(ids...)})
+		s.rememberSent(ctx, trigger.SuperAgentID, moved, progress.Shown, sentAbout{Thread: trigger.ThreadKey, Tickets: compactIDs(ids...)}, "")
 	}
 	progress.Phase = phase
 	ended := phase == phaseDone || phase == phaseFailed || phase == phaseStopped

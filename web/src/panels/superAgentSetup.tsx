@@ -54,6 +54,62 @@ export function SourceEditor({ source, superAgentID, feishuChannels, onChange, o
       ) : (
         <GitHubSteps source={source} superAgentID={superAgentID} onChange={onChange} />
       )}
+      <TriggerApproval source={source} onChange={onChange} channels={feishuChannels} />
+    </div>
+  );
+}
+
+// PLAN_APPROVAL_MODES are a trigger's choices; empty follows the agent.
+const PLAN_APPROVAL_MODES = ["", "off", "always", "above_low", "above_medium"] as const;
+
+// TriggerApproval says whether work this trigger's events start begins at once
+// or waits for a plan to be approved, overriding the agent's setting. A
+// trigger whose replies do not go to a Feishu chat, such as GitHub or email,
+// can name a chat for its plans' cards.
+function TriggerApproval({ source, onChange, channels }: SourceProps & { channels: Channel[] }) {
+  const { t } = useI18n();
+  const config = source.config;
+  const mode = config.plan_approval ?? "";
+  const asks = mode !== "" && mode !== "off";
+  const needsChat = source.kind === "github_webhook" || source.kind === "email";
+  // Systems that report in bursts can have their events answered together.
+  const batches = source.kind === "callback" || source.kind === "github_webhook" || source.kind === "email";
+  const channelID = config.approval_channel_id ?? "";
+  const directory = useFeishuDirectory(channelID, parseActors(config.approval_chat_id ?? ""), []);
+  const channelLabels = feishuChannelLabels(channels);
+  const setConfig = (patch: Record<string, string>) => onChange({ config: { ...config, ...patch } });
+  return (
+    <div className="setup-approval">
+      <label className="field">
+        <span>{t("superAgents.planApproval")}</span>
+        <select value={mode} onChange={(event) => setConfig({ plan_approval: event.target.value })}>
+          {PLAN_APPROVAL_MODES.map((value) => <option key={value} value={value}>{t(`superAgents.planApproval.${value || "agent"}`)}</option>)}
+        </select>
+        <small>{t("superAgents.planApprovalHelp")}</small>
+      </label>
+      {batches && (
+        <label className="field">
+          <span>{t("superAgents.batchSeconds")}</span>
+          <input type="number" min={0} max={600} step={10} placeholder="0" value={config.batch_seconds ?? ""}
+            onChange={(event) => setConfig({ batch_seconds: event.target.value })} />
+          <small>{t("superAgents.batchSecondsHelp")}</small>
+        </label>
+      )}
+      {asks && needsChat && channels.length > 0 && (
+        <>
+          <label className="field">
+            <span>{t("superAgents.field.approvalChannel")}</span>
+            <select value={channelID} onChange={(event) => setConfig({ approval_channel_id: event.target.value, approval_chat_id: "" })}>
+              <option value="">{t("superAgents.approvalInConsole")}</option>
+              {channels.map((item) => <option key={item.id} value={item.id}>{channelLabels.get(item.id)}</option>)}
+            </select>
+          </label>
+          {channelID && (
+            <FeishuChatPicker label={t("superAgents.field.approvalChat")} required single value={config.approval_chat_id ?? ""}
+              channelID={channelID} directory={directory} onChange={(value) => setConfig({ approval_chat_id: value })} />
+          )}
+        </>
+      )}
     </div>
   );
 }

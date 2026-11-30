@@ -32,6 +32,9 @@ const (
 	SuperAgentDispositionAnswered = "answered"
 	SuperAgentDispositionStopped  = "stopped"
 	SuperAgentDispositionFailed   = "failed"
+	// SuperAgentDispositionBatched is an event answered together with an
+	// earlier one from the same trigger, in that event's turn and thread.
+	SuperAgentDispositionBatched = "batched"
 )
 
 // SuperAgentTriggerTicketUpdate tells the router that a Ticket's worker
@@ -215,7 +218,8 @@ type SuperAgent struct {
 	ReviewRuntime string `json:"review_runtime,omitempty"`
 	// PlanApproval says when work needs the requester's approval before it
 	// starts: off (empty, accept starts at once), always, above_low or
-	// above_medium (work of a higher cost tier needs a plan).
+	// above_medium (work of a higher cost tier needs a plan). A Source's
+	// "plan_approval" setting overrides it for the work its events start.
 	PlanApproval string `json:"plan_approval,omitempty"`
 
 	// Supervision is observe (empty), act or off: whether AgentMux records
@@ -708,8 +712,11 @@ const (
 	CostTierHigh   = "high"
 )
 
-// Plan approval settings (SuperAgent.PlanApproval). Off is empty.
+// Plan approval settings (SuperAgent.PlanApproval, and a Source's
+// "plan_approval"). Off is empty on an agent; on a Source, empty follows the
+// agent and PlanApprovalOff starts work at once whatever the agent says.
 const (
+	PlanApprovalOff         = "off"
 	PlanApprovalAlways      = "always"
 	PlanApprovalAboveLow    = "above_low"
 	PlanApprovalAboveMedium = "above_medium"
@@ -748,6 +755,21 @@ type SuperAgentPlan struct {
 	// Trigger is the event the plan answers; Tickets start from it. Never
 	// sent to the Console.
 	Trigger *SuperAgentTrigger `json:"trigger,omitempty"`
+	// Card is the Feishu card that asks for a decision on the plan, when
+	// AgentMux sent one.
+	Card *SuperAgentPlanCard `json:"card,omitempty"`
+	// Reply is the brain's reply to the event, shown at the top of the card
+	// instead of as a message of its own when the card is in the event's
+	// chat.
+	Reply string `json:"reply,omitempty"`
+}
+
+// SuperAgentPlanCard is where a plan's card was posted, so a decision can
+// redraw it.
+type SuperAgentPlanCard struct {
+	ChannelID string `json:"channel_id"`
+	ChatID    string `json:"chat_id"`
+	MessageID string `json:"message_id"`
 }
 
 // SuperAgentPlanItem is one proposed Ticket and where it would run now.

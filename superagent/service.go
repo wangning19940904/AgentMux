@@ -495,32 +495,57 @@ func (s *Service) evaluatePending(ctx context.Context) error {
 			continue
 		}
 		blocked[key] = true
+		// An event of a trigger that batches waits for others to arrive.
+		window := s.batchWindow(trigger)
 		s.mu.Lock()
+		if due := trigger.ReceivedAt.Add(window); window > 0 && s.notBefore[trigger.ID].Before(due) {
+			s.notBefore[trigger.ID] = due
+		}
 		busy := s.evaluating[key] || s.evaluations != finished || len(s.evaluating) >= maxRouterEvals || s.now().Before(s.notBefore[trigger.ID])
+		var batch []core.SuperAgentTrigger
+		keys := []string{key}
 		if !busy {
 			s.evaluating[key] = true
+			// Then every pending event of the trigger that answers to the
+			// same place goes with it, unless its thread is busy.
+			for _, other := range pending {
+				otherKey := other.SuperAgentID + "|" + other.ThreadKey
+				if window == 0 || len(batch) >= maxBatchEvents || !batchable(trigger, other) || (s.evaluating[otherKey] && otherKey != key) {
+					continue
+				}
+				batch = append(batch, other)
+				if !s.evaluating[otherKey] {
+					s.evaluating[otherKey] = true
+					keys = append(keys, otherKey)
+				}
+				blocked[otherKey] = true
+			}
 		}
 		s.mu.Unlock()
 		if busy {
 			continue
 		}
 		s.wg.Add(1)
-		go func(trigger core.SuperAgentTrigger) {
+		go func(trigger core.SuperAgentTrigger, batch []core.SuperAgentTrigger, keys []string) {
 			defer s.wg.Done()
 			defer func() {
 				s.mu.Lock()
-				delete(s.evaluating, key)
+				for _, key := range keys {
+					delete(s.evaluating, key)
+				}
 				s.evaluations++
 				s.mu.Unlock()
 				s.notify()
 			}()
-			s.evaluate(ctx, trigger)
-		}(trigger)
+			s.evaluate(ctx, trigger, batch...)
+		}(trigger, batch, keys)
 	}
 	return nil
 }
 
-func (s *Service) evaluate(ctx context.Context, trigger core.SuperAgentTrigger) {
+// evaluate asks the router about one event, and with it the events of the
+// same trigger batched into it.
+func (s *Service) evaluate(ctx context.Context, trigger core.SuperAgentTrigger, batch ...core.SuperAgentTrigger) {
 	agent, err := s.store.GetSuperAgent(ctx, trigger.SuperAgentID)
 	if err != nil {
 		s.log.Error("load super agent", "id", trigger.SuperAgentID, "err", err)
@@ -535,6 +560,7 @@ func (s *Service) evaluate(ctx context.Context, trigger core.SuperAgentTrigger) 
 		return
 	}
 	*agent = s.withWorkerRuntimes(ctx, *agent)
+	trigger = s.mergeBatch(ctx, trigger, batch)
 	tickets, err := s.store.ListSuperAgentTickets(ctx, agent.ID, ticketListLimit)
 	if err != nil {
 		s.log.Error("load super agent tickets", "id", agent.ID, "err", err)
@@ -717,7 +743,7 @@ func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger 
 			claims.claim(ctx, action, placed.place)
 			if !action.approved {
 				requester, _ := s.requester(ctx, agent.ID, trigger)
-				if problem := s.approvalProblem(ctx, agent, requester, s.placeTier(ctx, agent, placed.place)); problem != "" {
+				if problem := s.approvalProblem(ctx, agent, planApproval(agent, trigger.SourceID), requester, s.placeTier(ctx, agent, placed.place)); problem != "" {
 					return errors.New(problem)
 				}
 			}
@@ -950,7 +976,27 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 			var notice string
 			if plan, notice, err = s.proposePlan(ctx, agent, trigger, action); err == nil {
 				planned = true
-				notices = append(notices, notice)
+				// A plan that waits goes out as a card to decide on where
+				// one can go, and as text otherwise. A card in the event's
+				// own chat carries the reply, unless it already went out or
+				// belongs in a status message.
+				if plan.Status == core.SuperAgentPlanPending {
+					unsent := ""
+					if !replied && quiet == "" {
+						unsent = reply
+					}
+					if sent, carried := s.sendPlanCard(ctx, agent, trigger, plan, unsent); sent {
+						notice = ""
+						reasons = append(reasons, "sent plan "+plan.ID+" as a card for approval")
+						if carried {
+							replied = true
+							reasons = append(reasons, "reply shown on the plan card")
+						}
+					}
+				}
+				if notice != "" {
+					notices = append(notices, notice)
+				}
 				if plan.Status == core.SuperAgentPlanApproved {
 					accepted = true
 					ticketIDs = append(ticketIDs, plan.TicketIDs...)
