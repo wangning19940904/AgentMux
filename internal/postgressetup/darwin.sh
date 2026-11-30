@@ -47,13 +47,39 @@ fi
 pg_prefix=$("$brew_bin" --prefix "$formula")
 export PATH="$pg_prefix/bin:$PATH"
 
+manual_start="Start it in Terminal with: brew services restart $formula (brew services list shows its state), then run amux database setup again."
+
+# Right after login launchd has usually already loaded the Homebrew service
+# (RunAtLoad) but not yet started postgres. `brew services start` would try to
+# bootstrap the loaded job again, which launchctl rejects with
+# "Bootstrap failed: 5: Input/output error". Kick the loaded job instead.
+loaded_label() {
+  local uid label
+  uid=$(id -u)
+  for label in "sh.brew.$formula" "homebrew.mxcl.$formula"; do
+    if launchctl print "gui/$uid/$label" >/dev/null 2>&1; then
+      printf '%s\n' "$label"
+      return
+    fi
+  done
+  return 1
+}
+
 if ! pg_isready -q -h /tmp -p "$port"; then
   echo "Starting PostgreSQL…"
-  "$brew_bin" services start "$formula"
+  if label=$(loaded_label); then
+    # Without -k this only starts a job that is not already running.
+    launchctl kickstart "gui/$(id -u)/$label" || true
+  elif ! "$brew_bin" services start "$formula"; then
+    # A concurrent start (launchd at login, another AgentMux process) can make
+    # this fail although PostgreSQL is coming up; readiness decides below.
+    echo "brew services start $formula failed; waiting to see whether PostgreSQL starts anyway." >&2
+  fi
 fi
-for ((attempt=0; attempt<60; attempt++)); do
+# A machine that has just booted can take a while to start postgres.
+for ((attempt=0; attempt<120; attempt++)); do
   if pg_isready -q -h /tmp -p "$port"; then break; fi
-  if [ "$attempt" -eq 59 ]; then echo "PostgreSQL did not become ready on /tmp:$port. Check brew services list." >&2; exit 1; fi
+  if [ "$attempt" -eq 119 ]; then echo "PostgreSQL did not become ready on /tmp:$port within 60 seconds. $manual_start" >&2; exit 1; fi
   sleep 0.5
 done
 version=$(psql -X -w -h /tmp -p "$port" -d postgres -Atqc 'SHOW server_version_num')

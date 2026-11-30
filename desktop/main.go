@@ -92,6 +92,7 @@ type App struct {
 	apiTarget          atomic.Value // *url.URL
 	apiToken           atomic.Value // string; injected only by the native Go proxy
 	databaseSetupError atomic.Value // string; startup failure surfaced before the API exists
+	databaseReady      atomic.Bool  // the desktop store connected; stale setup dialogs stop
 	apiProxy           *httputil.ReverseProxy
 	updateMu           sync.Mutex
 }
