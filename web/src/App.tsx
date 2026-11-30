@@ -95,7 +95,6 @@ const NAV_GROUPS: NavGroup[] = [
     icon: Bot,
     items: [
       { id: "agents", labelKey: "nav.agents", icon: Bot },
-      { id: "work", labelKey: "nav.work", icon: ListChecks },
       { id: "network", labelKey: "nav.network", icon: Network },
       { id: "frameworks", labelKey: "nav.frameworks", icon: Blocks },
       { id: "skills", labelKey: "nav.skills", icon: Sparkles },
@@ -111,6 +110,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "usage", labelKey: "nav.usage", icon: Gauge },
       { id: "health", labelKey: "nav.health", icon: HeartPulse },
+      // What every agent is working on now, before the record of past work.
+      { id: "work", labelKey: "nav.work", icon: ListChecks },
       { id: "sessions", labelKey: "nav.sessions", icon: MessageSquareText },
       { id: "machine-status", labelKey: "nav.machineStatus", icon: MonitorDot },
       { id: "observability", labelKey: "nav.observability", icon: Activity },

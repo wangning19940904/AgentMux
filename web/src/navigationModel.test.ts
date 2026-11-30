@@ -43,8 +43,8 @@ describe("sidebar navigation model", () => {
 describe("navigation by role", () => {
   // Mirrors the Console's full navigation.
   const consoleGroups = [
-    { id: "agents", items: ["agents", "work", "network", "frameworks", "skills", "mcp", "memory"].map((id) => ({ id })) },
-    { id: "operations", items: ["usage", "health", "sessions", "machine-status", "observability", "feedback", "guard"].map((id) => ({ id })) },
+    { id: "agents", items: ["agents", "network", "frameworks", "skills", "mcp", "memory"].map((id) => ({ id })) },
+    { id: "operations", items: ["usage", "health", "work", "sessions", "machine-status", "observability", "feedback", "guard"].map((id) => ({ id })) },
     { id: "system", items: ["machines", "events", "accounts", "settings"].map((id) => ({ id })) },
   ];
 
