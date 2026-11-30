@@ -396,6 +396,17 @@ CREATE INDEX IF NOT EXISTS idx_super_agent_timers_agent ON super_agent_timers(su
 		// The keyword index of history search (historysearch/). Version 37
 		// is claimed by other open proposals, so this one takes 38.
 		{version: 38, name: "history_search", sql: historySearchSchema},
+		// The Agent Network's shared part: the hub's identity, and the thread
+		// and kind of a mail message (network.go). Versions 39 to 49 are left
+		// to other open proposals; 51 to 53 are reserved for the network's
+		// peers, cards and policy.
+		{version: 50, name: "agent_network", sql: networkPostgresMigration},
+		// The network's cards and peering (network_cards.go, network_peers.go).
+		{version: 51, name: "agent_network_peering", sql: networkPeeringMigration},
+		// The Agent Network's directories, both sides (network_directory.go).
+		{version: 52, name: "network_directory", sql: networkDirectoryPostgresMigration},
+		// The Agent Network's controls: limits, blocks, threads (network_policy.go).
+		{version: 53, name: "agent_network_policy", sql: networkPolicyPostgresMigration},
 	}
 }
 

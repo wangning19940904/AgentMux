@@ -26,6 +26,14 @@ enabled = false
 connect_timeout_seconds = 10
 # hosts_file = "~/.config/agentmux/remote-hosts.json"
 
+# The Agent Network: other hubs reach this one at this listener to exchange
+# cards and mail (docs/architecture/agent-network.md). It serves /network/v1/
+# only, never the management API, and checks every caller's signature.
+# [network]
+# listen = "0.0.0.0:8768"
+# endpoints = []          # what other hubs dial, when it is not listen
+# directory = false       # also be a directory hubs publish cards to
+
 # ---- Hub ----
 # Other machines can connect to this one as their hub with `amux join`. They
 # open the connection, so only the hub needs an address they can reach. This

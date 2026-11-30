@@ -22,6 +22,7 @@ type Config struct {
 	Bridge      BridgeConfig   `toml:"bridge"`
 	Remote      RemoteConfig   `toml:"remote"`
 	Hub         HubConfig      `toml:"hub"`
+	Network     NetworkConfig  `toml:"network"`
 	// Projects and Hooks are parsed only for `amux database import-config`.
 	// Daemon startup rejects them so PostgreSQL remains the sole runtime source.
 	Projects      []ProjectConfig     `toml:"projects"`
@@ -52,6 +53,25 @@ type ServerConfig struct {
 type BridgeConfig struct {
 	Enabled bool   `toml:"enabled"`
 	Token   string `toml:"token"`
+}
+
+// NetworkConfig configures the Agent Network
+// (docs/architecture/agent-network.md): the listener other hubs reach this
+// one at. It serves /network/v1/ and nothing else, never the management API,
+// and authenticates every caller by signature, so it is safe to expose where
+// server.addr is not.
+type NetworkConfig struct {
+	// Listen is host:port for the network listener. Empty leaves it off:
+	// the hub can still publish cards to its own accounts, and takes part
+	// in no hub-to-hub mail.
+	Listen string `toml:"listen"`
+	// Endpoints are the addresses other hubs dial, when they differ from
+	// Listen: "http://[2001:db8::1]:8768", "https://hub.example.com". They
+	// go into the hub's descriptor. The Console can set them too; these win.
+	Endpoints []string `toml:"endpoints"`
+	// Directory makes this server a directory as well: hubs join it and
+	// publish cards to it, and it serves search on the same listener.
+	Directory bool `toml:"directory"`
 }
 
 // RemoteConfig controls the local SSH control-plane client. Remote host

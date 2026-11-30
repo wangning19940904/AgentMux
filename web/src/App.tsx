@@ -23,6 +23,7 @@ import {
   ServerCog,
   MessageSquareText,
   MonitorDot,
+  Network,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -100,6 +101,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "agents", labelKey: "nav.agents", icon: Bot },
       { id: "work", labelKey: "nav.work", icon: ListChecks },
+      { id: "network", labelKey: "nav.network", icon: Network },
       { id: "frameworks", labelKey: "nav.frameworks", icon: Blocks },
       { id: "skills", labelKey: "nav.skills", icon: Sparkles },
       { id: "mcp", labelKey: "nav.mcp", icon: Boxes },

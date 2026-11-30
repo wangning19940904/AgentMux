@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -15,6 +17,9 @@ import (
 //	agent:<id>@hub         an agent on this machine's hub
 //	person:<login>         someone with an account on this machine
 //	person:<login>@hub     someone with an account on this machine's hub
+//	agent:<handle>@<hub>   a published agent on another hub of the Agent
+//	                       Network; <hub> is a hub id (IsHubID), and <handle>
+//	                       the handle of the agent's card, not its id
 //
 // A conversation is the messages between two addresses. There are no group
 // conversations.
@@ -93,6 +98,14 @@ type MailMessage struct {
 	Error       string     `json:"error,omitempty"`
 	// FailedAt is set when AgentMux gave up delivering the message.
 	FailedAt *time.Time `json:"failed_at,omitempty"`
+	// Thread groups the messages of one conversation, so that its turns can
+	// be counted and an ask can find its answer. Empty for mail that predates
+	// threads. Kind is one of the MailKind values; empty is a plain message.
+	Thread string `json:"thread,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	// Origin is set while a message from a party of another owner travels
+	// to its recipient; the mail table does not keep it.
+	Origin *MailOrigin `json:"origin,omitempty"`
 }
 
 // MailContact lets two parties of different owners write to each other.
@@ -136,4 +149,23 @@ type MailConversation struct {
 	Last     MailMessage `json:"last"`
 	Unread   int         `json:"unread"`
 	Messages int         `json:"messages"`
+}
+
+// MailRefusal is a message that will never be deliverable as it stands: the
+// parties may not write to each other, or the recipient does not exist.
+// Whoever holds such a message stops retrying it.
+type MailRefusal struct{ Reason string }
+
+func (r MailRefusal) Error() string { return r.Reason }
+
+// RefuseMail makes a MailRefusal.
+func RefuseMail(format string, args ...any) error {
+	return MailRefusal{Reason: fmt.Sprintf(format, args...)}
+}
+
+// IsMailRefusal reports whether err says a message can never be delivered,
+// as opposed to a path that is down for now.
+func IsMailRefusal(err error) bool {
+	var refusal MailRefusal
+	return errors.As(err, &refusal)
 }

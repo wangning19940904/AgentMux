@@ -80,17 +80,20 @@ type Server struct {
 	// hubAccounts caches, on a node, which accounts its hub is signed in as.
 	hubAccounts hubAccountsCache
 	// approvalSecrets keeps this machine's own requests' secrets, by ID.
-	approvalSecrets    sync.Map
-	linkHub            *linkpkg.Hub
-	passiveDialer      *linkpkg.PassiveDialer
-	push               *pushpkg.Service
-	devices            *deviceBackend
-	node               *nodeLink
-	hubHA              *hubStandby
-	superAgents        *superagent.Service
-	frameworkHealth    *health.Service
-	turnScheduler      *core.TurnScheduler
-	mail               *mailbox.Service
+	approvalSecrets sync.Map
+	linkHub         *linkpkg.Hub
+	passiveDialer   *linkpkg.PassiveDialer
+	push            *pushpkg.Service
+	devices         *deviceBackend
+	node            *nodeLink
+	hubHA           *hubStandby
+	superAgents     *superagent.Service
+	frameworkHealth *health.Service
+	turnScheduler   *core.TurnScheduler
+	mail            *mailbox.Service
+	// net is the Agent Network's shared state; see network.go.
+	net                networkState
+	netDirectories     networkDirectories // network_directory.go
 	feishuDirectory    superagent.FeishuDirectory
 	feishuUser         superagent.FeishuUserDirectory
 	feishuUserAuthMu   sync.Mutex
@@ -112,6 +115,7 @@ type Server struct {
 	fleetSyncPlans     map[string]*fleetSyncPlan
 	mux                *http.ServeMux
 	httpSrv            *http.Server
+	netPolicy          networkPolicyState // the Agent Network's controls; see network_policy.go
 }
 
 // UsageReporter produces an aggregated usage report for the API. The query's
@@ -218,6 +222,7 @@ func New(deps Dependencies) *Server {
 	s.setupPush(deps.PushSender)
 	s.setupLink()
 	s.setupMailbox()
+	s.setupNetwork()
 	s.routes()
 	if s.orchestrations != nil {
 		go s.orchestrations.Recover()
@@ -308,6 +313,9 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if err := s.startHubListener(ctx); err != nil {
 		return err
 	}
+	if err := s.startNetwork(ctx); err != nil {
+		return err
+	}
 	s.node.run(ctx)
 	s.startPassiveLink(ctx)
 	if err := s.startHubStandby(ctx); err != nil {
@@ -316,6 +324,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if s.mail != nil {
 		go s.mail.Run(ctx)
 	}
+	s.startNetworkDirectorySync(ctx)
 	// Periodic framework checks; with them off (the default) it runs nothing.
 	go s.frameworkHealth.Run(ctx)
 	go func() {

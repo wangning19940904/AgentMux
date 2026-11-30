@@ -651,7 +651,7 @@ func (s *Service) routerFailed(ctx context.Context, agent core.SuperAgent, trigg
 		s.relayReport(ctx, agent, trigger)
 		return
 	}
-	if live := latestLiveTicket(tickets); live != nil {
+	if live := latestLiveTicket(tickets); live != nil && externalMayReachTickets(trigger) {
 		if err := s.attach(ctx, agent, live.ID, trigger, ""); err == nil {
 			s.finishTrigger(ctx, trigger, core.SuperAgentDispositionFollowUp, "router unavailable; delivered to the thread's ticket", live.ID)
 			return
@@ -680,6 +680,9 @@ func latestLiveTicket(tickets []core.SuperAgentTicket) *core.SuperAgentTicket {
 // Super Agent already talks. A ref names a Ticket accepted earlier in the
 // same decision.
 func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger core.SuperAgentTrigger, decision routerDecision) error {
+	if err := s.externalTurn(ctx, agent, trigger, decision); err != nil {
+		return err
+	}
 	refs := map[string]string{}
 	reviewed := map[string]bool{}
 	// Directories held now, read when an accept first needs them.

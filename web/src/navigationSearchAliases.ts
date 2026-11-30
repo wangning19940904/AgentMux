@@ -18,6 +18,12 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "running work", "work", "ticket", "tickets", "worker", "workers", "follow-up", "follow-ups",
     "in progress", "queue", "stop task", "requests",
   ],
+  network: [
+    "智能体网络", "网络", "名片", "智能体名片", "联系人", "联系申请", "目录", "屏蔽", "私信", "消息", "对等 Hub",
+    "zhinengtiwangluo", "zhi neng ti wang luo", "zntwl", "mingpian", "ming pian", "mp", "lianxiren", "lian xi ren", "lxr",
+    "agent network", "network", "card", "cards", "agent card", "contact", "contacts", "contact request",
+    "directory", "peer", "peers", "hub", "federation", "block", "messages", "mailbox", "inbox", "direct messages",
+  ],
   frameworks: [
     "框架", "智能体框架", "开发框架", "运行时", "SDK",
     "kuangjia", "kuang jia", "kj", "yunxingshi", "yun xing shi", "yxs",

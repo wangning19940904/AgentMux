@@ -45,17 +45,17 @@ CREATE TABLE IF NOT EXISTS mail_contacts (
 );
 `
 
-const mailColumns = `id,from_address,from_name,to_address,to_name,body,created_at,delivered_at,read_at,attempts,last_error,failed_at`
+const mailColumns = `id,from_address,from_name,to_address,to_name,body,created_at,delivered_at,read_at,attempts,last_error,failed_at,thread,kind`
 
 // InsertMailMessage stores a message once. It reports false when a message
 // with this id is already stored, which makes redelivery harmless.
 func (s *Store) InsertMailMessage(ctx context.Context, message core.MailMessage) (bool, error) {
 	result, err := s.writer.ExecContext(ctx, `INSERT INTO mail_messages
-		(id,pair,from_address,from_name,to_address,to_name,body,created_at,delivered_at,read_at,attempts,last_error)
-		VALUES (?,?,?,?,?,?,?,?,?,?,0,NULL) ON CONFLICT(id) DO NOTHING`,
+		(id,pair,from_address,from_name,to_address,to_name,body,created_at,delivered_at,read_at,attempts,last_error,thread,kind)
+		VALUES (?,?,?,?,?,?,?,?,?,?,0,NULL,?,?) ON CONFLICT(id) DO NOTHING`,
 		message.ID, core.MailPair(message.From, message.To), message.From, nullableString(message.FromName),
 		message.To, nullableString(message.ToName), message.Text, formatControlTime(message.CreatedAt),
-		nullMailTime(message.DeliveredAt), nullMailTime(message.ReadAt))
+		nullMailTime(message.DeliveredAt), nullMailTime(message.ReadAt), nullableString(message.Thread), nullableString(message.Kind))
 	if err != nil {
 		return false, err
 	}
@@ -168,12 +168,13 @@ func (s *Store) listMail(ctx context.Context, query string, args ...any) ([]core
 
 func scanMail(row interface{ Scan(...any) error }) (core.MailMessage, error) {
 	var message core.MailMessage
-	var fromName, toName, delivered, read, problem, failed sql.NullString
+	var fromName, toName, delivered, read, problem, failed, thread, kind sql.NullString
 	var created string
 	if err := row.Scan(&message.ID, &message.From, &fromName, &message.To, &toName, &message.Text, &created,
-		&delivered, &read, &message.Attempts, &problem, &failed); err != nil {
+		&delivered, &read, &message.Attempts, &problem, &failed, &thread, &kind); err != nil {
 		return core.MailMessage{}, err
 	}
+	message.Thread, message.Kind = thread.String, kind.String
 	message.FailedAt = mailTime(failed)
 	message.FromName, message.ToName, message.Error = fromName.String, toName.String, problem.String
 	message.CreatedAt = parseControlTime(created)

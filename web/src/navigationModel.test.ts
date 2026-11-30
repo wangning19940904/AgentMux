@@ -44,7 +44,7 @@ describe("sidebar navigation model", () => {
 describe("navigation by role", () => {
   // Mirrors the Console's full navigation.
   const consoleGroups = [
-    { id: "agents", items: ["agents", "frameworks", "skills", "mcp", "memory"].map((id) => ({ id })) },
+    { id: "agents", items: ["agents", "work", "network", "frameworks", "skills", "mcp", "memory"].map((id) => ({ id })) },
     { id: "connectivity", items: ["channels", "schedules", "triggers", "meetings"].map((id) => ({ id })) },
     { id: "operations", items: ["usage", "health", "sessions", "machine-status", "observability", "feedback", "guard"].map((id) => ({ id })) },
     { id: "system", items: ["machines", "accounts", "settings"].map((id) => ({ id })) },
@@ -55,10 +55,10 @@ describe("navigation by role", () => {
     expect(tabAllowedForRole("health", "admin")).toBe(true);
   });
 
-  it("limits member navigation to their account and client preferences", () => {
+  it("limits member navigation to their account, the Agent Network and client preferences", () => {
     const member = navigationForRole(consoleGroups, "member");
-    expect(member.map((group) => group.id)).toEqual(["system"]);
-    expect(member.flatMap((group) => group.items.map((item) => item.id))).toEqual(["accounts", "settings"]);
+    expect(member.map((group) => group.id)).toEqual(["agents", "system"]);
+    expect(member.flatMap((group) => group.items.map((item) => item.id))).toEqual(["network", "accounts", "settings"]);
     expect(MEMBER_LANDING_TAB).toBe("accounts");
     for (const tab of ["health", "agents", "machines", "channels", "usage"]) {
       expect(tabAllowedForRole(tab, "member"), tab).toBe(false);
@@ -126,6 +126,9 @@ describe("navigation search", () => {
       token: "usage",
       pj: "feedback",
       ssh: "machines",
+      mingpian: "network",
+      "agent card": "network",
+      "contact request": "network",
       sz: "settings",
     };
 
