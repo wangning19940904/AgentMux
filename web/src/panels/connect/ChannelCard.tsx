@@ -47,11 +47,25 @@ export function ChannelCard({
     <RowDisclosure
       className="connect-row resource-card channel-card"
       name={displayName}
+      quickActions={
+        <button
+          className="ghost-action icon-action"
+          type="button"
+          title={t("common.edit")}
+          aria-label={t("common.edit")}
+          onClick={onEdit}
+        >
+          <Pencil size={14} />
+        </button>
+      }
       preview={
-        <div className="channel-card-meta">
-          <span className={`status-badge ${badge.className}`}><span className="status-dot" />{badge.label}</span>
-          <TargetBadge target_id={channel.target_id} target_name={channel.target_name} />
-        </div>
+        <>
+          {channel.error && <div className="session-notice error">{channel.error}</div>}
+          <div className="channel-card-meta">
+            <span className={`status-badge ${badge.className}`}><span className="status-dot" />{badge.label}</span>
+            <TargetBadge target_id={channel.target_id} target_name={channel.target_name} />
+          </div>
+        </>
       }
       summary={
         <div className="connect-row-summary">
@@ -66,7 +80,6 @@ export function ChannelCard({
             </span>
 
           </div>
-          {channel.error && <div className="session-notice error">{channel.error}</div>}
         </div>
       }
     >

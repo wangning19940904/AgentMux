@@ -70,8 +70,8 @@ describe("trigger setup model", () => {
     expect(callbackPath(source)).toBe(`/hook/super-agent/callback/${source.id}`);
     expect(requiredKeys(source)).toEqual(["webhook_secret"]);
     expect(requiredKeys({ ...source, config: { ...source.config, notify_chat_id: "oc_1" } })).toEqual(["webhook_secret", "channel_id"]);
-    const example = callbackExample("http://127.0.0.1:8765/hook/super-agent/callback/src_1", "<secret>", "meego");
+    const example = callbackExample("http://127.0.0.1:8765/hook/super-agent/callback/src_1", "<secret>", "work-items");
     expect(example).toContain("Authorization: Bearer <secret>");
-    expect(example).toContain('"actor":"meego"');
+    expect(example).toContain('"actor":"work-items"');
   });
 });

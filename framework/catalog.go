@@ -27,7 +27,7 @@ const (
 // Spec is one catalog entry describing a framework.
 type Spec struct {
 	// Kind is the stable framework identifier, also the agent registry name
-	// (e.g. "claudecode", "traecli").
+	// (e.g. "claudecode", "codex").
 	Kind string `json:"kind"`
 	// Display is the human-facing label.
 	Display string `json:"display"`
@@ -80,7 +80,7 @@ type Spec struct {
 	Supported bool `json:"supported"`
 	// Note is an optional short description shown in the UI.
 	Note string `json:"note,omitempty"`
-	// InternalOnly marks frameworks that depend on ByteDance accounts, network,
+	// InternalOnly marks frameworks that depend on private accounts, network access,
 	// or distribution endpoints. Installation requires explicit acknowledgement.
 	InternalOnly bool `json:"internal_only,omitempty"`
 	// InstallPlatforms limits automatic installation by GOOS. An installed CLI
@@ -165,19 +165,6 @@ var catalog = []Spec{
 		UninstallSupported: true, Supported: true, Note: "OpenCode CLI",
 	},
 	{
-		Kind: "traecli", Display: "TRAE CLI", Company: "ByteDance", KindType: KindCLI,
-		Bin: "traecli", VersionArgs: []string{"--version"},
-		InstallCommand: []string{
-			"bash", "-c",
-			"curl -fsSL https://code.byted.org/api/tos-proxy/download/traex_install.sh | TRAEX_INSTALL_ASSUME_YES=1 sh",
-		},
-		LatestURL:        "https://code.byted.org/api/tos-proxy/download/traex_latest__stable.json",
-		UpdateCommand:    []string{"traecli", "update"},
-		InstallSupported: true, UpdateSupported: true, Supported: true,
-		InternalOnly: true, InstallPlatforms: []string{"darwin", "linux"},
-		Note: "ByteDance internal TRAE coding-agent CLI",
-	},
-	{
 		Kind: "iflow", Display: "iFlow", Company: "iFlow AI", KindType: KindCLI,
 		Bin: "iflow", VersionArgs: []string{"--version"},
 		NPMPackage: "@iflow-ai/iflow-cli", UpdateCommand: []string{"npm", "install", "-g", "@iflow-ai/iflow-cli@latest"},
@@ -200,15 +187,6 @@ var catalog = []Spec{
 		InstallSupported: true, InstallRequiresNPM: true,
 		UpdateSupported: true, UninstallSupported: true, Supported: true,
 		Note: "DeepSeek Harness (developer preview); set DEEPSEEK_API_KEY in the Agent environment or $DSH_HOME/.env",
-	},
-	{
-		Kind: "doubao", Display: "Doubao CLI", Company: "ByteDance", KindType: KindCLI,
-		Bin: "doubao", VersionArgs: []string{"--version"},
-		NPMPackage: "@bytedance/doubao-cli", UpdateCommand: []string{"doubao", "update"},
-		LatestURL:        "https://registry.npmjs.org/@bytedance/doubao-cli/latest",
-		InstallSupported: true, InstallRequiresNPM: true, UpdateSupported: true, UninstallSupported: true,
-		Supported: true,
-		Note:      "Doubao CLI; run `doubao login` and scan the QR code with a Doubao enterprise account",
 	},
 	{
 		Kind: "antigravity", Display: "Antigravity CLI", Company: "Google", KindType: KindCLI,

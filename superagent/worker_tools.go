@@ -153,8 +153,6 @@ func (p toolProbe) mcpServers(runtimeID string) []string {
 			}
 		}
 		return names
-	case "traecli":
-		return jsonKeys(read(".trae", "mcp.json"))
 	}
 	return nil
 }

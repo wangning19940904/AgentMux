@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,11 +25,14 @@ import (
 )
 
 const (
-	desktopLatestReleaseAPI = "https://api.github.com/repos/wangning19940904/AgentMux/releases/latest"
+	desktopLatestReleaseURL = "https://github.com/wangning19940904/AgentMux/releases/latest"
 	maxDesktopUpdateBytes   = int64(512 << 20)
 )
 
-var desktopUpdateHTTPClient = &http.Client{Timeout: 90 * time.Second}
+var (
+	desktopUpdateCheckClient    = &http.Client{Timeout: 15 * time.Second}
+	desktopUpdateDownloadClient = &http.Client{Timeout: 5 * time.Minute}
+)
 
 // DesktopUpdateStatus is the native update state shown under System > Settings.
 type DesktopUpdateStatus struct {
@@ -66,7 +70,7 @@ func (a *App) CheckDesktopUpdate() (DesktopUpdateStatus, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	release, err := checkDesktopRelease(ctx, desktopUpdateHTTPClient, desktopLatestReleaseAPI, version, packagedDesktopApp())
+	release, err := checkDesktopRelease(ctx, desktopUpdateCheckClient, desktopLatestReleaseURL, version, packagedDesktopApp())
 	return release.status, err
 }
 
@@ -81,7 +85,7 @@ func (a *App) InstallDesktopUpdate() (DesktopUpdateStatus, error) {
 	if ctx == nil {
 		return DesktopUpdateStatus{}, errors.New("desktop app is not ready")
 	}
-	release, err := checkDesktopRelease(ctx, desktopUpdateHTTPClient, desktopLatestReleaseAPI, version, packagedDesktopApp())
+	release, err := checkDesktopRelease(ctx, desktopUpdateCheckClient, desktopLatestReleaseURL, version, packagedDesktopApp())
 	if err != nil {
 		return release.status, err
 	}
@@ -91,7 +95,7 @@ func (a *App) InstallDesktopUpdate() (DesktopUpdateStatus, error) {
 	if !release.status.Supported {
 		return release.status, errors.New("automatic updates require the packaged macOS app and a matching release asset")
 	}
-	if err := installDesktopRelease(ctx, desktopUpdateHTTPClient, release); err != nil {
+	if err := installDesktopRelease(ctx, desktopUpdateDownloadClient, release); err != nil {
 		return release.status, err
 	}
 
@@ -115,44 +119,191 @@ func checkDesktopRelease(
 	packaged bool,
 ) (desktopRelease, error) {
 	result := desktopRelease{status: DesktopUpdateStatus{CurrentVersion: strings.TrimPrefix(strings.TrimSpace(currentVersion), "v")}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return result, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "AgentMux-Desktop-Updater")
-	response, err := client.Do(req)
+	probeClient := noRedirectClient(client)
+
+	response, err := doUpdateProbe(ctx, probeClient, http.MethodHead, endpoint, false)
 	if err != nil {
 		return result, fmt.Errorf("check for updates: %w", err)
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return result, fmt.Errorf("check for updates: release service returned %s", response.Status)
-	}
-	var release githubRelease
-	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&release); err != nil {
-		return result, fmt.Errorf("check for updates: decode release: %w", err)
-	}
-	latest := strings.TrimPrefix(strings.TrimSpace(release.TagName), "v")
-	if _, ok := parseVersion(latest); !ok {
-		return result, fmt.Errorf("check for updates: invalid release version %q", release.TagName)
-	}
-	result.status.LatestVersion = latest
-	result.status.ReleaseURL = release.HTMLURL
-	result.status.PublishedAt = release.PublishedAt
-	result.status.UpdateAvailable = versionLess(result.status.CurrentVersion, latest)
-
-	assetName := desktopAssetName(runtime.GOOS, runtime.GOARCH)
-	for _, asset := range release.Assets {
-		switch asset.Name {
-		case assetName:
-			result.downloadURL = asset.BrowserDownloadURL
-		case assetName + ".sha256":
-			result.checksumURL = asset.BrowserDownloadURL
+	if response.StatusCode == http.StatusMethodNotAllowed ||
+		response.StatusCode == http.StatusNotImplemented ||
+		(response.StatusCode == http.StatusOK && isJSONContentType(response.Header.Get("Content-Type"))) {
+		response.Body.Close()
+		response, err = doUpdateProbe(ctx, probeClient, http.MethodGet, endpoint, true)
+		if err != nil {
+			return result, fmt.Errorf("check for updates: %w", err)
 		}
 	}
-	result.status.Supported = packaged && runtime.GOOS == "darwin" && result.downloadURL != "" && result.checksumURL != ""
-	return result, nil
+	defer response.Body.Close()
+
+	if isRedirectStatus(response.StatusCode) {
+		tag, releaseURL, releasesBase, parseErr := parseReleaseRedirect(endpoint, response.Header.Get("Location"))
+		if parseErr != nil {
+			return result, parseErr
+		}
+		latest := strings.TrimPrefix(strings.TrimSpace(tag), "v")
+		if _, ok := parseVersion(latest); !ok {
+			return result, fmt.Errorf("check for updates: invalid release version %q", tag)
+		}
+		result.status.LatestVersion = latest
+		result.status.ReleaseURL = releaseURL
+		result.status.UpdateAvailable = versionLess(result.status.CurrentVersion, latest)
+		if packaged && result.status.UpdateAvailable {
+			assetName := desktopAssetName(runtime.GOOS, runtime.GOARCH)
+			downloadURL := releasesBase + "/download/" + url.PathEscape(tag) + "/" + assetName
+			checksumURL := downloadURL + ".sha256"
+			if desktopReleaseAssetAvailable(ctx, probeClient, downloadURL) {
+				result.downloadURL = downloadURL
+			}
+			if desktopReleaseAssetAvailable(ctx, probeClient, checksumURL) {
+				result.checksumURL = checksumURL
+			}
+		}
+		result.status.Supported = packaged && runtime.GOOS == "darwin" && result.downloadURL != "" && result.checksumURL != ""
+		return result, nil
+	}
+
+	if response.StatusCode == http.StatusOK {
+		var release githubRelease
+		if err := json.NewDecoder(io.LimitReader(response.Body, 2<<20)).Decode(&release); err != nil {
+			return result, fmt.Errorf("check for updates: decode release: %w", err)
+		}
+		latest := strings.TrimPrefix(strings.TrimSpace(release.TagName), "v")
+		if _, ok := parseVersion(latest); !ok {
+			return result, fmt.Errorf("check for updates: invalid release version %q", release.TagName)
+		}
+		result.status.LatestVersion = latest
+		result.status.ReleaseURL = release.HTMLURL
+		result.status.PublishedAt = release.PublishedAt
+		result.status.UpdateAvailable = versionLess(result.status.CurrentVersion, latest)
+
+		assetName := desktopAssetName(runtime.GOOS, runtime.GOARCH)
+		for _, asset := range release.Assets {
+			switch asset.Name {
+			case assetName:
+				result.downloadURL = asset.BrowserDownloadURL
+			case assetName + ".sha256":
+				result.checksumURL = asset.BrowserDownloadURL
+			}
+		}
+		result.status.Supported = packaged && runtime.GOOS == "darwin" && result.downloadURL != "" && result.checksumURL != ""
+		return result, nil
+	}
+
+	if response.StatusCode == http.StatusTooManyRequests ||
+		(response.StatusCode == http.StatusForbidden && response.Header.Get("X-RateLimit-Remaining") == "0") {
+		return result, errors.New("check for updates: GitHub rate limit exceeded; try again later")
+	}
+	return result, fmt.Errorf("check for updates: release service returned %s", response.Status)
+}
+
+func noRedirectClient(client *http.Client) *http.Client {
+	if client == nil {
+		client = desktopUpdateCheckClient
+	}
+	cloned := *client
+	cloned.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return &cloned
+}
+
+func doUpdateProbe(ctx context.Context, client *http.Client, method, endpoint string, acceptJSON bool) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	if acceptJSON {
+		req.Header.Set("Accept", "application/vnd.github+json")
+	}
+	req.Header.Set("User-Agent", "AgentMux-Desktop-Updater")
+	return client.Do(req)
+}
+
+func isRedirectStatus(statusCode int) bool {
+	switch statusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	default:
+		return false
+	}
+}
+
+func isJSONContentType(contentType string) bool {
+	return strings.Contains(strings.ToLower(contentType), "application/json")
+}
+
+func parseReleaseRedirect(endpoint, location string) (string, string, string, error) {
+	trimmedLocation := strings.TrimSpace(location)
+	if trimmedLocation == "" {
+		return "", "", "", errors.New("check for updates: release redirect had no location")
+	}
+	baseURL, err := url.Parse(endpoint)
+	if err != nil {
+		return "", "", "", fmt.Errorf("check for updates: invalid release endpoint: %w", err)
+	}
+	targetURL, err := baseURL.Parse(trimmedLocation)
+	if err != nil || targetURL.Host == "" || (targetURL.Scheme != "https" && targetURL.Scheme != "http") {
+		return "", "", "", fmt.Errorf("check for updates: invalid release redirect %q", location)
+	}
+	prefix, rawTag, found := strings.Cut(targetURL.Path, "/releases/tag/")
+	if !found {
+		return "", "", "", fmt.Errorf("check for updates: no published release at %s", targetURL.String())
+	}
+	rawTag = strings.TrimRight(rawTag, "/")
+	if rawTag == "" || strings.Contains(rawTag, "/") {
+		return "", "", "", fmt.Errorf("check for updates: invalid release redirect %q", location)
+	}
+	tag, err := url.PathUnescape(rawTag)
+	if err != nil || strings.TrimSpace(tag) == "" || strings.Contains(tag, "/") {
+		return "", "", "", fmt.Errorf("check for updates: invalid release version %q", rawTag)
+	}
+	releasesBaseURL := *targetURL
+	releasesBaseURL.Path = prefix + "/releases"
+	releasesBaseURL.RawPath = ""
+	releasesBaseURL.RawQuery = ""
+	releasesBaseURL.Fragment = ""
+	return tag, targetURL.String(), releasesBaseURL.String(), nil
+}
+
+func desktopReleaseAssetAvailable(ctx context.Context, probeClient *http.Client, rawURL string) bool {
+	response, err := doUpdateProbe(ctx, probeClient, http.MethodHead, rawURL, false)
+	if err != nil {
+		return false
+	}
+	if response.StatusCode == http.StatusMethodNotAllowed || response.StatusCode == http.StatusNotImplemented {
+		response.Body.Close()
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if reqErr != nil {
+			return false
+		}
+		req.Header.Set("Range", "bytes=0-0")
+		req.Header.Set("User-Agent", "AgentMux-Desktop-Updater")
+		response, err = probeClient.Do(req)
+		if err != nil {
+			return false
+		}
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusOK || response.StatusCode == http.StatusPartialContent {
+		return true
+	}
+	if isRedirectStatus(response.StatusCode) {
+		location := strings.TrimSpace(response.Header.Get("Location"))
+		if location == "" {
+			return false
+		}
+		baseURL, parseErr := url.Parse(rawURL)
+		if parseErr != nil {
+			return false
+		}
+		targetURL, parseErr := baseURL.Parse(location)
+		if parseErr != nil || targetURL.Host == "" || (targetURL.Scheme != "https" && targetURL.Scheme != "http") {
+			return false
+		}
+		return !strings.HasPrefix(targetURL.Path, "/login")
+	}
+	return false
 }
 
 func desktopAssetName(goos, goarch string) string {
@@ -229,10 +380,9 @@ func installDesktopRelease(ctx context.Context, client *http.Client, release des
 	if output, err := exec.CommandContext(ctx, "/usr/bin/ditto", "-x", "-k", archivePath, extractRoot).CombinedOutput(); err != nil {
 		return fmt.Errorf("extract update: %w: %s", err, strings.TrimSpace(string(output)))
 	}
-	stagedApp := filepath.Join(extractRoot, "AgentMux.app")
-	stagedExecutable := filepath.Join(stagedApp, "Contents", "MacOS", "AgentMux")
-	if info, err := os.Stat(stagedExecutable); err != nil || !info.Mode().IsRegular() {
-		return errors.New("verify update: archive does not contain a valid AgentMux.app")
+	stagedApp, err := findStagedDesktopApp(extractRoot)
+	if err != nil {
+		return err
 	}
 	if output, err := exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--deep", "--strict", stagedApp).CombinedOutput(); err != nil {
 		return fmt.Errorf("verify update signature: %w: %s", err, strings.TrimSpace(string(output)))
@@ -252,6 +402,17 @@ func installDesktopRelease(ctx context.Context, client *http.Client, release des
 		return err
 	}
 	return nil
+}
+
+func findStagedDesktopApp(extractRoot string) (string, error) {
+	for _, bundleName := range []string{"AgentMux.app", "agentmux-desktop.app"} {
+		candidate := filepath.Join(extractRoot, bundleName)
+		executable := filepath.Join(candidate, "Contents", "MacOS", "AgentMux")
+		if info, err := os.Stat(executable); err == nil && info.Mode().IsRegular() {
+			return candidate, nil
+		}
+	}
+	return "", errors.New("verify update: archive does not contain a valid AgentMux.app")
 }
 
 func downloadUpdateFile(ctx context.Context, client *http.Client, rawURL, destination string, maxBytes int64) (string, error) {

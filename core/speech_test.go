@@ -71,7 +71,7 @@ func TestDriveReplyStreamPreservesCompletedCursorAnswerOnTailClose(t *testing.T)
 	events := make(chan *Event, 5)
 	events <- &Event{Type: EventToolUse, ToolCallID: "install", ToolName: "Shell", ToolInput: "agentbuddy skill add"}
 	events <- &Event{Type: EventToolUse, ToolCallID: "install", ToolResult: "exit 0", Status: "completed"}
-	events <- &Event{Type: EventOutput, Text: "spacex-meego-requirements v1.0.3 已安装完成。", Metadata: map[string]string{"runtime": "cursor"}}
+	events <- &Event{Type: EventOutput, Text: "example-task-skill v1.0.3 已安装完成。", Metadata: map[string]string{"runtime": "cursor"}}
 	events <- &Event{Type: EventOutput, Text: "好的。", Metadata: map[string]string{"runtime": "cursor"}}
 	// Cursor's stream can end without a structured result frame. In that case
 	// the subprocess runner, rather than the native mapper, produces this event.

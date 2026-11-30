@@ -128,15 +128,6 @@ var cliCatalog = []CLISpec{
 		Note:               "Feishu/Lark Open Platform CLI and official skills updater.",
 	},
 	{
-		ID: "bytedcli", Name: "bytedcli", Bin: "bytedcli", Package: "@bytedance-dev/bytedcli",
-		Registry:           "https://bnpm.byted.org/",
-		InstallCommand:     []string{"npm", "install", "-g", "@bytedance-dev/bytedcli@latest", "--registry=https://bnpm.byted.org/"},
-		UpdateCommand:      []string{"npm", "install", "-g", "@bytedance-dev/bytedcli@latest", "--registry=https://bnpm.byted.org/"},
-		UninstallSupported: true,
-		InternalOnly:       true,
-		Note:               "ByteDance internal developer CLI.",
-	},
-	{
 		ID: "opencli", Name: "OpenCLI", Bin: "opencli", Package: "@jackwener/opencli",
 		InstallCommand:     []string{"npm", "install", "-g", "@jackwener/opencli@latest"},
 		UpdateCommand:      []string{"npm", "install", "-g", "@jackwener/opencli@latest"},
@@ -150,24 +141,6 @@ var cliCatalog = []CLISpec{
 		UpdateCommand:      []string{"agent-browser", "upgrade"},
 		UninstallSupported: true,
 		Note:               "Fast browser automation CLI for AI agents with version-matched bundled skills.",
-	},
-	{
-		ID: "cis-cli", Name: "CIS CLI", Bin: "cis-cli", Package: "@byted/cis-cli",
-		Registry:           "https://bnpm.byted.org/",
-		InstallCommand:     []string{"npm", "install", "-g", "@byted/cis-cli@latest", "--registry=https://bnpm.byted.org/"},
-		UpdateCommand:      []string{"npm", "install", "-g", "@byted/cis-cli@latest", "--registry=https://bnpm.byted.org/"},
-		UninstallSupported: true,
-		LinkedSkills: []CLILinkedSkillSpec{
-			{
-				ID: "cis-cli", Name: "cis-cli Skill", Source: "skills.byted.org/default/public/cis-cli",
-				InstallCommand:     []string{"cis-cli", "install-skills", "--dir", agentMuxSkillsDirToken, "--force"},
-				MatchCLIVersion:    true,
-				VersionPolicyLabel: "version-matched with CIS CLI",
-				Note:               "Bundled enterprise-service instructions distributed from the installed CLI into AgentMux.",
-			},
-		},
-		InternalOnly: true,
-		Note:         "ByteDance enterprise services CLI with a version-matched companion Skill managed as one unit.",
 	},
 	{
 		ID: "github-cli", Name: "GitHub CLI", Bin: "gh", Package: "gh",
@@ -274,7 +247,7 @@ func InstallCLIWithProgressOptions(ctx context.Context, id, action string, optio
 		return uninstallCLIWithProgress(ctx, spec, progress)
 	}
 	if action == "install" && spec.InternalOnly && !options.AcknowledgeInternal {
-		res.Error = fmt.Sprintf("CLI %q is only available inside ByteDance; explicit acknowledgement is required", id)
+		res.Error = fmt.Sprintf("CLI %q is restricted to its provider environment; explicit acknowledgement is required", id)
 		return res
 	}
 
@@ -338,7 +311,7 @@ func InstallCLIWithProgressOptions(ctx context.Context, id, action string, optio
 	if action == "update" {
 		commandPhase = "updating"
 	}
-	logOutput, err := runCLICommandsWithProgress(runCtx, spec, commands, progress, commandPhase, 30, 72)
+	logOutput, err := runCLICommandsWithProgress(runCtx, commands, progress, commandPhase, 30, 72)
 	res.Log = appendLog(res.Log, logOutput)
 	if err != nil {
 		res.Error = fmt.Sprintf("%s failed: %v", action, err)
@@ -354,11 +327,6 @@ func InstallCLIWithProgressOptions(ctx context.Context, id, action string, optio
 	if spec.ID == "github-cli" && runtime.GOOS == "linux" && latestVersion != "" && versionGreater(latestVersion, normalizeVersion(status.Version)) {
 		res.Error = fmt.Sprintf("GitHub CLI is still %s after the package update; latest is %s. Check the configured GitHub CLI package repository", normalizeVersion(status.Version), latestVersion)
 		return res
-	}
-	if spec.ID == "bytedcli" {
-		if out, err := commandOutput(ctx, "npm", "outdated", "-g", spec.Package, "--json"); err == nil && strings.TrimSpace(out) != "" && strings.TrimSpace(out) != "{}" {
-			res.Log += "\n" + out
-		}
 	}
 	return syncAfterCLIChange(ctx, spec, res, progress)
 }
@@ -405,7 +373,7 @@ func uninstallCLIWithProgress(ctx context.Context, spec CLISpec, progress Progre
 			runCtx, cancel = context.WithTimeout(ctx, 5*time.Minute)
 			defer cancel()
 		}
-		logOutput, err := runCLICommandsWithProgress(runCtx, spec, [][]string{command}, progress, "uninstalling", 30, 74)
+		logOutput, err := runCLICommandsWithProgress(runCtx, [][]string{command}, progress, "uninstalling", 30, 74)
 		res.Log = appendLog(res.Log, logOutput)
 		if err != nil {
 			res.Error = fmt.Sprintf("uninstall failed: %v", err)
@@ -537,7 +505,7 @@ func syncLinkedSkill(ctx context.Context, cli CLISpec, linked CLILinkedSkillSpec
 		return res
 	}
 	res.Command = strings.Join(command, " ")
-	logOutput, err := runCLICommandsWithProgress(ctx, cli, [][]string{command}, progress, "syncing", 80, 92)
+	logOutput, err := runCLICommandsWithProgress(ctx, [][]string{command}, progress, "syncing", 80, 92)
 	res.Log = logOutput
 	if err != nil {
 		res.Error = err.Error()
@@ -558,7 +526,6 @@ func syncLinkedSkill(ctx context.Context, cli CLISpec, linked CLILinkedSkillSpec
 
 func runCLICommandsWithProgress(
 	ctx context.Context,
-	spec CLISpec,
 	commands [][]string,
 	progress ProgressFunc,
 	phase string,
@@ -580,7 +547,6 @@ func runCLICommandsWithProgress(
 		}
 		reportProgress(progress, phase, strings.Join(args, " "), percent)
 		cmd := exec.CommandContext(ctx, executable, args[1:]...)
-		cmd.Env = cliEnv(spec)
 		out, err := cmd.CombinedOutput()
 		logOutput = appendLog(logOutput, string(out))
 		if err != nil {
@@ -604,7 +570,7 @@ func latestCLIVersion(ctx context.Context, spec CLISpec) (string, error) {
 	if spec.Registry != "" {
 		args = append(args, "--registry="+spec.Registry)
 	}
-	return commandOutputWithEnv(ctx, cliEnv(spec), "npm", args...)
+	return commandOutput(ctx, "npm", args...)
 }
 
 func latestReleaseVersion(ctx context.Context, url string) (string, error) {
@@ -770,19 +736,7 @@ func lookupCLI(id string) (CLISpec, bool) {
 	return CLISpec{}, false
 }
 
-func cliEnv(spec CLISpec) []string {
-	env := os.Environ()
-	if spec.ID == "bytedcli" {
-		env = append(env, "PUPPETEER_SKIP_DOWNLOAD=true")
-	}
-	return env
-}
-
 func commandOutput(ctx context.Context, name string, args ...string) (string, error) {
-	return commandOutputWithEnv(ctx, nil, name, args...)
-}
-
-func commandOutputWithEnv(ctx context.Context, env []string, name string, args ...string) (string, error) {
 	runCtx := ctx
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -794,9 +748,6 @@ func commandOutputWithEnv(ctx context.Context, env []string, name string, args .
 		return "", missingCLIExecutableError(name)
 	}
 	cmd := exec.CommandContext(runCtx, executable, args...)
-	if env != nil {
-		cmd.Env = env
-	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return string(out), err

@@ -1,4 +1,5 @@
 import { SlidingSelection } from "../components/SlidingSelection";
+import { HeaderActions } from "../components/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronsDownUp, ChevronsUpDown, Package, Play, Plus, Settings2, Trash2, TriangleAlert, X } from "lucide-react";
 import {
@@ -409,18 +410,20 @@ export function FrameworksPanel() {
               onClick={requestUpdateAll}
               hint={t("frameworks.updateAllHint", { machine: currentMachine })}
             />
-            <button
-              className="ghost-action"
-              disabled={!settingsEditable}
-              onClick={() => setSettingsOpen(true)}
-              title={settingsEditable ? undefined : t("frameworks.installSettingsLocalOnly")}
-              type="button"
-            >
-              <Settings2 size={15} />{t("frameworks.installSettings")}
-            </button>
-            <button className="action" disabled={Boolean(bulkProgress)} onClick={() => setInstallerOpen(true)} type="button">
-              <Plus size={15} />{t("frameworks.installFramework")}
-            </button>
+            <HeaderActions>
+              <button
+                className="ghost-action"
+                disabled={!settingsEditable}
+                onClick={() => setSettingsOpen(true)}
+                title={settingsEditable ? undefined : t("frameworks.installSettingsLocalOnly")}
+                type="button"
+              >
+                <Settings2 size={15} />{t("frameworks.installSettings")}
+              </button>
+              <button className="action" disabled={Boolean(bulkProgress)} onClick={() => setInstallerOpen(true)} type="button">
+                <Plus size={15} />{t("frameworks.installFramework")}
+              </button>
+            </HeaderActions>
           </div>
         </div>
         {activeMachineScope() !== "all" && (frameworks.data?.warnings ?? []).map((warning) => <div className="session-notice warning framework-warning" key={warning}>{warning}</div>)}
@@ -624,6 +627,16 @@ function FrameworkInstallDialog({
   onInstall: (item: Framework) => void;
   t: (key: string, values?: Record<string, string | number>) => string;
 }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
     <div className="meeting-dialog-layer framework-install-dialog-layer">
       <button className="meeting-dialog-backdrop internal-dialog-backdrop" aria-label={t("common.close")} onClick={onClose} type="button" />
@@ -679,6 +692,17 @@ function FrameworkUninstallDialog({
   onConfirm: () => void;
 }) {
   const { t } = useI18n();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [busy, onClose]);
   return (
     <div className="meeting-dialog-layer" role="presentation">
       <button

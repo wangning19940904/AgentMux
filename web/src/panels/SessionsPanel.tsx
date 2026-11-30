@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Clipboard,
   Clock3,
+  Ellipsis,
   ExternalLink,
   Link2,
   MessageSquareText,
@@ -28,7 +29,7 @@ import { usePolling } from "../hooks/usePolling";
 import { useAsync } from "../useAsync";
 import { TargetBadge } from "../components/TargetBadge";
 import { CatalogPagination, useCatalogPagination } from "../components/CatalogPagination";
-import { Drawer } from "../components/ui";
+import { Drawer, HeaderActions } from "../components/ui";
 import { confirmAction } from "../components/ConfirmDialog";
 
 const PROVIDERS = [
@@ -66,6 +67,8 @@ export function SessionsPanel() {
   const [terminalVisible, setTerminalVisible] = useState(false);
   const [terminalDraft, setTerminalDraft] = useState("");
   const [terminalBusy, setTerminalBusy] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
 	const stopRequestedRef = useRef(false);
 
@@ -169,7 +172,29 @@ export function SessionsPanel() {
 		(selected.can_stop || (selected.can_chat && busy === "message"))
 	);
 
-  const closeDrawer = useCallback(() => setSelectedID(""), []);
+  const closeDrawer = useCallback(() => {
+    setSelectedID("");
+    setMoreMenuOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!moreMenuRef.current?.contains(event.target as Node)) setMoreMenuOpen(false);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopImmediatePropagation();
+        setMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [moreMenuOpen]);
 
   useEffect(() => {
     setOptimisticMessages([]);
@@ -361,13 +386,36 @@ export function SessionsPanel() {
     }
   }
 
+  const hasActiveFilters = Boolean(source || agentID || channelID || provider || query.trim());
   return (
     <div className="page-stack sessions-page">
       <section className="surface">
         <div className="surface-header sessions-toolbar">
-          <div>
+          <div className="sessions-toolbar-meta">
             <span className="muted">{t("sessions.resultCount", { count: filtered.length })}</span>
+            {hasActiveFilters && (
+              <button
+                className="ghost-action"
+                type="button"
+                onClick={() => {
+                  setSource("");
+                  setAgentID("");
+                  setChannelID("");
+                  setProvider("");
+                  setQuery("");
+                }}
+              >
+                <X size={13} />
+                {language === "zh" ? "清空筛选" : "Clear filters"}
+              </button>
+            )}
           </div>
+          <HeaderActions>
+            <button className="ghost-action" onClick={sessions.reload} title={t("sessions.refresh")}>
+              <RefreshCw size={15} />
+              {t("sessions.refresh")}
+            </button>
+          </HeaderActions>
           <div className="control-row">
             <select value={source} onChange={(event) => setSource(event.target.value)} aria-label={t("sessions.source")}>
               {SOURCES.map((item) => <option key={item.id} value={item.id}>{t(item.labelKey)}</option>)}
@@ -384,10 +432,6 @@ export function SessionsPanel() {
               {PROVIDERS.map((item) => <option key={item.id} value={item.id}>{t(item.labelKey)}</option>)}
             </select>
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("sessions.search")} />
-            <button className="ghost-action" onClick={sessions.reload} title={t("sessions.refresh")}>
-              <RefreshCw size={15} />
-              {t("sessions.refresh")}
-            </button>
           </div>
         </div>
         {sessions.error && <div className="surface-body error">{sessions.error}</div>}
@@ -424,7 +468,9 @@ export function SessionsPanel() {
                         <span className="pill">{providerLabel(session.provider_id)}</span>
                         <TargetBadge target_id={session.target_id} target_name={session.target_name} />
                       </span>
-                      <time className="session-list-time">{formatDate(session.last_active_at, language)}</time>
+                      {(session.last_active_at || session.created_at) && (
+                        <time className="session-list-time">{formatDate(session.last_active_at || session.created_at, language)}</time>
+                      )}
                     </span>
                   </span>
                 </button>
@@ -461,22 +507,6 @@ export function SessionsPanel() {
 					</div>
                   </div>
                   <div className="control-row">
-                    {traceSessionID && (
-                      <a
-                        className="ghost-action"
-                        href={`#observability/traces?session_id=${encodeURIComponent(traceSessionID)}`}
-                        title={t("sessions.viewTraces")}
-                      >
-                        <Activity size={15} />
-                        {t("sessions.viewTraces")}
-                      </a>
-                    )}
-                    {selected.resume_command && (
-                      <button className="ghost-action" onClick={() => copy(selected.resume_command || "")} title={t("sessions.copy")}>
-                        <Clipboard size={15} />
-                        {t("sessions.copy")}
-                      </button>
-                    )}
 					{selectedCanStop && (
 						<button
 							className="ghost-action danger-action session-stop-action"
@@ -492,12 +522,6 @@ export function SessionsPanel() {
                       <button className="action" disabled={busy === "resume"} onClick={() => resume(false)} title={t("sessions.resume")}>
                         <Play size={15} />
                         {t("sessions.resume")}
-                      </button>
-                    )}
-                    {selected.provider_id === "codex" && (selected.native_session_id || selected.surface === "app-server") && (
-                      <button className="ghost-action" disabled={busy === "open-codex"} onClick={openCodex} title={t("sessions.openCodex")}>
-                        <ExternalLink size={15} />
-                        {t("sessions.openCodex")}
                       </button>
                     )}
                     {selected.file_backed && (
@@ -516,11 +540,52 @@ export function SessionsPanel() {
                         {t("sessions.webTerminal")}
                       </button>
                     )}
-                    {selected.file_backed && (
-                      <button className="ghost-action danger-action" disabled={busy === "delete"} onClick={remove} title={t("common.delete")}>
-                        <Trash2 size={15} />
-                        {t("common.delete")}
-                      </button>
+                    {(traceSessionID || selected.resume_command || (selected.provider_id === "codex" && (selected.native_session_id || selected.surface === "app-server")) || selected.file_backed) && (
+                      <div className="session-more-menu-wrap" ref={moreMenuRef}>
+                        <button
+                          className="ghost-action icon-action"
+                          type="button"
+                          aria-haspopup="menu"
+                          aria-expanded={moreMenuOpen}
+                          aria-label={t("nav.mobile.more")}
+                          title={t("nav.mobile.more")}
+                          onClick={() => setMoreMenuOpen((open) => !open)}
+                        >
+                          <Ellipsis size={16} />
+                        </button>
+                        {moreMenuOpen && (
+                          <div className="session-more-menu" role="menu">
+                            {traceSessionID && (
+                              <a
+                                role="menuitem"
+                                href={`#observability/traces?session_id=${encodeURIComponent(traceSessionID)}`}
+                                onClick={() => setMoreMenuOpen(false)}
+                              >
+                                <Activity size={14} />
+                                {t("sessions.viewTraces")}
+                              </a>
+                            )}
+                            {selected.resume_command && (
+                              <button type="button" role="menuitem" onClick={() => { setMoreMenuOpen(false); void copy(selected.resume_command || ""); }}>
+                                <Clipboard size={14} />
+                                {t("sessions.copy")}
+                              </button>
+                            )}
+                            {selected.provider_id === "codex" && (selected.native_session_id || selected.surface === "app-server") && (
+                              <button type="button" role="menuitem" disabled={busy === "open-codex"} onClick={() => { setMoreMenuOpen(false); void openCodex(); }}>
+                                <ExternalLink size={14} />
+                                {t("sessions.openCodex")}
+                              </button>
+                            )}
+                            {selected.file_backed && (
+                              <button type="button" role="menuitem" className="danger" disabled={busy === "delete"} onClick={() => { setMoreMenuOpen(false); void remove(); }}>
+                                <Trash2 size={14} />
+                                {t("common.delete")}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     )}
                     <button className="ghost-action icon-action" onClick={closeDrawer} title={t("common.close")} aria-label={t("common.close")}>
                       <X size={16} />

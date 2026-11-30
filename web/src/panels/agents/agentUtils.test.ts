@@ -37,7 +37,7 @@ describe("agent form model", () => {
     const prompt = composeInjectedPrompt(
       "Base instructions",
       ["/tmp/channel.jsonl"],
-      [{ name: "cis-cli", note: "Enterprise operations" }],
+      [{ name: "sample-workspace-cli", note: "Enterprise operations" }],
       [
         { name: "Feishu", prompt: "Answer concisely." },
         { name: "Slack", prompt: "Answer concisely." },
@@ -48,7 +48,7 @@ describe("agent form model", () => {
     expect(prompt).toContain("**Feishu、Slack**");
     expect(prompt.match(/Answer concisely\./g)).toHaveLength(1);
     expect(prompt).toContain("/tmp/channel.jsonl");
-    expect(prompt).toContain("cis-cli：Enterprise operations");
+    expect(prompt).toContain("sample-workspace-cli：Enterprise operations");
   });
 
   it("shows each CLI once using the edited Agent's machine state", () => {

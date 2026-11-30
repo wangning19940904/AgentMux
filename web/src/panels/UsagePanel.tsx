@@ -1,11 +1,12 @@
 import {
-  Activity, Bot, Brain, Clock3, FolderGit2, Gauge, MonitorDot, RefreshCw,
+  Activity, Bot, Brain, Clock3, FolderGit2, Gauge, MonitorDot, RefreshCw, SlidersHorizontal,
 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api, type SuperAgent, type UsageDisplaySettings, type UsageReport, type UsageTotals } from "../api";
 import { CatalogPagination, useCatalogPagination } from "../components/CatalogPagination";
 import { BrandIcon } from "../components/BrandIcon";
 import { SlidingSelection } from "../components/SlidingSelection";
+import { Drawer, HeaderActions } from "../components/ui";
 import { formatUsageCost, validCNYRate } from "../currency";
 import { usePolling } from "../hooks/usePolling";
 import { useI18n } from "../i18n";
@@ -95,6 +96,7 @@ export function UsagePanel() {
 
   const settings = useCachedResource<UsageDisplaySettings>("usageDisplaySettings", () => api.usageDisplaySettings(), 60_000);
   const [savedSettings, setSavedSettings] = useState<UsageDisplaySettings | null>(null);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const preferences = savedSettings ?? settings.data;
   const cnyRate = validCNYRate(preferences?.cny_rate ?? 7);
   const currency = preferences?.currency ?? "cny";
@@ -171,7 +173,7 @@ export function UsagePanel() {
       <section className="surface usage-dashboard-header">
         <div className="surface-header statistics-header">
           <div>
-            <h2>{t("usage.title")}</h2>
+            <h2 className="sr-only">{t("usage.title")}</h2>
             <p className="subtle-copy">{t("overview.statisticsHint")}</p>
           </div>
           <div className="statistics-header-actions">
@@ -179,10 +181,16 @@ export function UsagePanel() {
               <Clock3 size={14} />
               <span>{t("overview.lastUpdated")} {updatedAt}</span>
             </div>
-            <button className="ghost-action" type="button" onClick={() => void usage.reload()} disabled={usage.loading}>
-              <RefreshCw size={14} className={usage.loading ? "spin" : undefined} />
-              {t("common.refresh")}
-            </button>
+            <HeaderActions>
+              <button className="ghost-action" type="button" onClick={() => setSourcesOpen(true)}>
+                <SlidersHorizontal size={14} />
+                {language === "zh" ? "数据源与币种" : "Sources & currency"}
+              </button>
+              <button className="ghost-action" type="button" onClick={() => void usage.reload()} disabled={usage.loading}>
+                <RefreshCw size={14} className={usage.loading ? "spin" : undefined} />
+                {t("common.refresh")}
+              </button>
+            </HeaderActions>
           </div>
         </div>
         <div className="surface-body">
@@ -346,23 +354,33 @@ export function UsagePanel() {
         />
       )}
 
-      <section className="surface usage-settings-surface">
-        <div className="surface-header">
-          <div>
-            <h2>{t("usage.displayTitle")}</h2>
-            <p className="subtle-copy">{t("usage.displayHint")}</p>
-          </div>
-          <a className="ghost-action" href="#observability/traces">
+      <Drawer
+        open={sourcesOpen}
+        onClose={() => setSourcesOpen(false)}
+        className="agent-drawer"
+        title={language === "zh" ? "数据源与币种" : "Sources & currency"}
+        subtitle={t("usage.displayHint")}
+        headerActions={
+          <a className="ghost-action" href="#observability/traces" onClick={() => setSourcesOpen(false)}>
             <Activity size={14} />
             {t("usage.viewTraces")}
           </a>
+        }
+      >
+        <div className="page-stack">
+          <section className="surface usage-settings-surface">
+            <div className="surface-header">
+              <div>
+                <h2>{t("usage.displayTitle")}</h2>
+              </div>
+            </div>
+            <div className="surface-body">
+              <UsageCurrencySettings settings={preferences ?? null} onSaved={setSavedSettings} />
+            </div>
+          </section>
+          <UsageSources />
         </div>
-        <div className="surface-body">
-          <UsageCurrencySettings settings={preferences ?? null} onSaved={setSavedSettings} />
-        </div>
-      </section>
-
-      <UsageSources />
+      </Drawer>
     </div>
   );
 }

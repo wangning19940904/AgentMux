@@ -761,13 +761,13 @@ func TestCallbackVerifiesThenStoresOneTriggerPerID(t *testing.T) {
 	ctx := context.Background()
 	agent := h.agent
 	agent.Sources = append(agent.Sources, core.SuperAgentSource{
-		ID: "cb", Kind: core.SuperAgentSourceCallback, Enabled: true, AllowedActors: []string{"meego"},
+		ID: "cb", Kind: core.SuperAgentSourceCallback, Enabled: true, AllowedActors: []string{"work-items"},
 		Config: map[string]string{"webhook_secret": "s3cret", "channel_id": "ch", "notify_chat_id": "oc_1", "instructions": "Assess it first."},
 	})
 	if _, err := h.service.Save(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
-	body := []byte(`{"id":"story-1:node-a","thread":"story-1","actor":"meego","title":"Login","text":"A node reached you."}`)
+	body := []byte(`{"id":"story-1:node-a","thread":"story-1","actor":"work-items","title":"Login","text":"A node reached you."}`)
 	for name, delivery := range map[string]CallbackDelivery{
 		"forged signature": {Signature: sign("wrong", body), Body: body},
 		"wrong token":      {Token: "nope", Body: body},
@@ -801,7 +801,7 @@ func TestCallbackVerifiesThenStoresOneTriggerPerID(t *testing.T) {
 		t.Fatalf("triggers = %+v", h.store.triggers)
 	}
 	trigger := h.store.triggers[0]
-	if trigger.ThreadKey != "callback:cb:story-1" || !trigger.Addressed || trigger.Actor != "meego" || trigger.Title != "Login" ||
+	if trigger.ThreadKey != "callback:cb:story-1" || !trigger.Addressed || trigger.Actor != "work-items" || trigger.Title != "Login" ||
 		trigger.Text != "A node reached you.\n\nAssess it first." || string(trigger.Reply) != `{"channel_id":"ch","chat_id":"oc_1"}` ||
 		trigger.Disposition != core.SuperAgentDispositionPending {
 		t.Fatalf("trigger = %+v", trigger)
@@ -819,7 +819,7 @@ func TestCallbackVerifiesThenStoresOneTriggerPerID(t *testing.T) {
 }
 
 func TestCallbackSourceNeedsASecretAndAChannelForItsChat(t *testing.T) {
-	source := core.SuperAgentSource{Kind: core.SuperAgentSourceCallback, Enabled: true, AllowedActors: []string{"meego"}, Config: map[string]string{}}
+	source := core.SuperAgentSource{Kind: core.SuperAgentSourceCallback, Enabled: true, AllowedActors: []string{"work-items"}, Config: map[string]string{}}
 	if err := validateSource(source); err == nil || !strings.Contains(err.Error(), "webhook_secret") {
 		t.Fatalf("no secret: %v", err)
 	}

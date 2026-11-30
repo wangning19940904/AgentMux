@@ -1,7 +1,8 @@
 import { AlertTriangle, ArrowRight, Cable, CheckCircle2, Clock3, DatabaseZap, Gauge, MonitorDot, RefreshCw } from "lucide-react";
-import { useCallback, useMemo, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { api, type Channel, type CursorUsageSourceStatus, type FleetView, type FrameworkSmokeResult, type Targeted } from "../api";
 import { TargetBadge, targetKey } from "../components/TargetBadge";
+import { HeaderActions } from "../components/ui";
 import { usePolling } from "../hooks/usePolling";
 import { useI18n } from "../i18n";
 import { prefetchCachedResource, useCachedResource } from "../useCachedResource";
@@ -45,7 +46,8 @@ function formatWhen(value?: string) {
 // sources usage is collected from. Problems are listed first, each with the
 // page that fixes it.
 export function HealthPanel() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const [issuesOnly, setIssuesOnly] = useState(false);
   const channels = useCachedResource<Targeted<Channel>[] | Channel[]>("channelHealth", loaders.channelHealth, STALE_MS);
   const frameworks = useCachedResource<Targeted<FrameworkSmokeResult>[]>("frameworkHealth", loaders.frameworkHealth, STALE_MS);
   const fleet = useCachedResource<FleetView>("fleetPresence", loaders.fleet, STALE_MS);
@@ -80,12 +82,24 @@ export function HealthPanel() {
   const orderedChannels = useMemo(() => [...channelList].sort((left, right) => channelRank(left) - channelRank(right)
     || (left.bot_name || left.name).localeCompare(right.bot_name || right.name)), [channelList]);
 
+  const visibleChannels = issuesOnly
+    ? orderedChannels.filter((channel) => channel.enabled && !channelIsHealthy(channel))
+    : orderedChannels;
+  const visibleFrameworks = issuesOnly
+    ? frameworkResults.filter((result) => !result.ok)
+    : frameworkResults;
+  const orderedMachines = [...machines].sort((left, right) => Number(left.online) - Number(right.online) || left.name.localeCompare(right.name));
+  const visibleMachines = issuesOnly ? orderedMachines.filter((machine) => !machine.online) : orderedMachines;
+  const visibleSources = issuesOnly
+    ? sourceList.filter((source) => source.connected && Boolean(usageSourceIssue(source)))
+    : sourceList;
+
   return (
     <div className="page-stack health-dashboard">
       <section className="surface">
         <div className="surface-header statistics-header">
           <div>
-            <h2>{t("health.title")}</h2>
+            <h2 className="sr-only">{t("health.title")}</h2>
             <p className="subtle-copy">{t("health.hint")}</p>
           </div>
           <div className="statistics-header-actions">
@@ -97,14 +111,34 @@ export function HealthPanel() {
                   ? t("overview.healthAttention", { count: attention })
                   : configured === 0 ? t("overview.healthNotConfigured") : t("health.allGood")}
             </span>
+            <div className="agent-status-filter" role="group" aria-label={t("common.status")}>
+              <button
+                type="button"
+                className={`ghost-action agent-status-filter-btn${!issuesOnly ? " active" : ""}`}
+                aria-pressed={!issuesOnly}
+                onClick={() => setIssuesOnly(false)}
+              >
+                {t("usage.filterAll")}
+              </button>
+              <button
+                type="button"
+                className={`ghost-action agent-status-filter-btn${issuesOnly ? " active" : ""}`}
+                aria-pressed={issuesOnly}
+                onClick={() => setIssuesOnly(true)}
+              >
+                {language === "zh" ? "仅看异常" : "Issues only"}
+              </button>
+            </div>
             <div className="activity-line overview-updated-at">
               <Clock3 size={14} />
               <span>{t("overview.lastUpdated")} {updatedAt ? new Date(updatedAt).toLocaleTimeString() : "—"}</span>
             </div>
-            <button className="ghost-action" type="button" onClick={reload} disabled={refreshing}>
-              <RefreshCw size={14} className={refreshing ? "spin" : undefined} />
-              {t("common.refresh")}
-            </button>
+            <HeaderActions>
+              <button className="ghost-action" type="button" onClick={reload} disabled={refreshing}>
+                <RefreshCw size={14} className={refreshing ? "spin" : undefined} />
+                {t("common.refresh")}
+              </button>
+            </HeaderActions>
           </div>
         </div>
         <div className="health-summary-grid">
@@ -145,10 +179,10 @@ export function HealthPanel() {
 
       <HealthSection
         id="health-channels" title={t("overview.channelConnections")} hint={t("health.channelsHint")}
-        error={channels.error} empty={orderedChannels.length === 0 ? t("overview.noChannelsConfigured") : ""}
+        error={channels.error} empty={visibleChannels.length === 0 ? (issuesOnly && orderedChannels.length > 0 ? t("health.allGood") : t("overview.noChannelsConfigured")) : ""}
         action={{ href: "#agents", label: t("health.openChannels") }}
       >
-        {orderedChannels.map((channel) => {
+        {visibleChannels.map((channel) => {
           const healthy = channelIsHealthy(channel);
           const tone: Tone = !channel.enabled ? "" : healthy ? "success" : "warning";
           return (
@@ -168,10 +202,10 @@ export function HealthPanel() {
 
       <HealthSection
         id="health-frameworks" title={t("overview.frameworkAvailability")} hint={t("health.frameworksHint")}
-        error={frameworks.error} empty={frameworkResults.length === 0 ? t("overview.noFrameworkTests") : ""}
+        error={frameworks.error} empty={visibleFrameworks.length === 0 ? (issuesOnly && frameworkResults.length > 0 ? t("health.allGood") : t("overview.noFrameworkTests")) : ""}
         action={{ href: "#frameworks", label: t("health.openFrameworks") }}
       >
-        {frameworkResults.map((result) => (
+        {visibleFrameworks.map((result) => (
           <HealthRow
             key={targetKey(result.target_id, result.kind)}
             tone={result.ok ? "success" : "warning"}
@@ -187,10 +221,11 @@ export function HealthPanel() {
 
       {machines.length > 0 && (
         <HealthSection
-          id="health-machines" title={t("health.machines")} hint={t("health.machinesHint")} error={fleet.error} empty=""
+          id="health-machines" title={t("health.machines")} hint={t("health.machinesHint")} error={fleet.error}
+          empty={visibleMachines.length === 0 && issuesOnly ? t("health.allGood") : ""}
           action={{ href: "#machines", label: t("health.openMachines") }}
         >
-          {[...machines].sort((left, right) => Number(left.online) - Number(right.online) || left.name.localeCompare(right.name)).map((machine) => (
+          {visibleMachines.map((machine) => (
             <HealthRow
               key={machine.id}
               tone={machine.online ? "success" : "warning"}
@@ -207,10 +242,10 @@ export function HealthPanel() {
 
       <HealthSection
         id="health-sources" title={t("health.usageSources")} hint={t("health.sourcesHint")}
-        error={sources.error} empty={sourceList.length === 0 ? t("usage.sourcesEmpty") : ""}
+        error={sources.error} empty={visibleSources.length === 0 ? (issuesOnly && sourceList.length > 0 ? t("health.allGood") : t("usage.sourcesEmpty")) : ""}
         action={{ href: "#usage", label: t("health.openUsage") }}
       >
-        {sourceList.map((source) => {
+        {visibleSources.map((source) => {
           const issue = usageSourceIssue(source);
           return (
             <HealthRow

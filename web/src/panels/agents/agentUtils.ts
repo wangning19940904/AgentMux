@@ -141,8 +141,6 @@ export function runtimeLabel(runtime: string, t?: (key: string) => string): stri
       return "Gemini CLI";
     case "dsh":
       return "DeepSeek Harness";
-    case "doubao":
-      return "Doubao CLI";
     case "antigravity":
       return "Antigravity CLI";
     case "iflow":
@@ -153,8 +151,6 @@ export function runtimeLabel(runtime: string, t?: (key: string) => string): stri
       return "OpenCode CLI";
     case "qoder":
       return "Qoder CLI";
-    case "traecli":
-      return "TRAE CLI";
     case "claude-desktop":
       return "Claude Desktop";
     case "codex-app":
@@ -341,7 +337,6 @@ export function approvalModesForRuntime(runtimeID: string) {
     case "qoder":
     case "codex":
     case "codex-app":
-    case "traecli":
     case "antigravity":
       return ["manual", "auto_edit", "auto", "plan", "yolo"];
     case "gemini":
@@ -352,8 +347,6 @@ export function approvalModesForRuntime(runtimeID: string) {
       return ["manual", "auto", "plan", "yolo"];
     case "dsh":
       return ["auto_edit", "plan", "yolo"];
-    case "doubao":
-      return ["manual", "auto", "yolo"];
     case "kimi":
       return ["auto"];
     default:

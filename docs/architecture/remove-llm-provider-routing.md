@@ -54,7 +54,7 @@ Some existing code stays and becomes the foundation:
 └───────────────────────────────▲────────────────────────────────────────┘
                                 │ LLM traffic (AgentMux never sees it)
 ┌───────────────────────────────┴────────────────────────────────────────┐
-│ claude / codex / cursor / trae …  (framework CLI, its own config)       │
+│ claude / codex / cursor …  (framework CLI, its own config)              │
 └───────▲──────────────────▲──────────────────────────▲──────────────────┘
         │ installed? authed?│ "which models?"          │ run: --model X, "reply ok"
 ┌───────┴──────────────────┴──────────────────────────┴──────────────────┐
@@ -76,7 +76,6 @@ When a router is in front, the framework's answer already reflects it.
 | Framework | Source today | Status |
 | --- | --- | --- |
 | Codex | app-server `model/list` ([agent/cliagents/codex_app_server.go:109](../../agent/cliagents/codex_app_server.go)) | Works. A router that edits Codex's provider and catalog shows up here. |
-| Trae CLI | `models --json` ([agent/cliagents/cliagents.go:81](../../agent/cliagents/cliagents.go)) | Works |
 | Cursor | `--list-models` ([agent/cliagents/cliagents.go:147](../../agent/cliagents/cliagents.go)) | Works |
 | Claude Code | stream-json `initialize` control response ([agent/claudecode/catalog.go](../../agent/claudecode/catalog.go)), added in P0 | Opens `claude --print --input-format stream-json --no-session-persistence`, sends the `initialize` request the Agent SDK sends for `supportedModels()`, reads `models[]` (`value`, `displayName`, `supportedEffortLevels`) and stops the process. No prompt is sent. Cached for 10 min on success and 1 min on failure. |
 

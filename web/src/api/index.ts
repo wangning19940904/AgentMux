@@ -984,8 +984,8 @@ export const api = {
 
   // AgentMux Guard
   guardPolicies: () => fleetMode() ? fleetReadArray<GuardPolicy>("/api/v1/guard/policies") : get<GuardPolicy[] | null>("/api/v1/guard/policies"),
-	evaluateGuard: async (req: { agent_id?: string; runtime_id?: string; tool: string; action?: string }, targetIDs?: string[]) =>
-    (await fleetCall<{ decision: string }>({ key: "guard", method: "POST", path: "/api/v1/guard/evaluate", body: req }, targetIDs ?? writeTargetIDs())).first,
+  evaluateGuard: async (req: { agent_id?: string; runtime_id?: string; tool: string; action?: string }, targetIDs?: string[]) =>
+    (await fleetCall<{ decision: string }>({ key: "guard", method: "POST", path: "/api/v1/guard/evaluate", body: req }, targetIDs ?? writeTargetIDs(), { confirm: false })).first,
 
   // Claude Code / Codex Sessions
   sessions: (provider = "", surface = "") =>

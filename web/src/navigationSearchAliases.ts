@@ -2,6 +2,16 @@
 // short pinyin initials and product terminology are ambiguous, so explicit
 // aliases give operators predictable results in both supported UI languages.
 export const NAVIGATION_SEARCH_ALIASES = {
+  overview: [
+    "总览", "概览", "首页", "仪表盘", "控制台", "看板",
+    "zonglan", "zong lan", "zl",
+    "overview", "home", "dashboard", "summary", "console",
+  ],
+  marketplace: [
+    "插件集市", "插件市场", "集市", "扩展市场",
+    "chajianjishi", "cha jian ji shi", "cjjs",
+    "plugin marketplace", "marketplace", "plugins", "store",
+  ],
   agents: [
     "智能体", "助手", "机器人", "AI 助手", "代理",
     "zhinengti", "zhi neng ti", "znt",
@@ -14,7 +24,7 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "定时任务", "定时", "计划任务", "周期任务", "Cron", "dingshirenwu", "ding shi ren wu", "dsrw",
     "schedule", "schedules", "scheduled task", "cron", "recurring task",
     "触发器", "Webhook", "入站", "chufaqi", "chu fa qi", "cfq",
-    "trigger", "triggers", "webhook", "inbound", "meego",
+    "trigger", "triggers", "webhook", "inbound",
     "会议", "视频会议", "huiyi", "hui yi", "hy",
     "meeting", "meetings", "video call", "conference", "vc",
   ],
@@ -78,15 +88,15 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "opentelemetry", "otel",
   ],
   usage: [
-    "用量", "用量看板", "账本", "账单", "费用", "成本", "消耗", "Token 用量", "额度", "总览", "概览", "仪表盘", "看板", "统计",
-    "yongliang", "yong liang", "yl", "zhangben", "zhang ben", "zb", "zonglan", "zong lan", "zl",
+    "用量", "用量看板", "账本", "账单", "费用", "成本", "消耗", "Token 用量", "额度", "统计",
+    "yongliang", "yong liang", "yl", "zhangben", "zhang ben", "zb",
     "usage", "ledger", "billing", "bill", "cost", "spend", "consumption", "tokens", "quota",
-    "overview", "dashboard", "summary", "statistics", "trend",
+    "statistics", "trend",
   ],
   health: [
-    "健康", "健康看板", "连接健康", "可用性", "状态", "故障", "异常", "掉线", "总览", "仪表盘", "看板",
+    "健康", "健康看板", "连接健康", "可用性", "状态", "故障", "异常", "掉线",
     "jiankang", "jian kang", "jk", "zhuangtai", "zhuang tai", "zt",
-    "health", "status", "availability", "connection health", "outage", "offline", "dashboard", "overview",
+    "health", "status", "availability", "connection health", "outage", "offline",
   ],
   feedback: [
     "反馈", "答案反馈", "评价", "意见", "评分", "点赞", "差评", "复核",

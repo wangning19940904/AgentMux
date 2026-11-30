@@ -190,16 +190,16 @@ func TestFeishuDirectoryMissingScopeLinksToTheApplyPage(t *testing.T) {
 }
 
 func TestFeishuScopeApplyURL(t *testing.T) {
-	feishu := &core.Channel{Type: "feishu", Config: map[string]string{"app_id": "cli_a8438d773777d00c"}}
+	feishu := &core.Channel{Type: "feishu", Config: map[string]string{"app_id": "cli_0123456789abcdef"}}
 	lark := &core.Channel{Type: "lark", Config: map[string]string{"app_id": "cli_x"}}
 	for _, tc := range []struct {
 		channel *core.Channel
 		scopes  []string
 		want    string
 	}{
-		{feishu, []string{"im:chat:readonly", "im:chat"}, "https://open.feishu.cn/app/cli_a8438d773777d00c/auth?q=im:chat:readonly,im:chat&op_from=openapi&token_type=tenant"},
+		{feishu, []string{"im:chat:readonly", "im:chat"}, "https://open.feishu.cn/app/cli_0123456789abcdef/auth?q=im:chat:readonly,im:chat&op_from=openapi&token_type=tenant"},
 		{lark, []string{"im:chat"}, "https://open.larksuite.com/app/cli_x/auth?q=im:chat&op_from=openapi&token_type=tenant"},
-		{feishu, nil, "https://open.feishu.cn/app/cli_a8438d773777d00c/auth"},
+		{feishu, nil, "https://open.feishu.cn/app/cli_0123456789abcdef/auth"},
 		{&core.Channel{Type: "feishu", Config: map[string]string{"app_id": "../evil?x="}}, []string{"im:chat"}, ""},
 		{&core.Channel{Type: "feishu"}, []string{"im:chat"}, ""},
 		{nil, []string{"im:chat"}, ""},

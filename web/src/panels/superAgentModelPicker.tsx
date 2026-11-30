@@ -166,7 +166,7 @@ export function ModelPicker({ runtime, value, onChange, labelledBy }: {
   const catalog = useModelCatalog(runtime);
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<"main" | "typed">("main");
-  const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
+  const [placement, setPlacement] = useState<(PopoverPlacement & { alignRight: boolean }) | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useRef<HTMLDivElement>(null);
@@ -174,14 +174,19 @@ export function ModelPicker({ runtime, value, onChange, labelledBy }: {
   // place fits the popover into the room the drawer or window leaves it.
   const place = () => {
     if (!trigger.current || !popover.current) return;
-    const next = placePopover(trigger.current.getBoundingClientRect(), visibleBounds(trigger.current), contentHeight(popover.current));
-    setPlacement((current) => current?.side === next.side && current.maxHeight === next.maxHeight ? current : next);
+    const triggerRect = trigger.current.getBoundingClientRect();
+    const vertical = placePopover(triggerRect, visibleBounds(trigger.current), contentHeight(popover.current));
+    const popWidth = Math.min(300, window.innerWidth - 48);
+    const alignRight = triggerRect.left + popWidth > window.innerWidth - 16 && triggerRect.right - popWidth >= 16;
+    const next = { ...vertical, alignRight };
+    setPlacement((current) => current?.side === next.side && current.maxHeight === next.maxHeight && current.alignRight === next.alignRight ? current : next);
   };
   useEffect(() => {
     if (!open) return;
     const close = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      event.stopImmediatePropagation();
       // Escape leaves the second page first, then closes.
       setPage((current) => {
         if (current === "main") setOpen(false);
@@ -191,12 +196,12 @@ export function ModelPicker({ runtime, value, onChange, labelledBy }: {
     // Scrolling the drawer or resizing the window moves the trigger.
     const reposition = (event: Event) => { if (!popover.current?.contains(event.target as Node)) place(); };
     document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", escape);
+    document.addEventListener("keydown", escape, true);
     document.addEventListener("scroll", reposition, true);
     window.addEventListener("resize", reposition);
     return () => {
       document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", escape, true);
       document.removeEventListener("scroll", reposition, true);
       window.removeEventListener("resize", reposition);
       setPlacement(null);
@@ -256,7 +261,8 @@ export function ModelPicker({ runtime, value, onChange, labelledBy }: {
       </button>
       {open && (
         <div ref={popover} className="model-picker-popover" role="dialog" aria-label={t("superAgents.routerModel")}
-          data-side={placement?.side ?? "bottom"} style={placement ? { maxHeight: placement.maxHeight } : undefined}>
+          data-side={placement?.side ?? "bottom"}
+          style={placement ? { maxHeight: placement.maxHeight, ...(placement.alignRight ? { left: "auto", right: 0 } : {}) } : undefined}>
           {page === "typed" && listed ? (
             <TypedModelPage value={unknownModel ? value.model : ""} onBack={() => setPage("main")}
               onSubmit={(model) => { chooseModel(model); setPage("main"); }} />

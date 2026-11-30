@@ -21,7 +21,7 @@ trusts can authorize, and everything else is evidence.
 
 | Framework | Per-call approvals reach AgentMux? |
 | --- | --- |
-| Codex, TRAE (app-server) | Yes. `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` and `item/permissions/requestApproval` become `EventPermission` with a `core.AgentInteraction`, and the session waits for `ResolveInteraction` ([agent/cliagents/codex_app_server.go:1186](../../agent/cliagents/codex_app_server.go)). |
+| Codex (app-server) | Yes. `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` and `item/permissions/requestApproval` become `EventPermission` with a `core.AgentInteraction`, and the session waits for `ResolveInteraction` ([agent/cliagents/codex_app_server.go:1186](../../agent/cliagents/codex_app_server.go)). |
 | Claude Code | No. Print mode cannot pause: `--permission-mode manual` just blocks tools, and `RespondPermission` is a no-op ([agent/claudecode/session.go:152](../../agent/claudecode/session.go)). `hookrelay/` is fail-open telemetry bounded at 200 ms, not a decision channel. |
 | Cursor, Gemini, OpenCode, iFlow, DSH, Kimi | No. Each approval mode maps to a CLI preset ([core/runtime_settings.go:462](../../core/runtime_settings.go)). |
 
@@ -30,7 +30,7 @@ is `on-request` with workspace write. `auto` adds `approvalsReviewer =
 "auto_review"`, which hands review to Codex's own reviewer. `plan` and `yolo`
 are `approvalPolicy = "never"`
 ([codex_app_server.go:1017-1038](../../agent/cliagents/codex_app_server.go)).
-Stage 2 therefore sees only Codex and TRAE sessions in `manual`, `auto_edit`
+Stage 2 therefore sees only Codex sessions in `manual`, `auto_edit`
 or `auto`.
 
 `core.Guard.Evaluate` has two callers. The first is

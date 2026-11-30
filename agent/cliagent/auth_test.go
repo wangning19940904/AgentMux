@@ -14,7 +14,7 @@ func TestAuthPreflightBeforeCatalogAndResumedTurns(t *testing.T) {
 		Name: "auth-test", Binary: "/nonexistent-agentmux-test-cli",
 		EnsureAuth: func(ctx context.Context, env map[string]string) error {
 			calls++
-			if env["TRAE_HOME"] != "/agent-specific-home" {
+			if env["TEST_AGENT_HOME"] != "/agent-specific-home" {
 				t.Fatal("wrong auth environment")
 			}
 			return nextError
@@ -24,7 +24,7 @@ func TestAuthPreflightBeforeCatalogAndResumedTurns(t *testing.T) {
 			t.Fatal("resume started with expired auth")
 			return nil
 		},
-	}, map[string]any{"env": map[string]string{"TRAE_HOME": "/agent-specific-home"}})
+	}, map[string]any{"env": map[string]string{"TEST_AGENT_HOME": "/agent-specific-home"}})
 	if _, err := agent.StartSession(context.Background(), t.TempDir()); !errors.Is(err, loginErr) {
 		t.Fatalf("session auth error=%v", err)
 	}

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { activeMachineScope, api, type MachineTarget, type SessionActivity, type SystemMetrics } from "../api";
 import { usePolling } from "../hooks/usePolling";
 import { useI18n } from "../i18n";
+import { HeaderActions } from "../components/ui";
 import {
   downloadCounterStalled,
   formatBytes,
@@ -143,10 +144,12 @@ export function MachineStatusPanel() {
           )}
           {t("machineStatus.autoRefresh", { seconds: POLL_INTERVAL_MS / 1000 })}
         </span>
-        <button className="ghost-action" type="button" onClick={() => void refresh()} aria-label={t("common.refresh")}>
-          <RefreshCw size={14} className={pending > 0 ? "spin" : undefined} />
-          {t("common.refresh")}
-        </button>
+        <HeaderActions>
+          <button className="ghost-action" type="button" onClick={() => void refresh()} aria-label={t("common.refresh")}>
+            <RefreshCw size={14} className={pending > 0 ? "spin" : undefined} />
+            {t("common.refresh")}
+          </button>
+        </HeaderActions>
       </div>
 
       {!statuses && error && (

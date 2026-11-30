@@ -222,14 +222,14 @@ describe("install settings", () => {
     const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
     const inputs = Array.from(dialog.querySelectorAll<HTMLInputElement>("input"));
     expect(inputs[2].placeholder).toBe("npm install -g @deepseek-ai/dsh@latest");
-    await typeInto(inputs[0], "https://bnpm.byted.org/");
+    await typeInto(inputs[0], "https://registry.example.test/");
     await typeInto(inputs[1], "https://registry.npmjs.org/");
     await typeInto(inputs[3], "npm install -g @deepseek-ai/dsh@next");
     const reloads = vi.mocked(api.frameworks).mock.calls.length;
     await click(button(dialog, "保存"));
 
     expect(api.saveFrameworkInstallSettings).toHaveBeenCalledWith({
-      default_registry: "https://bnpm.byted.org/",
+      default_registry: "https://registry.example.test/",
       frameworks: { dsh: { registry: "https://registry.npmjs.org/", update_command: "npm install -g @deepseek-ai/dsh@next" } },
     });
     expect(container.querySelector('[role="dialog"]')).toBeNull();

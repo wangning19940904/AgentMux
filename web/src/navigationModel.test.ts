@@ -50,6 +50,8 @@ describe("navigation by role", () => {
 
   it("shows administrators everything", () => {
     expect(navigationForRole(consoleGroups, "admin")).toEqual(consoleGroups);
+    expect(tabAllowedForRole("overview", "admin")).toBe(true);
+    expect(tabAllowedForRole("marketplace", "admin")).toBe(true);
     expect(tabAllowedForRole("health", "admin")).toBe(true);
   });
 
@@ -58,7 +60,7 @@ describe("navigation by role", () => {
     expect(member.map((group) => group.id)).toEqual(["agents", "system"]);
     expect(member.flatMap((group) => group.items.map((item) => item.id))).toEqual(["network", "accounts", "settings"]);
     expect(MEMBER_LANDING_TAB).toBe("accounts");
-    for (const tab of ["health", "agents", "machines", "events", "usage"]) {
+    for (const tab of ["overview", "marketplace", "health", "agents", "machines", "events", "usage"]) {
       expect(tabAllowedForRole(tab, "member"), tab).toBe(false);
     }
   });
@@ -107,6 +109,11 @@ describe("navigation search", () => {
       keywords,
     }));
     const expectations: Record<string, string> = {
+      总览: "overview",
+      zl: "overview",
+      overview: "overview",
+      插件集市: "marketplace",
+      cjjs: "marketplace",
       znt: "agents",
       "zhi neng ti": "agents",
       assistant: "agents",

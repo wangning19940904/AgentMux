@@ -246,14 +246,6 @@ Live frames still come from one hub process at a time. Running several active
 hub processes on one database (with `LISTEN/NOTIFY` fan-out and sticky routing)
 remains out of scope.
 
-**First deployment (2026-11-13):** this Mac is the primary and
-`bytedance-macmini` the standby. Its AgentMux database runs on the bundled
-PostgreSQL 16, while this Mac runs 18; copying through the hub service does not
-care. On the relay, `agentmux-relay.service` runs `amux hub relay` with
-`/etc/agentmux-relay/relay.toml`, replacing the earlier `systemd-socket-proxyd`
-units. Each hub reaches it through its own reverse tunnel: 18766 for this Mac
-and 18767 for the standby.
-
 Setting up a standby has one manual step: copy the primary's `hub-cert.pem` and
 `hub-key.pem` into its hub state directory first. The relay pins that
 certificate, so it cannot tell a hub that still presents its own certificate to

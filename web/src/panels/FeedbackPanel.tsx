@@ -5,6 +5,7 @@ import { useI18n } from "../i18n";
 import { usePolling } from "../hooks/usePolling";
 import { useAsync } from "../useAsync";
 import { TargetBadge, targetKey } from "../components/TargetBadge";
+import { HeaderActions } from "../components/ui";
 
 export function FeedbackPanel() {
   const { t, language } = useI18n();
@@ -51,10 +52,12 @@ export function FeedbackPanel() {
       <section className="surface">
         <div className="surface-header">
           <div>
-            <h2>{t("feedback.title")}</h2>
+            <h2 className="sr-only">{t("feedback.title")}</h2>
             <p>{t("feedback.subtitle")}</p>
           </div>
-          <button className="ghost-action" onClick={report.reload}><RefreshCw size={15} /> {t("common.refresh")}</button>
+          <HeaderActions>
+            <button className="ghost-action" onClick={report.reload}><RefreshCw size={15} /> {t("common.refresh")}</button>
+          </HeaderActions>
         </div>
         <div className="feedback-kpis">
           <FeedbackKPI label={t("feedback.positive")} value={counts.positive} tone="positive" />
@@ -86,10 +89,9 @@ export function FeedbackPanel() {
                 <strong>{item.task_id}</strong>
                 <span>{item.channel_id} · {item.user_id}</span>
                 <TargetBadge target_id={item.target_id} target_name={item.target_name} />
-                <time>{new Date(item.updated_at).toLocaleString(language === "zh" ? "zh-CN" : "en-US")}</time>
+                <time>{formatFeedbackTime(item.updated_at || item.created_at, language)}</time>
               </button>
             ))}
-            {!report.loading && items.length === 0 && <div className="empty-state">{t("feedback.empty")}</div>}
           </div>
           <div className="feedback-detail">
             {selected ? (
@@ -123,4 +125,11 @@ function feedbackLabel(value: string, t: (key: string) => string) {
   if (value === "positive") return t("feedback.positive");
   if (value === "progress") return t("feedback.progress");
   return t("feedback.negative");
+}
+
+function formatFeedbackTime(value: string | undefined, language: string) {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleString(language === "zh" ? "zh-CN" : "en-US");
 }

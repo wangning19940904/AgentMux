@@ -62,8 +62,22 @@ export function FrameworkGroupRow({
   return (
     <tr className={`framework-group-row${expanded ? " expanded" : ""}`}>
       <td colSpan={5}>
-        <div className="framework-group-head">
-          <button aria-expanded={expanded} className="framework-group-toggle" onClick={onToggle} type="button">
+        <div
+          className="framework-group-head"
+          onClick={(event) => {
+            if ((event.target as HTMLElement | null)?.closest("button, a, input")) return;
+            onToggle();
+          }}
+        >
+          <button
+            aria-expanded={expanded}
+            className="framework-group-toggle"
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggle();
+            }}
+            type="button"
+          >
             <ChevronRight className="framework-group-chevron" size={16} />
             {byFramework ? <BrandIcon name={spec.kind} /> : <span className="brand-icon"><Monitor size={17} /></span>}
             <span className="framework-group-copy">
@@ -345,7 +359,14 @@ function FrameworkRowMenu({ items, label, disabled }: { items: FrameworkRowMenuI
       return;
     }
     const rect = anchor.current?.getBoundingClientRect();
-    if (rect) setPosition({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+    if (rect) {
+      const estimatedHeight = items.length * 36 + 16;
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const top = spaceBelow < estimatedHeight && rect.top > estimatedHeight
+        ? Math.max(8, rect.top - estimatedHeight - 4)
+        : Math.min(rect.bottom + 4, Math.max(8, window.innerHeight - estimatedHeight - 8));
+      setPosition({ top, right: Math.max(8, window.innerWidth - rect.right) });
+    }
   }
 
   return (

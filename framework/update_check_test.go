@@ -117,8 +117,8 @@ func TestNativeUpdaterCannotDetectInstall(t *testing.T) {
 		t.Fatal("unrelated failure treated as detection failure")
 	}
 	native := CommandPlan{Argv: []string{"codex", "update"}, Command: "codex update"}
-	plan, ok := npmFallbackUpdatePlan(codex, native, log, InstallSettings{DefaultRegistry: "https://bnpm.byted.org/"})
-	if !ok || plan.Command != "npm install -g @openai/codex@latest --registry=https://bnpm.byted.org/" {
+	plan, ok := npmFallbackUpdatePlan(codex, native, log, InstallSettings{DefaultRegistry: "https://registry.example.test/"})
+	if !ok || plan.Command != "npm install -g @openai/codex@latest --registry=https://registry.example.test/" {
 		t.Fatalf("fallback plan = %+v, %v", plan, ok)
 	}
 	if _, ok := npmFallbackUpdatePlan(codex, CommandPlan{Argv: []string{"/bin/sh", "-c", "x"}, Command: "x", Custom: true}, log, InstallSettings{}); ok {
@@ -277,7 +277,7 @@ func TestLatestVersionCache(t *testing.T) {
 		t.Fatalf("fresh check must bypass the cache: err = %v, requests = %d", err, requests.Load())
 	}
 	// A different registry setting is a different answer.
-	settings := InstallSettings{DefaultRegistry: "https://bnpm.byted.org/"}
+	settings := InstallSettings{DefaultRegistry: "https://registry.example.test/"}
 	if CheckUpdateWithSettings(context.Background(), "codex", settings); requests.Load() != 4 {
 		t.Fatalf("registry change must miss the cache: requests = %d", requests.Load())
 	}
@@ -344,7 +344,7 @@ func TestUpdateNPMCodexRunsDespiteRegistryEOF(t *testing.T) {
 	writeFrameworkExecutable(t, filepath.Join(tools, "npm"), "#!/bin/sh\n"+
 		"case \" $* \" in\n"+
 		"  *' view '*) echo 'npm ERR! network' >&2; exit 1 ;;\n"+
-		"  *' install -g @openai/codex@latest --prefix="+resolvedPrefix+" --registry=https://bnpm.byted.org/ '*) echo 0.170.0 > '"+versionFile+"'; echo 'added 1 package' ;;\n"+
+		"  *' install -g @openai/codex@latest --prefix="+resolvedPrefix+" --registry=https://registry.example.test/ '*) echo 0.170.0 > '"+versionFile+"'; echo 'added 1 package' ;;\n"+
 		"  *) echo \"unexpected npm $*\" >&2; exit 2 ;;\n"+
 		"esac\n")
 	t.Setenv("HOME", t.TempDir())
@@ -352,12 +352,12 @@ func TestUpdateNPMCodexRunsDespiteRegistryEOF(t *testing.T) {
 	t.Setenv("PNPM_HOME", "")
 	t.Setenv("PATH", filepath.Join(prefix, "bin")+string(os.PathListSeparator)+tools+string(os.PathListSeparator)+"/usr/bin:/bin")
 
-	settings := InstallSettings{DefaultRegistry: "https://bnpm.byted.org/"}
+	settings := InstallSettings{DefaultRegistry: "https://registry.example.test/"}
 	if check := CheckUpdateWithSettings(context.Background(), "codex", settings); !strings.Contains(check.Error, "check update failed") {
 		t.Fatalf("check with unreachable registry = %+v", check)
 	}
 	res := UpdateWithProgressOptions(context.Background(), "codex", InstallOptions{Settings: settings}, nil)
-	want := "npm install -g @openai/codex@latest --prefix=" + resolvedPrefix + " --registry=https://bnpm.byted.org/"
+	want := "npm install -g @openai/codex@latest --prefix=" + resolvedPrefix + " --registry=https://registry.example.test/"
 	if !res.OK || res.Version != "0.170.0" || res.Command != want || !strings.Contains(res.Log, "ran the update anyway") {
 		t.Fatalf("update = %+v, want command %q", res, want)
 	}

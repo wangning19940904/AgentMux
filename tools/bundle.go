@@ -68,18 +68,7 @@ type BundleInstallResult struct {
 	Error      string                  `json:"error,omitempty"`
 }
 
-var bundleCatalog = []BundleSpec{
-	{
-		ID: "bytedance-internal", Name: "ByteDance Internal Toolkit",
-		Note:         "Installs ByteDance developer CLIs, the CIS companion Skill, and the TRAE agent runtime.",
-		InternalOnly: true, InstallPlatforms: []string{"darwin", "linux"},
-		Components: []BundleComponentSpec{
-			{Kind: BundleComponentCLI, ID: "bytedcli", Name: "bytedcli"},
-			{Kind: BundleComponentCLI, ID: "cis-cli", Name: "CIS CLI + Skill"},
-			{Kind: BundleComponentFramework, ID: "traecli", Name: "TRAE CLI"},
-		},
-	},
-}
+var bundleCatalog []BundleSpec
 
 func DetectBundles(ctx context.Context) []BundleStatus {
 	out := make([]BundleStatus, 0, len(bundleCatalog))
@@ -149,7 +138,7 @@ func InstallBundleWithProgress(ctx context.Context, id string, options BundleIns
 		return result
 	}
 	if spec.InternalOnly && !options.AcknowledgeInternal {
-		result.Error = fmt.Sprintf("bundle %q is only available inside ByteDance; explicit acknowledgement is required", id)
+		result.Error = fmt.Sprintf("bundle %q is restricted to its provider environment; explicit acknowledgement is required", id)
 		return result
 	}
 	if !bundlePlatformSupported(spec, runtime.GOOS) {
@@ -195,7 +184,7 @@ func installBundleComponent(ctx context.Context, component BundleComponentSpec, 
 
 	switch component.Kind {
 	case BundleComponentCLI:
-		if status.Installed && component.ID == "cis-cli" {
+		if status.Installed {
 			res := SyncCLILinkedSkillsWithProgress(ctx, component.ID, componentProgress)
 			result.OK, result.Version, result.Command, result.Log, result.Error = res.OK, res.Version, res.Command, res.Log, res.Error
 			return result
@@ -233,8 +222,5 @@ func bundlePlatformSupported(spec BundleSpec, goos string) bool {
 }
 
 func bundlePlatformError(spec BundleSpec, goos string) string {
-	if spec.ID == "bytedance-internal" && goos == "windows" {
-		return "ByteDance Internal Toolkit automatic installation is unsupported on native Windows; run AgentMux inside WSL"
-	}
 	return fmt.Sprintf("bundle %q cannot be installed automatically on %s", spec.ID, goos)
 }

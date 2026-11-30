@@ -186,6 +186,18 @@ export function MeetingJoinControl({ channels }: { channels: MeetingChannel[] })
     }
   }
 
+  useEffect(() => {
+    if (!joinOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) {
+        event.preventDefault();
+        setJoinOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, joinOpen]);
+
   function openJoinDialog() {
     setDialogError("");
     setJoinOpen(true);
@@ -204,7 +216,13 @@ export function MeetingJoinControl({ channels }: { channels: MeetingChannel[] })
           {toast && <MeetingToast message={toast} />}
           {joinOpen && (
             <div className="meeting-dialog-layer" role="presentation">
-              <div aria-hidden="true" className="meeting-dialog-backdrop" />
+              <button
+                aria-label={t("common.close")}
+                className="meeting-dialog-backdrop"
+                disabled={busy}
+                onClick={() => setJoinOpen(false)}
+                type="button"
+              />
               <section
                 aria-labelledby="meeting-join-title"
                 aria-modal="true"

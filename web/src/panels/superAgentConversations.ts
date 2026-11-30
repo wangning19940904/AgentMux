@@ -177,7 +177,7 @@ export function buildConversations(activity: SuperAgentActivity | null | undefin
 }
 
 // handledReply is a message from a person that the agent took up. Callback
-// sources such as the Meego poller are machines, not someone answering.
+// sources such as the issue tracker poller are machines, not someone answering.
 function handledReply(trigger: SuperAgentTrigger): boolean {
   if (trigger.kind || trigger.source_kind === "callback") return false;
   return trigger.disposition === "accepted" || trigger.disposition === "answered" || trigger.disposition === "follow_up";

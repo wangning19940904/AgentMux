@@ -2,7 +2,6 @@ package framework
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,8 +14,6 @@ import (
 func TestCatalogHasKnownFrameworks(t *testing.T) {
 	want := map[string]KindType{
 		"claudecode":  KindCLI,
-		"traecli":     KindCLI,
-		"doubao":      KindCLI,
 		"antigravity": KindCLI,
 		"deepagents":  KindSDK,
 	}
@@ -64,19 +61,6 @@ func TestCatalogOmitsHiddenFrameworks(t *testing.T) {
 	}
 }
 
-func TestTraeCatalogIsInternalAndPlatformLimited(t *testing.T) {
-	spec, ok := Lookup("traecli")
-	if !ok || !spec.InternalOnly || !spec.InstallSupported || !spec.UpdateSupported || spec.Bin != "traecli" {
-		t.Fatalf("TRAE spec = %+v", spec)
-	}
-	if !installPlatformSupported(spec, "darwin") || !installPlatformSupported(spec, "linux") || installPlatformSupported(spec, "windows") {
-		t.Fatalf("TRAE install platforms = %v", spec.InstallPlatforms)
-	}
-	if got := strings.Join(spec.UpdateCommand, " "); got != "traecli update" {
-		t.Fatalf("TRAE update command = %q", got)
-	}
-}
-
 func TestAntigravityInstallsWithOfficialScriptAndSelfUpdates(t *testing.T) {
 	spec, ok := Lookup("antigravity")
 	if !ok || spec.Bin != "agy" || !spec.Supported || !spec.InstallSupported {
@@ -89,13 +73,6 @@ func TestAntigravityInstallsWithOfficialScriptAndSelfUpdates(t *testing.T) {
 	// command, so AgentMux must not offer one.
 	if spec.UpdateSupported || spec.UninstallSupported || len(spec.UpdateCommand) > 0 {
 		t.Fatalf("antigravity must leave updates to agy: %+v", spec)
-	}
-}
-
-func TestTraeInstallRequiresInternalAcknowledgement(t *testing.T) {
-	res := InstallWithProgressOptions(context.Background(), "traecli", InstallOptions{}, nil)
-	if res.OK || !strings.Contains(res.Error, "explicit acknowledgement") {
-		t.Fatalf("install result = %+v", res)
 	}
 }
 
@@ -198,58 +175,11 @@ func TestClassifyFrameworkAuth(t *testing.T) {
 		{"codex", "Not logged in", os.ErrNotExist, AuthStateUnauthenticated},
 		{"cursor", "Authenticated", nil, AuthStateAuthenticated},
 		{"cursor", "unrecognized output", nil, AuthStateUnknown},
-		{"doubao", "用户 ID：123456\n设备 ID：789\n", nil, AuthStateAuthenticated},
-		{"doubao", "当前未登录，请运行 `doubao login` 登录\n", errors.New("exit status 1"), AuthStateUnauthenticated},
-		{"doubao", "登录状态已失效。请运行 `doubao login` 后重试。", nil, AuthStateUnauthenticated},
-		{"doubao", "检测到保存的会话，但尚未进行在线验证；当前无法确认登录状态。", nil, AuthStateUnknown},
-		{"doubao", "用户 ID：123456", errors.New("exit status 1"), AuthStateUnknown},
 	}
 	for _, test := range tests {
 		if got := classifyFrameworkAuth(test.kind, []byte(test.output), test.err); got != test.want {
 			t.Errorf("classifyFrameworkAuth(%s, %q) = %q, want %q", test.kind, test.output, got, test.want)
 		}
-	}
-}
-
-func TestCheckTraeAuthUsesNativeStatus(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell script test")
-	}
-	bin := t.TempDir()
-	t.Setenv("TRAE_HOME", t.TempDir())
-	writeFrameworkExecutable(t, filepath.Join(bin, "traecli"), `#!/bin/sh
-if [ "$1" = "login" ] && [ "$2" = "status" ]; then
-  echo 'Logged in using Trae'
-  exit 0
-fi
-exit 2
-`)
-	t.Setenv("PATH", bin)
-	status := CheckAuth(context.Background(), "traecli")
-	if status.State != AuthStateAuthenticated || !status.LoginSupported {
-		t.Fatalf("TRAE auth = %+v", status)
-	}
-}
-
-func TestCheckDoubaoAuthReadsNativeStatus(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell script test")
-	}
-	bin := t.TempDir()
-	writeFrameworkExecutable(t, filepath.Join(bin, "doubao"), `#!/bin/sh
-if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
-  printf '用户 ID：4242\n设备 ID：99\n'
-  exit 0
-fi
-exit 2
-`)
-	t.Setenv("PATH", bin)
-	status := CheckAuth(context.Background(), "doubao")
-	if status.State != AuthStateAuthenticated || status.LoginSupported || !status.LogoutSupported {
-		t.Fatalf("Doubao auth = %+v", status)
-	}
-	if status.Account == nil || status.Account.UserID != "4242" {
-		t.Fatalf("Doubao account = %+v", status.Account)
 	}
 }
 
@@ -779,7 +709,7 @@ func TestOfficialVersionFromJSONManifest(t *testing.T) {
 		t.Fatalf("manifest version = %q", got)
 	}
 	if frameworkUpdateAvailable(Spec{}, "0.201.5", "0.201.6") {
-		t.Fatal("ordered versions must not downgrade TRAE")
+		t.Fatal("ordered versions must not downgrade an installed version")
 	}
 }
 
