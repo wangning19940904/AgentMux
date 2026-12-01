@@ -87,6 +87,9 @@ func (s *Service) preflightReview(ctx context.Context, agent core.SuperAgent, tr
 	if reviewed[id] {
 		return fmt.Errorf("ticket %s is reviewed twice in one answer", id)
 	}
+	if raceOpen(*ticket) {
+		return fmt.Errorf("ticket %s is attempt %d of race %s, which is not decided yet; judge the race with a pick action instead", id, ticket.Race.Attempt, ticket.Race.ID)
+	}
 	reviewed[id] = true
 	verdict := reviewVerdict(action)
 	switch {

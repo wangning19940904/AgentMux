@@ -548,6 +548,66 @@ type SuperAgentTicket struct {
 	// without this AgentMux process, so a restart rejoins it instead of
 	// starting it over. It is cleared when the turn ends.
 	Turn *SuperAgentTicketTurn `json:"turn,omitempty"`
+
+	// Race is set on each attempt of a race: several Tickets trying the same
+	// work, of which the brain keeps one.
+	Race *SuperAgentTicketRace `json:"race,omitempty"`
+}
+
+// Race states. Every attempt of a race carries the same state.
+const (
+	SuperAgentRaceRacing    = "racing"
+	SuperAgentRaceJudging   = "judging"
+	SuperAgentRaceNeedsUser = "needs_user"
+	SuperAgentRaceDecided   = "decided"
+)
+
+// Race attempt outcomes, once the race is decided.
+const (
+	SuperAgentRaceWon  = "won"
+	SuperAgentRaceLost = "lost"
+)
+
+// SuperAgentRaceAttempt is one attempt the brain asked for: who tries, and
+// with which approach.
+type SuperAgentRaceAttempt struct {
+	WorkerID string `json:"worker_id"`
+	Approach string `json:"approach,omitempty"`
+}
+
+// SuperAgentTicketRace is a Ticket's place in a race. The fields from ID to
+// Comparison are the race's and the same on every attempt; Attempt,
+// Approach, Outcome, Reason and Archive are this attempt's.
+type SuperAgentTicketRace struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Attempt is this attempt's place, from 1, of Of.
+	Attempt  int    `json:"attempt"`
+	Of       int    `json:"of"`
+	Approach string `json:"approach,omitempty"`
+	// Attempts are the race's Tickets, in order; the race id is the first
+	// one's with another prefix.
+	Attempts []string `json:"attempts"`
+	// BaseCommit is the commit every local attempt's worktree starts from.
+	BaseCommit string `json:"base_commit,omitempty"`
+	// Deadline is when the race may be judged with the attempts ready by
+	// then.
+	Deadline time.Time `json:"deadline"`
+	State    string    `json:"state"`
+	// JudgingAt is when the brain was asked to judge, and JudgedBecause why:
+	// all_finished or deadline.
+	JudgingAt     time.Time `json:"judging_at,omitzero"`
+	JudgedBecause string    `json:"judged_because,omitempty"`
+	Winner        string    `json:"winner,omitempty"`
+	DecidedAt     time.Time `json:"decided_at,omitzero"`
+	// Comparison is what a comparison reviewer found in the candidates.
+	Comparison *SuperAgentAutoReview `json:"comparison,omitempty"`
+	// Outcome is won or lost once the race is decided, and Reason why.
+	Outcome string `json:"outcome,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	// Archive is where a losing attempt's unpushed commits and uncommitted
+	// changes were saved before its worktree was removed.
+	Archive string `json:"archive,omitempty"`
 }
 
 // SuperAgentTicketTurn is a worker turn AgentMux can rejoin: a remote
@@ -806,7 +866,10 @@ type SuperAgentPlanItem struct {
 	DependsOn     []string `json:"depends_on,omitempty"`
 	BaseTicket    string   `json:"base_ticket,omitempty"`
 	MachinePolicy string   `json:"machine_policy,omitempty"`
-	Tier          string   `json:"tier"`
+	// Attempts make the item a race: one Ticket per attempt, judged
+	// together. WorkerID is then empty.
+	Attempts []SuperAgentRaceAttempt `json:"attempts,omitempty"`
+	Tier     string                  `json:"tier"`
 	// Where is the machine placement would run it on; PlacedWorkerID is set
 	// when that is another roster entry than WorkerID.
 	Where          string `json:"where"`

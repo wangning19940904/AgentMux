@@ -87,6 +87,8 @@ type ticketView struct {
 	// Helpers are the sub-tasks its worker handed to other workers that
 	// still run.
 	Helpers []string `json:"helpers,omitempty"`
+	// Race is the Ticket's place in a race, if it is an attempt of one.
+	Race string `json:"race,omitempty"`
 }
 
 // stoppedView is work stopped on another thread, as the router is shown it.
@@ -293,6 +295,7 @@ func (s *Service) routerView(ctx context.Context, agent core.SuperAgent, trigger
 			entry.Moved = fmt.Sprintf("from %s to %s on %s: %s", moved.RequestedWorkerID, moved.WorkerID, firstNonEmpty(moved.Machine, "this machine"), moved.Reason)
 		}
 		entry.Helpers = helperLines(ticket)
+		entry.Race = raceLine(ticket)
 		if s.existingTicketDir(ticket) != "" {
 			entry.Folder = ticketsDirName + "/" + ticket.ID
 		}
@@ -708,6 +711,10 @@ func (s *Service) unblockedBy(ctx context.Context, ticketID string) []string {
 // baseCommit is the commit a Ticket's new worktree starts from: the latest
 // commit in its base Ticket's work/.
 func (s *Service) baseCommit(ctx context.Context, ticket core.SuperAgentTicket) string {
+	// Every attempt of a race starts from the commit pinned when it opened.
+	if ticket.Race != nil && ticket.Race.BaseCommit != "" {
+		return ticket.Race.BaseCommit
+	}
 	if ticket.BaseTicket == "" {
 		return ""
 	}

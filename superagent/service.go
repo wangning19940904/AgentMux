@@ -148,6 +148,8 @@ type Service struct {
 
 	mu     sync.Mutex
 	asksMu sync.Mutex
+	// races is what is kept in memory about races; see race.go.
+	races raceState
 	// plansMu makes each change to an agent's plans and trust one step.
 	plansMu sync.Mutex
 	// timersMu makes each change to a timer one step. It is taken after mu,
@@ -419,6 +421,7 @@ func (s *Service) Pass(ctx context.Context) {
 	if err := s.startQueued(ctx); err != nil && ctx.Err() == nil {
 		s.log.Error("super agent execution pass failed", "err", err)
 	}
+	s.checkRaces(ctx)
 	// Turns start only in this pass, so none starts in a worktree while it
 	// is being removed.
 	s.sweepTicketWorktrees(ctx)
@@ -689,7 +692,7 @@ func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger 
 		return err
 	}
 	refs := map[string]string{}
-	reviewed := map[string]bool{}
+	reviewed, picked := map[string]bool{}, map[string]bool{}
 	// Directories held now, read when an accept first needs them.
 	claims := &claimCheck{s: s, agent: agent}
 	// The thread's and the agent's follow-ups, read when an action first
@@ -707,6 +710,9 @@ func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger 
 		id = strings.TrimSpace(id)
 		if _, ok := refs[id]; ok {
 			return "", nil
+		}
+		if isRaceID(id) {
+			return s.raceStatus(ctx, agent.ID, id)
 		}
 		ticket, err := s.agentTicket(ctx, agent.ID, id)
 		if err != nil {
@@ -830,6 +836,19 @@ func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger 
 				return err
 			}
 			decision.Actions[index].planItems, decision.Actions[index].planTier = items, tier
+		case actionRace:
+			placed, _, err := s.preflightRace(ctx, agent, trigger, action, claims, resolve)
+			if err != nil {
+				return err
+			}
+			decision.Actions[index].raceAttempts = placed
+			if ref := strings.TrimSpace(action.Ref); ref != "" {
+				refs[ref] = ref
+			}
+		case actionPick:
+			if err := s.preflightPick(ctx, agent, trigger, action, picked); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -1019,6 +1038,40 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 					reasons = append(reasons, "proposed plan "+plan.ID+" for approval")
 				}
 			}
+		case actionRace:
+			var dependsOn []string
+			for _, id := range action.DependsOn {
+				if id = resolve(id); id != "" {
+					dependsOn = append(dependsOn, id)
+				}
+			}
+			action.DependsOn, action.BaseTicket = dependsOn, resolve(action.BaseTicket)
+			var raceID string
+			var ids []string
+			if raceID, ids, err = s.openRace(ctx, agent, trigger, action); err == nil {
+				accepted = true
+				ticketIDs = append(ticketIDs, ids...)
+				started = append(started, ids...)
+				reasons = append(reasons, fmt.Sprintf("opened race %s with %d attempts", raceID, len(ids)))
+				if ref := strings.TrimSpace(action.Ref); ref != "" {
+					refs[ref] = raceID
+				}
+			}
+		case actionPick:
+			var outcome pickOutcome
+			if outcome, err = s.pick(ctx, agent, trigger, action); err == nil {
+				reviewed = true
+				attached = attached || outcome.rework
+				if outcome.notice != "" {
+					notices = append(notices, outcome.notice)
+				}
+				if outcome.winner != "" {
+					ticketIDs = append(ticketIDs, outcome.winner)
+					reasons = append(reasons, fmt.Sprintf("picked %s in race %s (%s); closed %s", outcome.winner, strings.TrimSpace(action.RaceID), reviewVerdict(action), strings.Join(outcome.losers, ", ")))
+				} else {
+					reasons = append(reasons, "race "+strings.TrimSpace(action.RaceID)+" needs a person's decision")
+				}
+			}
 		case actionReview:
 			id := strings.TrimSpace(action.TicketID)
 			var outcome reviewOutcome
@@ -1102,6 +1155,7 @@ func (s *Service) accept(ctx context.Context, agent core.SuperAgent, trigger cor
 		moved = action.placed.moved
 		action.WorkerID = moved.WorkerID
 	}
+	action.DependsOn, action.BaseTicket = s.raceTargets(ctx, agent.ID, action.DependsOn, action.BaseTicket)
 	worker, workspaceMode, err := s.launchAssigned(ctx, agent, action.WorkerID)
 	if err != nil {
 		return "", err
@@ -1123,8 +1177,11 @@ func (s *Service) accept(ctx context.Context, agent core.SuperAgent, trigger cor
 	if line := toolNotesLine(s.workerToolNotes(ctx, agent, action.WorkerID)); line != "" {
 		background = append(background, line)
 	}
+	if action.race != nil {
+		background = append(background, raceBrief(action.race))
+	}
 	now := s.now().UTC()
-	id := "tkt_" + uuid.NewString()
+	id := firstNonEmpty(action.ticketID, "tkt_"+uuid.NewString())
 	title := strings.TrimSpace(action.Title)
 	if title == "" {
 		title = firstNonEmpty(trigger.Title, truncateRunes(trigger.Text, 80))
@@ -1138,7 +1195,7 @@ func (s *Service) accept(ctx context.Context, agent core.SuperAgent, trigger cor
 		DependsOn: action.DependsOn, BaseTicket: base,
 		Instructions: strings.TrimSpace(action.Instructions),
 		DoneWhen:     cleanCriteria(action.DoneWhen), ExpectMinutes: action.ExpectMinutes,
-		Placement: moved, Workspace: workspace,
+		Placement: moved, Workspace: workspace, Race: action.race,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	s.offerDispatch(agent, &ticket)
@@ -1597,6 +1654,10 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 	if runErr == nil {
 		s.appendTicketLog(ticket, ticketResultFile, answer)
 	}
+	// An attempt of a race wakes no one on its own; see race.go.
+	if !finished.IsZero() && s.raceTurnEnded(ctx, agent, saved) {
+		return
+	}
 	if finished.IsZero() || strings.TrimSpace(reply) == "" {
 		return
 	}
@@ -1684,6 +1745,7 @@ func (s *Service) stopTicket(ctx context.Context, id, reason string) error {
 		cancel()
 	}
 	s.cancelTicketTimers(ctx, *ticket)
+	s.raceAttemptStopped(ctx, *ticket)
 	return nil
 }
 

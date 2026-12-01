@@ -398,9 +398,24 @@ func checkPlanShape(action routerAction) error {
 	if len(action.Tickets) > maxPlanTickets {
 		return fmt.Errorf("a plan has at most %d tickets", maxPlanTickets)
 	}
+	// A race counts each of its attempts.
+	count := 0
+	for _, item := range action.Tickets {
+		count += max(len(item.Attempts), 1)
+	}
+	if count > maxPlanTickets {
+		return fmt.Errorf("a plan has at most %d tickets, counting each attempt of a race; this one has %d", maxPlanTickets, count)
+	}
 	refs := map[string]bool{}
 	for index, item := range action.Tickets {
-		if strings.TrimSpace(item.WorkerID) == "" || strings.TrimSpace(item.Title) == "" {
+		if len(item.Attempts) > 0 {
+			if strings.TrimSpace(item.Title) == "" {
+				return fmt.Errorf("plan ticket %d needs a title", index+1)
+			}
+			if err := checkRaceShape(item); err != nil {
+				return fmt.Errorf("plan ticket %d: %w", index+1, err)
+			}
+		} else if strings.TrimSpace(item.WorkerID) == "" || strings.TrimSpace(item.Title) == "" {
 			return fmt.Errorf("plan ticket %d needs worker_id and title", index+1)
 		}
 		if err := checkMachinePolicy(item.MachinePolicy); err != nil {
@@ -421,6 +436,9 @@ func planAccepts(items []routerAction, approved bool) []routerAction {
 	accepts := make([]routerAction, 0, len(items))
 	for _, item := range items {
 		item.Action = actionAccept
+		if len(item.Attempts) > 0 {
+			item.Action = actionRace
+		}
 		item.Tickets, item.placed = nil, nil
 		item.approved = approved
 		accepts = append(accepts, item)
@@ -435,6 +453,31 @@ func (s *Service) preflightPlan(ctx context.Context, agent core.SuperAgent, acti
 	var items []core.SuperAgentPlanItem
 	highest := ""
 	for index, item := range planAccepts(action.Tickets, true) {
+		if item.Action == actionRace {
+			inPlan := func(id string) (string, error) {
+				if local[id] {
+					return "", nil
+				}
+				return resolve(id)
+			}
+			placed, tier, err := s.preflightRace(ctx, agent, core.SuperAgentTrigger{}, item, claims, inPlan)
+			if err != nil {
+				return nil, "", fmt.Errorf("plan ticket %d: %w", index+1, err)
+			}
+			if tierRank(tier) > tierRank(highest) {
+				highest = tier
+			}
+			entry := core.SuperAgentPlanItem{
+				Ref: strings.TrimSpace(item.Ref), Title: strings.TrimSpace(item.Title), Attempts: item.Attempts,
+				Instructions: strings.TrimSpace(item.Instructions), DoneWhen: cleanCriteria(item.DoneWhen), ExpectMinutes: item.ExpectMinutes,
+				DependsOn: item.DependsOn, BaseTicket: item.BaseTicket, Tier: tier, Where: s.machineLabel(placed[0].place.HostID),
+			}
+			items = append(items, entry)
+			if entry.Ref != "" {
+				local[entry.Ref] = true
+			}
+			continue
+		}
 		if err := s.checkWorker(agent, item.WorkerID); err != nil {
 			return nil, "", fmt.Errorf("plan ticket %d: %w", index+1, err)
 		}
@@ -528,6 +571,13 @@ func planText(plan core.SuperAgentPlan) string {
 		if item.PlacedWorkerID != "" {
 			worker = item.PlacedWorkerID + " (instead of " + item.WorkerID + ")"
 		}
+		if len(item.Attempts) > 0 {
+			var workers []string
+			for _, attempt := range item.Attempts {
+				workers = append(workers, attempt.WorkerID)
+			}
+			worker = fmt.Sprintf("a race of %d attempts (%s)", len(item.Attempts), strings.Join(workers, ", "))
+		}
 		fmt.Fprintf(&text, "\n%d. %s: %s on %s, %s tier", index+1, item.Title, worker, item.Where, item.Tier)
 		if len(item.DependsOn) > 0 {
 			text.WriteString(", after " + strings.Join(item.DependsOn, ", "))
@@ -548,7 +598,7 @@ func (s *Service) startPlan(ctx context.Context, agent core.SuperAgent, plan cor
 		items = append(items, routerAction{
 			Ref: item.Ref, WorkerID: item.WorkerID, Title: item.Title, Instructions: item.Instructions,
 			DoneWhen: item.DoneWhen, ExpectMinutes: item.ExpectMinutes, DependsOn: item.DependsOn,
-			BaseTicket: item.BaseTicket, MachinePolicy: item.MachinePolicy,
+			BaseTicket: item.BaseTicket, MachinePolicy: item.MachinePolicy, Attempts: item.Attempts,
 		})
 	}
 	decision := routerDecision{Actions: planAccepts(items, true)}
@@ -572,6 +622,17 @@ func (s *Service) startPlan(ctx context.Context, agent core.SuperAgent, plan cor
 			}
 		}
 		action.DependsOn, action.BaseTicket = dependsOn, resolve(action.BaseTicket)
+		if action.Action == actionRace {
+			raceID, started, err := s.openRace(ctx, agent, trigger, action)
+			if err != nil {
+				return ids, fmt.Errorf("started %d of %d tickets: %w", len(ids), len(decision.Actions), err)
+			}
+			ids = append(ids, started...)
+			if ref := strings.TrimSpace(action.Ref); ref != "" {
+				refs[ref] = raceID
+			}
+			continue
+		}
 		id, err := s.accept(ctx, agent, trigger, action)
 		if err != nil {
 			return ids, fmt.Errorf("started %d of %d tickets: %w", len(ids), len(decision.Actions), err)
