@@ -672,3 +672,11 @@ func TestRoomTurnsTravelToAgentsOnLinkedMachines(t *testing.T) {
 		t.Fatalf("up the link = %+v", last)
 	}
 }
+
+func TestRoomRemoteOwnerNames(t *testing.T) {
+	for _, c := range [][3]string{{"Bob", "Member hub", "Bob on Member hub"}, {"Member hub", "Member hub", "Member hub"}, {"", "Member hub", "an owner on Member hub"}} {
+		if got := remoteOwnerName(c[0], c[1]); got != c[2] {
+			t.Errorf("remoteOwnerName(%q, %q) = %q", c[0], c[1], got)
+		}
+	}
+}

@@ -140,6 +140,16 @@ func TestAnAgentOfAnotherHubJoinsARoomAndTakesTurns(t *testing.T) {
 	if joined := roomMember(t, host, room.ID, remoteAddress); joined.State != core.RoomMemberActive {
 		t.Fatalf("member on the host = %+v", joined)
 	}
+	// Nobody on the host answers for it: its grant is set on its own hub.
+	host.must(http.MethodGet, base, nil, &room)
+	for _, owned := range room.Owned {
+		if owned == invited.ID {
+			t.Fatalf("the host lists another hub's agent as owned: %+v", room.Owned)
+		}
+	}
+	if code := host.code(http.MethodPut, base+"/members/"+invited.ID, map[string]string{"grant": "delegate"}); code != http.StatusForbidden {
+		t.Fatalf("setting another hub's agent's grant on the host = %d", code)
+	}
 	if last := lastPost(t, host, room.ID); !strings.Contains(last.Text, "@reviewer joined") {
 		t.Fatalf("last = %+v", last)
 	}

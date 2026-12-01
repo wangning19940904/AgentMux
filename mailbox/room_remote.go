@@ -122,8 +122,12 @@ func (r *Rooms) remoteCandidates(ctx context.Context, viewer Viewer, st roomStat
 }
 
 func remoteOwnerName(owner, hub string) string {
-	if owner == "" {
+	switch owner {
+	case "":
 		return "an owner on " + hub
+	case hub:
+		// A card the administrators own names the hub as its owner.
+		return hub
 	}
 	return owner + " on " + hub
 }

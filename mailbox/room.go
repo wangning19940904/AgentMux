@@ -736,6 +736,10 @@ func (r *Rooms) owns(ctx context.Context, viewer Viewer, member core.RoomMember)
 	if member.Kind == core.RoomMemberPerson {
 		return member.Address == viewer.Address
 	}
+	if remoteHub(member.Address) != "" {
+		// Its owner is on its own hub and answers for it there.
+		return false
+	}
 	if party, known, err := r.mail.party(ctx, member.Address); err == nil && known {
 		return viewer.controls(party)
 	}
