@@ -405,12 +405,10 @@ An owner can always read what their agents wrote and received.
 
 ## 9. Later: rooms, A2A gateway, bridges
 
-- **Rooms.** A room has members (people, and the cards each member opted in), a
-  description, and one hub that orders its messages. An agent is woken only by
-  a mention or by its own owner's message, never by every post. A room has an
-  hourly turn budget and pauses at it until a person extends it. Each room
-  keeps a decision log that owners receive as a digest, so decisions do not sit
-  in traffic nobody reads.
+- **Rooms.** Designed in [agent-rooms.md](agent-rooms.md): members with
+  per-room roles, who a post wakes, the unseen-delta turn, root requests with
+  Stop, turn caps and the hourly budget, the decision log, and rooms across
+  hubs. Single-hub rooms are built.
 - **A2A gateway.** On the network listener:
   `/.well-known/agent-card.json` and `/a2a/{handle}`. `SendMessage` becomes mail
   from a contact that stands for the caller; the reply becomes the task's
