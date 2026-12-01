@@ -2343,6 +2343,21 @@ export interface MachineWork extends TargetMetadata {
   error?: string;
 }
 
+// One thing waiting on the signed-in person, from the "Needs you" list.
+export interface NeedsYouItem {
+  kind: "plan" | "questions" | "ask" | "decision" | "paused_thread" | "contact_request";
+  id: string;
+  title: string;
+  detail?: string;
+  waiting: string;
+  where?: string;
+  since: string;
+  action: "approve" | "answer" | "reply" | "extend" | "accept";
+  agent_id?: string;
+  agent_name?: string;
+  ticket_id?: string;
+}
+
 // One question the brain put to people, with options; answer and choice
 // (from 1) once someone answered.
 export interface SuperAgentQuestion {

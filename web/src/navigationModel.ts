@@ -102,7 +102,7 @@ export function primaryGroupDestination<T extends string>(
 
 // Members can manage their account, publish and connect their agents on the
 // Agent Network, and change this client's appearance and language.
-export const MEMBER_TABS = ["accounts", "network", "settings"] as const;
+export const MEMBER_TABS = ["accounts", "network", "needs-you", "settings"] as const;
 export const MEMBER_LANDING_TAB = MEMBER_TABS[0];
 
 export function tabAllowedForRole(tab: string, role: "admin" | "member"): boolean {

@@ -724,6 +724,28 @@ turn. Before this, a worker could only end its turn with `DECISION NEEDED:`.
 A worker waiting on a question counts as making progress, so [supervision](#supervision)
 does not call it stalled.
 
+## Needs you
+
+The Console's **Needs you** page, and `GET /api/v1/needs-you`, list in one place what
+waits on the signed-in person, oldest first. It is a view over records kept elsewhere;
+nothing is stored for it. Each item (`kind`, `id`, `title`, `detail`, `waiting`, `where`,
+`since`, `action`, `agent_id`, `agent_name`, `ticket_id`) says what it is, who waits,
+since when and what to do:
+
+| Kind | From | Action |
+| --- | --- | --- |
+| `plan` | A plan waiting for approval | `approve`: approve or decline on the page |
+| `questions` | A post with [questions](#questions-with-options) not all answered | `answer`: on the agent's page |
+| `ask` | Another question the brain asked on behalf of a thread | `reply` in the place it was asked |
+| `decision` | A Ticket, ready or failed, whose latest review is `needs_user`, or a rework refused because the rounds ran out | `reply` on the Ticket's thread |
+| `paused_thread` | An Agent Network thread with another owner's party that paused and that the person may extend | `extend` on the page |
+| `contact_request` | A contact request waiting for a side the person owns | `accept` on the page |
+
+The agents' items are shown to administrators, for this machine's agents; members see
+only the network items of what they own. A part that cannot be read is named under
+`problems` and the rest of the list is still given. **Not yet:** agents on other
+machines of a fleet are not gathered; open that machine's Console.
+
 ## What the host enforces
 
 The router reads untrusted text. What limits the harm a crafted event can do:
@@ -1328,6 +1350,8 @@ These routes are for Console administrators and are closed to member accounts.
 | `POST /api/v1/super-agents/plans/decline` | Beta. `{agent_id, plan_id, note}`: decline a pending plan and tell the brain |
 | `GET`, `DELETE /api/v1/super-agents/trust?agent_id=[&requester=]` | Beta. List remembered approvals, or revoke a requester's |
 | `POST /api/v1/super-agents/dispatch/start`, `/read` | A Ticket's worker starts and reads [helpers](#helpers). Not for the Console: the Ticket's token is the credential. |
+| `GET /api/v1/needs-you` | Beta. Everything waiting on the signed-in person ([Needs you](#needs-you)); members may call it |
+| `GET /api/v1/super-agents/questions?agent_id=`, `POST /api/v1/super-agents/questions/answer` | Beta. Posts with [questions](#questions-with-options) waiting for answers, and answering them |
 | `POST /api/v1/super-agents/ask/start`, `/read` | A Ticket's worker asks its brain a [question](#worker-questions) and reads the answer. Not for the Console: the Ticket's token is the credential. |
 
 ## DeepSeek Harness runtime

@@ -41,6 +41,7 @@ import type {
   MachineWork,
   SuperAgentPlan,
   SuperAgentQuestionAsk,
+  NeedsYouItem,
   SuperAgentReport,
   SuperAgentRouter,
   SuperAgentPromptPart,
@@ -1154,6 +1155,8 @@ export const api = {
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/approve", { agent_id: agentID, plan_id: planID, remember }),
   declineSuperAgentPlan: (agentID: string, planID: string, note = "") =>
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/decline", { agent_id: agentID, plan_id: planID, note }),
+  // Everything waiting on the signed-in person, oldest first.
+  needsYou: () => getChecked<{ items: NeedsYouItem[]; problems?: string[] }>("/api/v1/needs-you"),
   // Answer questions of a post: each by index, with an option (choice, from 1) or text.
   answerSuperAgentQuestions: (agentID: string, askID: string, answers: Array<{ index: number; choice?: number; text?: string }>) =>
     postChecked<SuperAgentQuestionAsk>("/api/v1/super-agents/questions/answer", { agent_id: agentID, ask_id: askID, answers }),

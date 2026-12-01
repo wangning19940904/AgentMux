@@ -1037,6 +1037,41 @@ paths:
         "409":
           description: The plan is no longer pending
 
+  /api/v1/needs-you:
+    get:
+      tags: [agent-plans]
+      operationId: listNeedsYou
+      summary: Everything waiting on the signed-in person, in one list
+      description: >
+        A view over records kept elsewhere; nothing is stored for it. For an
+        administrator: this machine's agents' plans waiting for approval,
+        posts with questions waiting for answers, other questions the brain
+        asked on behalf of a thread, and Tickets whose latest review says a
+        person must decide (`needs_user`, or a rework refused because the
+        rounds ran out); plus, for everyone, Agent Network threads with
+        another owner's party that paused and that the person may extend,
+        and contact requests waiting for a side the person owns. Oldest
+        first. Members may call it and see only the network items of what
+        they own.
+      x-stability: beta
+      responses:
+        "200":
+          description: The list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/NeedsYouItem" }
+                  problems:
+                    type: array
+                    items: { type: string }
+                    description: What could not be read; the rest of the list is still given
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/v1/super-agents/questions:
     get:
       tags: [agent-plans]
@@ -1577,6 +1612,22 @@ components:
         created_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         running: { type: integer, description: "How many of the Ticket's helpers run now" }
+
+    NeedsYouItem:
+      type: object
+      required: [kind, id, title, waiting, since, action]
+      properties:
+        kind: { type: string, enum: [plan, questions, ask, decision, paused_thread, contact_request] }
+        id: { type: string, description: "The plan, ask, Ticket, thread or contact it is about" }
+        title: { type: string }
+        detail: { type: string }
+        waiting: { type: string, description: "Who waits on it" }
+        where: { type: string, description: "The place or thread it was raised in" }
+        since: { type: string, format: date-time }
+        action: { type: string, enum: [approve, answer, reply, extend, accept] }
+        agent_id: { type: string }
+        agent_name: { type: string }
+        ticket_id: { type: string }
 
     AgentQuestionAsk:
       type: object
