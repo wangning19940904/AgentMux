@@ -1072,6 +1072,74 @@ paths:
                     description: What could not be read; the rest of the list is still given
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/super-agents/memory/history:
+    get:
+      tags: [agent-plans]
+      operationId: listAgentMemoryVersions
+      summary: Earlier versions of one of an agent's memory files
+      description: >
+        Around every brain turn AgentMux keeps the earlier version of each
+        memory file the turn changed (`memory/*.md` and `PERSONA.md`),
+        outside the agent's home where the brain works: at most 50 per file,
+        for 90 days. Without `version`, lists them newest first without
+        content; with `version`, returns that one with its content.
+      x-stability: beta
+      parameters:
+        - { name: agent_id, in: query, required: true, schema: { type: string } }
+        - { name: file, in: query, required: true, schema: { type: string }, description: "PERSONA.md or a .md path under memory/" }
+        - { name: version, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: The versions, or one version
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [versions]
+                    properties:
+                      versions:
+                        type: array
+                        items: { $ref: "#/components/schemas/AgentMemoryVersion" }
+                  - $ref: "#/components/schemas/AgentMemoryVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/memory/restore:
+    post:
+      tags: [agent-plans]
+      operationId: restoreAgentMemoryVersion
+      summary: Write an earlier version of a memory file back
+      description: >
+        What the file held is kept as a version first, so a restore can be
+        undone. The brain sees the restored file from its next turn.
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id, file, version]
+              properties:
+                agent_id: { type: string }
+                file: { type: string }
+                version: { type: string }
+      responses:
+        "200":
+          description: The version restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentMemoryVersion" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/super-agents/persona:
     get:
       tags: [agent-plans]
@@ -1668,6 +1736,17 @@ components:
         created_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         running: { type: integer, description: "How many of the Ticket's helpers run now" }
+
+    AgentMemoryVersion:
+      type: object
+      required: [id, file, at, cause, size]
+      properties:
+        id: { type: string }
+        file: { type: string }
+        at: { type: string, format: date-time, description: "When it was replaced" }
+        cause: { type: string, description: "What replaced it: a brain turn and whom it spoke for, a Console save or a restore" }
+        size: { type: integer }
+        content: { type: string, description: "Only when one version is asked for" }
 
     AgentPersona:
       type: object

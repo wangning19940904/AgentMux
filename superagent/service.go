@@ -235,6 +235,10 @@ type Service struct {
 	dispatch dispatcher
 	// workerAsks wakes workers waiting on their questions; see worker_ask.go.
 	workerAsks workerAsks
+	// memory tags and keeps the history of the brain's memory; see
+	// memory_guard.go.
+	memory memoryGuard
+	brainMemory brainMemoryTurns
 
 	// deliveryMu makes each unprompted message under an agent's delivery
 	// rules one step; it is never taken while mu is held. chatActivity is
@@ -585,7 +589,9 @@ func (s *Service) evaluate(ctx context.Context, trigger core.SuperAgentTrigger, 
 	s.mu.Lock()
 	view.Feedback = s.routerFeedback[trigger.ID]
 	s.mu.Unlock()
+	endMemory := s.beginMemoryTurn(ctx, *agent, trigger)
 	decision, err := s.route(ctx, *agent, trigger, view)
+	endMemory()
 	if err == nil {
 		// Every action is checked before any is carried out, so a mistake
 		// in one never leaves the others half done.

@@ -88,9 +88,11 @@ func (s *Service) SetPersona(ctx context.Context, agentID, text string) (string,
 		return "", err
 	}
 	text = strings.TrimSpace(text) + "\n"
+	before := s.personaText(agentID)
 	if err := writeFileAtomic(path, []byte(text)); err != nil {
 		return "", err
 	}
+	s.noteMemoryWrite(agentID, personaFile, before, "saved in the Console")
 	return text, nil
 }
 

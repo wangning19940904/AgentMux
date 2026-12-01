@@ -40,3 +40,60 @@ export function PersonaEditor({ agentID }: { agentID: string }) {
     </div>
   );
 }
+
+// The earlier versions of one memory file, kept outside the agent's home:
+// read one, and write it back.
+export function MemoryHistory({ agentID }: { agentID: string }) {
+  const { t } = useI18n();
+  const [file, setFile] = useState("memory/MEMORY.md");
+  const [shown, setShown] = useState("memory/MEMORY.md");
+  const versions = useAsync(() => api.superAgentMemoryVersions(agentID, shown), [agentID, shown]);
+  const [open, setOpen] = useState<{ id: string; content: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const view = async (id: string) => {
+    setNote("");
+    try {
+      const version = await api.superAgentMemoryVersion(agentID, shown, id);
+      setOpen({ id, content: version.content ?? "" });
+    } catch (error) {
+      setNote(String(error));
+    }
+  };
+  const restore = async (id: string) => {
+    setBusy(true);
+    setNote("");
+    try {
+      await api.restoreSuperAgentMemoryVersion(agentID, shown, id);
+      setNote(t("superAgents.memoryHistory.restored"));
+      setOpen(null);
+      await versions.reload();
+    } catch (error) {
+      setNote(String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="super-agent-memory-history">
+      <p className="muted">{t("superAgents.memoryHistory.help")}</p>
+      <div className="control-row">
+        <input aria-label={t("superAgents.memoryHistory.file")} value={file} onChange={(event) => setFile(event.target.value)} list="super-agent-memory-files" />
+        <datalist id="super-agent-memory-files"><option value="memory/MEMORY.md" /><option value="PERSONA.md" /></datalist>
+        <button className="ghost-action" onClick={() => { setOpen(null); setShown(file.trim()); }}>{t("superAgents.memoryHistory.show")}</button>
+      </div>
+      {(versions.error || note) && <div className="session-notice warning" role="status">{versions.error || note}</div>}
+      {!versions.loading && (versions.data ?? []).length === 0 && !versions.error && <small>{t("superAgents.memoryHistory.none")}</small>}
+      <ul className="super-agent-memory-versions">
+        {(versions.data ?? []).map((version) => (
+          <li key={version.id}>
+            <span>{new Date(version.at).toLocaleString()} · {version.cause} · {t("superAgents.memoryHistory.size", { size: String(version.size) })}</span>{" "}
+            <button className="ghost-action" onClick={() => void view(version.id)}>{t("superAgents.memoryHistory.view")}</button>
+            <button className="ghost-action" disabled={busy} onClick={() => void restore(version.id)}>{t("superAgents.memoryHistory.restore")}</button>
+            {open?.id === version.id && <pre className="super-agent-memory-version">{open.content}</pre>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

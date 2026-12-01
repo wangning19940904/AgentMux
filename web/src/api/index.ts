@@ -43,6 +43,7 @@ import type {
   SuperAgentQuestionAsk,
   NeedsYouItem,
   SuperAgentPersona,
+  SuperAgentMemoryVersion,
   SuperAgentReport,
   SuperAgentRouter,
   SuperAgentPromptPart,
@@ -1161,6 +1162,13 @@ export const api = {
     getChecked<SuperAgentPersona>(`/api/v1/super-agents/persona?agent_id=${encodeURIComponent(agentID)}`),
   saveSuperAgentPersona: (agentID: string, text: string) =>
     putChecked<SuperAgentPersona>("/api/v1/super-agents/persona", { agent_id: agentID, text }),
+  // Earlier versions of a memory file (PERSONA.md or memory/*.md), newest first.
+  superAgentMemoryVersions: (agentID: string, file: string) =>
+    getChecked<{ versions: SuperAgentMemoryVersion[] }>(`/api/v1/super-agents/memory/history?agent_id=${encodeURIComponent(agentID)}&file=${encodeURIComponent(file)}`).then((response) => response.versions ?? []),
+  superAgentMemoryVersion: (agentID: string, file: string, version: string) =>
+    getChecked<SuperAgentMemoryVersion>(`/api/v1/super-agents/memory/history?agent_id=${encodeURIComponent(agentID)}&file=${encodeURIComponent(file)}&version=${encodeURIComponent(version)}`),
+  restoreSuperAgentMemoryVersion: (agentID: string, file: string, version: string) =>
+    postChecked<SuperAgentMemoryVersion>("/api/v1/super-agents/memory/restore", { agent_id: agentID, file, version }),
   // Everything waiting on the signed-in person, oldest first.
   needsYou: () => getChecked<{ items: NeedsYouItem[]; problems?: string[] }>("/api/v1/needs-you"),
   // Answer questions of a post: each by index, with an option (choice, from 1) or text.

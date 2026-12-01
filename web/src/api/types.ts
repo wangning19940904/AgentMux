@@ -1722,6 +1722,9 @@ export interface SuperAgent extends TargetMetadata {
   plan_approval?: "" | "off" | "always" | "above_low" | "above_medium";
   // Lets a Ticket's worker start helpers on other workers of the roster.
   dispatch?: boolean;
+  // People whose turns teach memory without a "from:" tag, in the
+  // triggers' identities. Console requests are always the owner's.
+  memory_owners?: string[];
   // A short report of the day, written by the brain once a day.
   daily_report?: SuperAgentDailyReport;
   // Rules for messages the agent sends without a person asking in that turn.
@@ -2341,6 +2344,16 @@ export interface SuperAgentWorkTimer extends SuperAgentTimer {
 export interface MachineWork extends TargetMetadata {
   work?: SuperAgentWork;
   error?: string;
+}
+
+// An earlier version of one of an agent's memory files, kept outside its home.
+export interface SuperAgentMemoryVersion {
+  id: string;
+  file: string;
+  at: string;
+  cause: string;
+  size: number;
+  content?: string;
 }
 
 // An agent's PERSONA.md. seed: still what AgentMux wrote, not shown to the

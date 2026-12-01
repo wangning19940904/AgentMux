@@ -111,6 +111,25 @@ When no available worker can do the work, the router tells the sender. An action
   saving it with an empty description; the owner's text always wins, and the card keeps
   its visibility (new cards start private), so nothing is published by writing a persona.
   An agent on another machine of the fleet does not lend its persona to a card.
+- **Memory guardrails.** The brain writes its memory with its own tools, so AgentMux checks
+  around each brain turn (router and chat) instead of each write. It compares `memory/*.md`
+  and `PERSONA.md` with how it last left them, then:
+  - **tags** each line the turn added or changed in `memory/` with ` · from: <who>
+    (<source>)` when the turn was not the owner's. The owner's turns are requests from the
+    Console and events from an actor listed in the agent's `memory_owners` (the
+    triggers' own identities: Feishu open_ids, Slack user ids, GitHub logins, email
+    addresses; set in the form's advanced settings). AgentMux's own events speak for
+    whoever asked for their Ticket's work; a party of another owner is tagged as such.
+    Blank lines, headings, code blocks and lines already tagged are left as they are.
+    When turns of one agent overlap, a line stays untagged only if every turn that could
+    have written it was the owner's.
+  - **keeps the earlier version** of every file a turn changed, and of `PERSONA.md`
+    saved in the Console, in `<state>/memory-history/<agent>/`, outside the home where the
+    brain works: at most 50 per file, for 90 days. The agent's page lists them under
+    Memory history (`GET /api/v1/super-agents/memory/history?agent_id=&file=[&version=]`)
+    and restores one (`POST /api/v1/super-agents/memory/restore`
+    `{agent_id, file, version}`); what the file held is kept as a version first.
+  - There is no tidy-up pass: AgentMux changes memory only by adding tags.
 
 ## Follow-ups
 
@@ -1384,6 +1403,7 @@ These routes are for Console administrators and are closed to member accounts.
 | `POST /api/v1/super-agents/plans/decline` | Beta. `{agent_id, plan_id, note}`: decline a pending plan and tell the brain |
 | `GET`, `DELETE /api/v1/super-agents/trust?agent_id=[&requester=]` | Beta. List remembered approvals, or revoke a requester's |
 | `POST /api/v1/super-agents/dispatch/start`, `/read` | A Ticket's worker starts and reads [helpers](#helpers). Not for the Console: the Ticket's token is the credential. |
+| `GET /api/v1/super-agents/memory/history?agent_id=&file=[&version=]`, `POST /api/v1/super-agents/memory/restore` | Beta. Earlier versions of a memory file or `PERSONA.md`, and restoring one; see [The router's turn](#the-routers-turn) |
 | `GET`, `PUT /api/v1/super-agents/persona?agent_id=` | Beta. The agent's `PERSONA.md` (`text`, `seed`, `summary`); see [The router's turn](#the-routers-turn) |
 | `GET /api/v1/needs-you` | Beta. Everything waiting on the signed-in person ([Needs you](#needs-you)); members may call it |
 | `GET /api/v1/super-agents/questions?agent_id=`, `POST /api/v1/super-agents/questions/answer` | Beta. Posts with [questions](#questions-with-options) waiting for answers, and answering them |

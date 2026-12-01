@@ -257,6 +257,12 @@ type SuperAgent struct {
 	// Delivery holds the rules for messages the agent sends without a person
 	// asking in that turn. The zero value sends every message at once.
 	Delivery SuperAgentDelivery `json:"delivery,omitzero"`
+
+	// MemoryOwners are the people whose turns teach the brain's memory
+	// without a provenance tag, in the triggers' own identities (a Feishu
+	// open_id, a Slack user id, a GitHub login, an email address). Requests
+	// sent from the Console are always the owner's.
+	MemoryOwners []string `json:"memory_owners,omitempty"`
 }
 
 // SuperAgentDailyReport is when an agent writes its daily report and where it

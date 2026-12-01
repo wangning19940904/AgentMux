@@ -503,6 +503,10 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
                   <span className="super-agent-check"><input type="checkbox" checked={draft.dispatch ?? false} onChange={(event) => onChange({ ...draft, dispatch: event.target.checked })} /> {t("superAgentForm.dispatchOn")}</span>
                   <small>{t("superAgentForm.dispatchHelp")}</small>
                 </label>
+                <label className="field"><span>{t("superAgentForm.memoryOwners")}</span>
+                  <input value={(draft.memory_owners ?? []).join(", ")} onChange={(event) => onChange({ ...draft, memory_owners: event.target.value.split(/[,\s]+/).filter(Boolean) })} />
+                  <small>{t("superAgentForm.memoryOwnersHelp")}</small>
+                </label>
                 <DailyReportFields draft={draft} machine={machine} onChange={onChange} />
                 <DeliveryFields value={draft.delivery ?? {}} onChange={(delivery) => onChange({ ...draft, delivery })} />
                 {(promptParts.data ?? []).length > 0 && (

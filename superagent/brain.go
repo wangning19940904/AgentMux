@@ -41,6 +41,7 @@ func (s *Service) BrainBrief(ctx context.Context, brainID string, msg *core.Mess
 		return ""
 	}
 	trigger := chatTrigger(*agent, msg)
+	s.beginBrainMemory(ctx, *agent, trigger, brainID, msg)
 	view := s.routerView(ctx, *agent, trigger, tickets)
 	var brief strings.Builder
 	brief.WriteString(brainHeader + "\n")
@@ -53,6 +54,7 @@ func (s *Service) BrainBrief(ctx context.Context, brainID string, msg *core.Mess
 // a brain's answer. The chat already has the reply, so only the actions, and a
 // note when they cannot be carried out, remain.
 func (s *Service) BrainFinished(ctx context.Context, brainID string, msg *core.Message, answer string) {
+	s.endBrainMemory(brainID, msg)
 	if !strings.Contains(answer, actionOpen) {
 		return
 	}

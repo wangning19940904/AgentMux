@@ -44,3 +44,25 @@ describe("PersonaEditor", () => {
     expect(save).toHaveBeenCalledWith("sa_1", "Plans releases.");
   });
 });
+
+describe("MemoryHistory", () => {
+  it("lists a file's versions, shows one and restores it", async () => {
+    const { MemoryHistory } = await import("./SuperAgentPersona");
+    vi.spyOn(api, "superAgentMemoryVersions").mockResolvedValue([{ id: "v2", file: "memory/MEMORY.md", at: "2026-11-21T02:00:00Z", cause: "turn on sat_1 (Mallory (feishu))", size: 40 }]);
+    vi.spyOn(api, "superAgentMemoryVersion").mockResolvedValue({ id: "v2", file: "memory/MEMORY.md", at: "2026-11-21T02:00:00Z", cause: "x", size: 40, content: "# Memory\n- [People](people.md)" });
+    const restore = vi.spyOn(api, "restoreSuperAgentMemoryVersion").mockResolvedValue({ id: "v2", file: "memory/MEMORY.md", at: "", cause: "", size: 0 });
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => root!.render(<I18nProvider language="en"><MemoryHistory agentID="sa_1" /></I18nProvider>));
+    await settle();
+    expect(container.textContent).toContain("turn on sat_1 (Mallory (feishu))");
+    const view = [...container.querySelectorAll("button")].find((item) => item.textContent === "View")!;
+    await act(async () => { view.click(); });
+    expect(container.querySelector("pre")?.textContent).toContain("[People](people.md)");
+    const button = [...container.querySelectorAll("button")].find((item) => item.textContent === "Restore")!;
+    await act(async () => { button.click(); });
+    expect(restore).toHaveBeenCalledWith("sa_1", "memory/MEMORY.md", "v2");
+    expect(container.textContent).toContain("Restored.");
+  });
+});
