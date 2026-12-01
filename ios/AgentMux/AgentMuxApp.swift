@@ -2,15 +2,15 @@ import SwiftUI
 
 @main
 struct AgentMuxApp: App {
-    @State private var model = AppModel()
+    @UIApplicationDelegateAdaptor(PhoneDelegate.self) private var delegate
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(model)
+                .environment(delegate.model)
                 // agentmux://hub?url=…&fp=… from the camera app or a message.
                 .onOpenURL { url in
-                    if url.scheme == "agentmux" { model.useLink(url.absoluteString) }
+                    if url.scheme == "agentmux" { delegate.model.useLink(url.absoluteString) }
                 }
         }
     }

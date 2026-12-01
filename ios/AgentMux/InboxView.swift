@@ -7,6 +7,7 @@ struct InboxView: View {
     @Environment(AppModel.self) private var model
     let link: HubLink
     let account: AccountIdentity
+    @State private var notifications = false
     @State private var selection: MailConversation.ID?
 
     private var conversations: [MailConversation] { model.mailbox?.conversations ?? [] }
@@ -31,6 +32,7 @@ struct InboxView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Text(link.url.absoluteString)
+                        Button("Notifications", systemImage: "bell") { notifications = true }
                         Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
                         Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { model.signOut() }
                         Button("Use another hub", systemImage: "server.rack", role: .destructive) { model.forgetHub() }
@@ -46,6 +48,7 @@ struct InboxView: View {
                 ContentUnavailableView("Select a conversation", systemImage: "bubble.left.and.bubble.right")
             }
         }
+        .sheet(isPresented: $notifications) { NavigationStack { NotificationSettingsView() } }
     }
 }
 
