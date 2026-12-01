@@ -46,6 +46,7 @@ func (s *Server) setupMailbox() {
 		s.mail.SetDevices(mailDevices{server: s})
 	}
 	s.setupNetworkPolicy()
+	s.setupNetworkRooms()
 }
 
 // Mailbox returns this machine's mailbox, or nil without a store.

@@ -41,6 +41,7 @@ func (s *Server) setupNetwork() {
 		s.mail.SetPeers(peering)
 	}
 	gateway := s.newA2AGateway(cards)
+	s.connectNetworkRooms(peering)
 	s.net.mu.Lock()
 	s.net.cardService, s.net.peering, s.net.a2a = cards, peering, gateway
 	s.net.mu.Unlock()

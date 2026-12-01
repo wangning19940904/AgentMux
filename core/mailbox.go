@@ -106,6 +106,9 @@ type MailMessage struct {
 	// Origin is set while a message from a party of another owner travels
 	// to its recipient; the mail table does not keep it.
 	Origin *MailOrigin `json:"origin,omitempty"`
+	// Room is set on a message that carries a room turn, and on an agent's
+	// reply to one (network_rooms.go); the mail table does not keep it.
+	Room *MailRoomTurn `json:"room,omitempty"`
 }
 
 // MailContact lets two parties of different owners write to each other.

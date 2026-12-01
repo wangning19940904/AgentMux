@@ -111,7 +111,7 @@ SDK 报告 `incompatible` 状态并拒绝继续。
 
 其余全部 `/api/v1/*` 路由（observability、remote proxy、tools、
 frameworks（上表的健康端点除外）、sessions、meetings、setup 自动化、tts、memory、skills、
-mcp、guard、devices、accounts 等）是 Console 专用管理面。第三方
+mcp、guard、devices、accounts、network（含 rooms，见 `contract/SUPER_AGENTS.md`「Rooms」）等）是 Console 专用管理面。第三方
 **不应**依赖它们；如确有需要，请提 issue 将其提升到 beta/stable。
 `/api/v1/usage/sources*` 与 `/api/v1/usage/display-settings` 同样属于 Console internal API，不出现在公开 OpenAPI。
 
@@ -122,7 +122,7 @@ mcp、guard、devices、accounts 等）是 Console 专用管理面。第三方
 | 主体 | 凭证 | 可见范围 |
 | --- | --- | --- |
 | 管理员 | `config.toml` 的 `[bridge].token`，或管理员账号的 Console 会话 | 全部路由、全部资源 |
-| 成员账号 | Console 登录得到的 `agentmux_console` cookie（`amxs_` 会话） | 仅自己配对的设备、自己的私信与自己的密码，外加 `status`、`capabilities`；其余路由返回 `403` |
+| 成员账号 | Console 登录得到的 `agentmux_console` cookie（`amxs_` 会话） | 仅自己配对的设备、自己的私信、自己所在的房间（rooms）与自己的密码，外加 `status`、`capabilities`；其余路由返回 `403` |
 
 - `[bridge].enabled = true` 时，`/api/*` 与 `/v1/*` 要求
   `Authorization: Bearer <token>`；对外提供服务时必须开启。

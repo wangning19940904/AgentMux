@@ -10,6 +10,7 @@ import { NetworkContacts } from "./NetworkContacts";
 import { NetworkDirectory } from "./NetworkDirectory";
 import { NetworkHubs } from "./NetworkHubs";
 import { NetworkMessages } from "./NetworkMessages";
+import { NetworkRooms } from "./NetworkRooms";
 import { errorText } from "./networkModel";
 import { useNetworkText } from "./networkText";
 import "./NetworkPanel.css";
@@ -22,8 +23,8 @@ import "./NetworkPanel.css";
 // administrators see everything and also manage the hub, its peers, its
 // directories and its limits.
 
-export type NetworkTab = "directory" | "cards" | "contacts" | "messages" | "hubs";
-const TABS: NetworkTab[] = ["directory", "cards", "contacts", "messages", "hubs"];
+export type NetworkTab = "directory" | "cards" | "contacts" | "messages" | "rooms" | "hubs";
+const TABS: NetworkTab[] = ["directory", "cards", "contacts", "messages", "rooms", "hubs"];
 
 // NetworkShared is what more than one tab needs: who is looking, this hub,
 // and the cards and peers that name other hubs.
@@ -165,6 +166,7 @@ function NetworkPage({ hub, admin, tab, setTab, reloadHub }: {
       {tab === "cards" && <NetworkCards shared={shared} />}
       {tab === "contacts" && <NetworkContacts shared={shared} />}
       {tab === "messages" && <NetworkMessages shared={shared} />}
+      {tab === "rooms" && <NetworkRooms shared={shared} />}
       {tab === "hubs" && <NetworkHubs shared={shared} />}
     </div>
   );

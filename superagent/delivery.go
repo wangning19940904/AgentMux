@@ -129,6 +129,9 @@ func recipientKey(source core.SuperAgentSource, target []byte) string {
 		}
 	case core.SuperAgentSourceMailbox:
 		var reply mailReply
+		if json.Unmarshal(target, &reply) == nil && reply.Room != nil {
+			return "room:" + reply.Room.RoomID
+		}
 		if json.Unmarshal(target, &reply) == nil && reply.MailTo != "" {
 			return "mail:" + strings.ToLower(reply.MailTo)
 		}
