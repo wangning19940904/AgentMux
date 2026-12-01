@@ -11,7 +11,7 @@ import { NAVIGATION_SEARCH_ALIASES } from "./navigationSearchAliases";
 
 const groups = [
   { id: "agents", items: [{ id: "agents" }, { id: "frameworks" }] },
-  { id: "operations", items: [{ id: "usage" }, { id: "health" }, { id: "sessions" }] },
+  { id: "operations", items: [{ id: "usage" }, { id: "health" }, { id: "work" }] },
   { id: "system", items: [{ id: "machines" }, { id: "events" }, { id: "accounts" }] },
 ] as const;
 
@@ -36,7 +36,7 @@ describe("sidebar navigation model", () => {
 
   it("places model configuration with agents and records with runtime analytics", () => {
     expect(navigationGroupForTab([...groups], "frameworks")?.id).toBe("agents");
-    expect(navigationGroupForTab([...groups], "sessions")?.id).toBe("operations");
+    expect(navigationGroupForTab([...groups], "work")?.id).toBe("operations");
   });
 });
 
@@ -44,8 +44,8 @@ describe("navigation by role", () => {
   // Mirrors the Console's full navigation.
   const consoleGroups = [
     { id: "agents", items: ["agents", "network", "frameworks", "skills", "mcp", "memory"].map((id) => ({ id })) },
-    { id: "operations", items: ["usage", "health", "work", "sessions", "machine-status", "observability", "feedback", "guard"].map((id) => ({ id })) },
-    { id: "system", items: ["machines", "events", "accounts", "settings"].map((id) => ({ id })) },
+    { id: "operations", items: ["usage", "health", "work", "observability"].map((id) => ({ id })) },
+    { id: "system", items: ["machines", "events", "guard", "accounts", "settings"].map((id) => ({ id })) },
   ];
 
   it("shows administrators everything", () => {
@@ -118,7 +118,9 @@ describe("navigation search", () => {
       "zhi neng ti": "agents",
       assistant: "agents",
       zcb: "mcp",
-      duihua: "sessions",
+      duihua: "work",
+      会话记录: "work",
+      jqzt: "health",
       feishu: "agents",
       cron: "agents",
       webhook: "agents",
@@ -130,7 +132,7 @@ describe("navigation search", () => {
       moxing: "frameworks",
       otel: "observability",
       token: "usage",
-      pj: "feedback",
+      pj: "observability",
       ssh: "machines",
       mingpian: "network",
       "agent card": "network",

@@ -34,10 +34,14 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "super agent", "super agents", "superagent", "ticket", "proactive",
   ],
   work: [
-    "运行中的工作", "工作", "工单", "任务", "进度", "处理中", "跟进", "定时跟进", "停止任务",
+    "工作与会话", "运行中的工作", "工作", "工单", "任务", "进度", "处理中", "跟进", "定时跟进", "停止任务",
     "yunxingzhong", "yun xing zhong", "yxz", "gongdan", "gong dan", "gd",
     "running work", "work", "ticket", "tickets", "worker", "workers", "follow-up", "follow-ups",
     "in progress", "queue", "stop task", "requests",
+    // Session history is a tab of this page.
+    "会话", "会话记录", "对话", "聊天", "线程", "历史会话",
+    "huihua", "hui hua", "hh", "duihua", "dui hua", "dh",
+    "session", "sessions", "chat", "conversation", "thread", "task history",
   ],
   network: [
     "社交", "社交网络", "人脉", "智能体网络", "网络", "名片", "智能体名片", "联系人", "联系申请", "目录", "屏蔽", "私信", "消息", "对等 Hub",
@@ -70,22 +74,15 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "jiyi", "ji yi", "jy", "zhishi", "zhi shi", "zs",
     "memory", "memories", "knowledge", "context", "storage", "long term memory",
   ],
-  sessions: [
-    "会话", "对话", "聊天", "任务", "线程", "历史会话",
-    "huihua", "hui hua", "hh", "duihua", "dui hua", "dh",
-    "session", "sessions", "chat", "conversation", "thread", "task history",
-  ],
-  "machine-status": [
-    "机器状态", "机器监控", "主机监控", "资源监控", "服务器状态", "负载", "磁盘", "内存", "CPU", "网速",
-    "jiqizhuangtai", "ji qi zhuang tai", "jqzt", "jiqijiankong", "ji qi jian kong", "jqjk",
-    "machine status", "machine monitor", "host monitor", "server status", "fleet health", "resource usage",
-    "cpu", "memory", "disk", "load", "network", "uptime",
-  ],
   observability: [
     "可观测性", "监控", "日志", "链路", "追踪", "指标", "遥测", "告警",
     "keguancexing", "ke guan ce xing", "kgcx", "jiankong", "jian kong", "jk",
     "observability", "monitoring", "monitor", "logs", "logging", "trace", "tracing", "metrics", "telemetry", "alert",
     "opentelemetry", "otel",
+    // Answer feedback is a tab of this page.
+    "反馈", "答案反馈", "评价", "意见", "评分", "点赞", "差评", "复核",
+    "fankui", "fan kui", "fk", "pingjia", "ping jia", "pj",
+    "feedback", "rating", "review", "evaluation", "opinion", "thumbs up", "thumbs down",
   ],
   usage: [
     "用量", "用量看板", "账本", "账单", "费用", "成本", "消耗", "Token 用量", "额度", "统计",
@@ -97,11 +94,11 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "健康", "健康看板", "连接健康", "可用性", "状态", "故障", "异常", "掉线",
     "jiankang", "jian kang", "jk", "zhuangtai", "zhuang tai", "zt",
     "health", "status", "availability", "connection health", "outage", "offline",
-  ],
-  feedback: [
-    "反馈", "答案反馈", "评价", "意见", "评分", "点赞", "差评", "复核",
-    "fankui", "fan kui", "fk", "pingjia", "ping jia", "pj",
-    "feedback", "rating", "review", "evaluation", "opinion", "thumbs up", "thumbs down",
+    // Machine resources are a tab of this page.
+    "机器状态", "机器监控", "主机监控", "资源监控", "服务器状态", "负载", "磁盘", "内存", "CPU", "网速",
+    "jiqizhuangtai", "ji qi zhuang tai", "jqzt", "jiqijiankong", "ji qi jian kong", "jqjk",
+    "machine status", "machine monitor", "host monitor", "server status", "fleet health", "resource usage",
+    "cpu", "memory", "disk", "load", "network", "uptime",
   ],
   guard: [
     "守卫", "安全", "权限", "策略", "审批", "访问控制", "工具权限", "风控",

@@ -17,8 +17,6 @@ import {
   RefreshCw,
   Plus,
   ServerCog,
-  MessageSquareText,
-  MonitorDot,
   Network,
   Settings,
   ShieldCheck,
@@ -110,17 +108,14 @@ const NAV_GROUPS: NavGroup[] = [
     id: "operations",
     labelKey: "nav.group.operations",
     icon: Activity,
-    // The two dashboards lead the section: Usage is where it opens.
+    // Usage is where the section opens. Related views share a page with tabs:
+    // Health holds machine resources, Work holds session history, and
+    // Observability holds answer feedback.
     items: [
       { id: "usage", labelKey: "nav.usage", icon: Gauge },
       { id: "health", labelKey: "nav.health", icon: HeartPulse },
-      // What every agent is working on now, before the record of past work.
       { id: "work", labelKey: "nav.work", icon: ListChecks },
-      { id: "sessions", labelKey: "nav.sessions", icon: MessageSquareText },
-      { id: "machine-status", labelKey: "nav.machineStatus", icon: MonitorDot },
       { id: "observability", labelKey: "nav.observability", icon: Activity },
-      { id: "feedback", labelKey: "nav.feedback", icon: MessageSquareText },
-      { id: "guard", labelKey: "nav.guard", icon: ShieldCheck },
     ],
   },
   {
@@ -130,6 +125,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "machines", labelKey: "nav.machines", icon: ServerCog },
       { id: "events", labelKey: "nav.events", icon: Zap },
+      // Tool-call policies are configuration, not analytics.
+      { id: "guard", labelKey: "nav.guard", icon: ShieldCheck },
       { id: "accounts", labelKey: "nav.accounts", icon: UsersRound },
       { id: "settings", labelKey: "nav.settings", icon: Settings },
     ],
@@ -150,7 +147,26 @@ function initialThemeMode(): ThemeMode {
   return "system";
 }
 
+// Pages that became a tab of another page. Their old links (bookmarks, push
+// notifications) are rewritten to the tab's route.
+const MERGED_ROUTES: Record<string, string> = {
+  sessions: "work/sessions",
+  "machine-status": "health/machines",
+  feedback: "observability/feedback",
+};
+
+function redirectMergedRoute() {
+  const raw = window.location.hash.replace(/^#\/?/, "");
+  const separator = raw.search(/[/?]/);
+  const head = separator < 0 ? raw : raw.slice(0, separator);
+  const target = MERGED_ROUTES[head];
+  if (!target) return;
+  const query = raw.includes("?") ? raw.slice(raw.indexOf("?")) : "";
+  window.history.replaceState(window.history.state, "", `#${target}${query}`);
+}
+
 function tabFromHash(): Tab | null {
+  redirectMergedRoute();
   const value = window.location.hash.replace(/^#\/?/, "").split(/[/?]/, 1)[0];
   if (value === "tools") return "skills";
   // Providers and routing moved to the frameworks; old links land there.
@@ -213,8 +229,8 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
-  // Every tab owns a hash route (#tab or #tab/subview); panels with internal
-  // sub-navigation (observability) extend the same scheme.
+  // Every tab owns a hash route (#tab or #tab/subview); pages with tabs
+  // (health, work, observability) extend the same scheme.
   function selectTab(next: Tab, section: SettingsSection = "general") {
     if (activeRouteRef.current !== next) resetFleetWarnings();
     activeRouteRef.current = next;

@@ -1,6 +1,6 @@
-import { SlidingSelection } from "../components/SlidingSelection";
+import { PageTabs } from "../components/PageTabs";
 import { HeaderActions } from "../components/ui";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -40,7 +40,7 @@ import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
 import { TargetBadge, targetKey } from "../components/TargetBadge";
 
-type ObservabilityView = "overview" | "traces" | "insights" | "integrations";
+type ObservabilityView = "overview" | "traces" | "insights" | "feedback" | "integrations";
 
 type ObservabilityRoute = {
   view: ObservabilityView;
@@ -49,7 +49,10 @@ type ObservabilityRoute = {
   agentID: string;
 };
 
-const OBSERVABILITY_VIEWS: ObservabilityView[] = ["overview", "traces", "insights", "integrations"];
+// Answer feedback sits beside the insights: both say how well agents answer.
+const OBSERVABILITY_VIEWS: ObservabilityView[] = ["overview", "traces", "insights", "feedback", "integrations"];
+
+const FeedbackPanel = lazy(() => import("./FeedbackPanel").then((module) => ({ default: module.FeedbackPanel })));
 
 export function ObservabilityPanel() {
   const { t } = useI18n();
@@ -78,15 +81,13 @@ export function ObservabilityPanel() {
 
   return (
     <div className="page-stack observability-page">
-      <section className="surface observability-hero">
-        <SlidingSelection className="segmented observability-tabs" selected={route.view} role="group" aria-label={t("observability.title")}>
-          {OBSERVABILITY_VIEWS.map((view) => (
-            <button key={view} type="button" className={route.view === view ? "active" : ""} aria-pressed={route.view === view} onClick={() => navigate(view)}>
-              {t(`observability.${view}`)}
-            </button>
-          ))}
-        </SlidingSelection>
-      </section>
+      <PageTabs
+        label={t("observability.title")}
+        views={OBSERVABILITY_VIEWS}
+        selected={route.view}
+        onSelect={(view) => navigate(view)}
+        labelFor={(view) => t(`observability.${view}`)}
+      />
 
       {route.view === "overview" && <ObservationOverview onOpenTrace={(traceID) => navigate("traces", traceID)} />}
       {route.view === "traces" && (
@@ -99,6 +100,11 @@ export function ObservabilityPanel() {
         />
       )}
       {route.view === "insights" && <InsightsPanel onOpenTrace={(traceID) => navigate("traces", traceID)} />}
+      {route.view === "feedback" && (
+        <Suspense fallback={<LoadingSurface />}>
+          <FeedbackPanel />
+        </Suspense>
+      )}
       {route.view === "integrations" && <IntegrationsPanel />}
     </div>
   );

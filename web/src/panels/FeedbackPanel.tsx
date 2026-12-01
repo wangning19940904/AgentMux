@@ -48,7 +48,7 @@ export function FeedbackPanel() {
 
   const counts = report.data?.counts ?? { positive: 0, progress: 0, negative: 0 };
   return (
-    <div className="page-stack">
+    <div className="page-stack feedback-page">
       <section className="surface">
         <div className="surface-header">
           <div>

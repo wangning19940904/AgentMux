@@ -179,7 +179,7 @@ func TestHubNotifiesWaitingInteractionsFromNodeReports(t *testing.T) {
 		return len(sender.sent) == 1
 	})
 	sent := sender.sent[0]
-	if sent["title"] != "有 Agent 在等你批准" || sent["body"] != "Release bot · Build box" || sent["url"] != "/#sessions" {
+	if sent["title"] != "有 Agent 在等你批准" || sent["body"] != "Release bot · Build box" || sent["url"] != "/#work/sessions" {
 		t.Fatalf("notification = %+v", sent)
 	}
 	if raw, _ := json.Marshal(sent); strings.Contains(string(raw), "rm -rf") {
