@@ -22,6 +22,9 @@ const (
 	RoomMemberActive = "active"
 	RoomMemberMuted  = "muted"
 	RoomMemberLeft   = "left"
+	// RoomMemberInvited is an agent of another hub whose owner has not
+	// answered the invitation yet.
+	RoomMemberInvited = "invited"
 )
 
 // Post kinds.
@@ -212,3 +215,117 @@ type MailRoomTurn struct {
 
 // MailKindRoom is the kind of a mail message that carries a room turn.
 const MailKindRoom = "room"
+
+// Room envelopes between the hub that orders a room (the host) and the hub
+// of an agent member (the member hub); agent-rooms.md §9.2.
+const (
+	EnvelopeRoomInvite  = "room.invite"
+	EnvelopeRoomJoin    = "room.join"
+	EnvelopeRoomDecline = "room.decline"
+	EnvelopeRoomLeave   = "room.leave"
+	EnvelopeRoomTurn    = "room.turn"
+	EnvelopeRoomReply   = "room.reply"
+	EnvelopeRoomStop    = "room.stop"
+)
+
+// IsRoomEnvelope reports whether an envelope type belongs to rooms.
+func IsRoomEnvelope(kind string) bool {
+	switch kind {
+	case EnvelopeRoomInvite, EnvelopeRoomJoin, EnvelopeRoomDecline, EnvelopeRoomLeave, EnvelopeRoomTurn, EnvelopeRoomReply, EnvelopeRoomStop:
+		return true
+	}
+	return false
+}
+
+// RoomInviteBody asks the owner of a card on the member hub to let its
+// agent join a room.
+type RoomInviteBody struct {
+	RoomID      string `json:"room_id"`
+	RoomName    string `json:"room_name"`
+	Description string `json:"description,omitempty"`
+	// Handle is the invited card's handle on the member hub.
+	Handle string `json:"handle"`
+	Role   string `json:"role,omitempty"`
+	// InviterName and InviterCard are the person who invited and the card
+	// of the host hub whose contact the invitation goes through
+	// (agent:<handle>@<host hub>).
+	InviterName string `json:"inviter_name,omitempty"`
+	InviterCard string `json:"inviter_card"`
+}
+
+// RoomMemberBody names a member hub's card in a room: room.join,
+// room.decline and room.leave.
+type RoomMemberBody struct {
+	RoomID string `json:"room_id"`
+	Handle string `json:"handle"`
+}
+
+// RoomTurnBody carries one turn to an agent on a member hub.
+type RoomTurnBody struct {
+	RoomID    string `json:"room_id"`
+	RoomName  string `json:"room_name"`
+	TurnID    string `json:"turn_id"`
+	RequestID string `json:"request_id"`
+	Handle    string `json:"handle"`
+	CauseName string `json:"cause_name,omitempty"`
+	Text      string `json:"text"`
+}
+
+// RoomReplyBody carries an agent's reply back to the host.
+type RoomReplyBody struct {
+	TurnID string `json:"turn_id"`
+	Text   string `json:"text"`
+}
+
+// RoomStopBody tells a member hub that a request was stopped.
+type RoomStopBody struct {
+	RoomID    string   `json:"room_id"`
+	RequestID string   `json:"request_id"`
+	TurnIDs   []string `json:"turn_ids,omitempty"`
+}
+
+// States of a membership as the member hub keeps it.
+const (
+	RoomRemoteInvited  = "invited"
+	RoomRemoteJoined   = "joined"
+	RoomRemoteDeclined = "declined"
+	RoomRemoteLeft     = "left"
+)
+
+// RoomRemote is, on a member hub, one of its agents' places in a room that
+// another hub orders: an invitation, then a membership.
+type RoomRemote struct {
+	ID          string `json:"id"`
+	HostHub     string `json:"host_hub"`
+	HostName    string `json:"host_name,omitempty"`
+	RoomID      string `json:"room_id"`
+	RoomName    string `json:"room_name"`
+	Description string `json:"description,omitempty"`
+	CardID      string `json:"card_id"`
+	Handle      string `json:"handle"`
+	// AgentAddress is the local address behind the card.
+	AgentAddress string    `json:"agent_address"`
+	AgentName    string    `json:"agent_name,omitempty"`
+	InviterName  string    `json:"inviter_name,omitempty"`
+	InviterCard  string    `json:"inviter_card"`
+	Role         string    `json:"role,omitempty"`
+	Grant        string    `json:"grant"`
+	State        string    `json:"state"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// RoomRemoteTurn is, on a member hub, a turn its agent got from a room on
+// another hub, and what it answered.
+type RoomRemoteTurn struct {
+	TurnID      string     `json:"turn_id"`
+	RemoteID    string     `json:"remote_id"`
+	RequestID   string     `json:"request_id"`
+	CauseName   string     `json:"cause_name,omitempty"`
+	Text        string     `json:"text"`
+	ReceivedAt  time.Time  `json:"received_at"`
+	DeliveredAt *time.Time `json:"delivered_at,omitempty"`
+	Reply       string     `json:"reply,omitempty"`
+	RepliedAt   *time.Time `json:"replied_at,omitempty"`
+	StoppedAt   *time.Time `json:"stopped_at,omitempty"`
+}

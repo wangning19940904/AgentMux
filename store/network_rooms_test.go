@@ -16,10 +16,13 @@ func TestRoomStoreOnSQLite(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	exerciseRoomStore(t, st)
+	exerciseRoomRemoteStore(t, st)
 }
 
 func TestRoomStoreOnPostgres(t *testing.T) {
-	exerciseRoomStore(t, openPostgresIntegrationStore(t))
+	st := openPostgresIntegrationStore(t)
+	exerciseRoomStore(t, st)
+	exerciseRoomRemoteStore(t, st)
 }
 
 // exerciseRoomStore checks what the rooms rely on: posts numbered in
@@ -125,5 +128,56 @@ func exerciseRoomStore(t *testing.T, st *Store) {
 	}
 	if open, err := st.ListRoomDecisions(ctx, "", true); err != nil || len(open) != 0 {
 		t.Fatalf("undigested = %+v, %v", open, err)
+	}
+}
+
+// exerciseRoomRemoteStore checks the member hub's records: an invitation
+// sent again keeps its id, and a turn that arrives twice is kept once.
+func exerciseRoomRemoteStore(t *testing.T, st *Store) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	remote := core.RoomRemote{ID: "rmr_1", HostHub: "hxaaaaaaaaaaaaaaaa", RoomID: "room_9", RoomName: "Release", CardID: "card_1",
+		Handle: "reviewer", AgentAddress: "agent:rev1", InviterCard: "agent:planner@hxaaaaaaaaaaaaaaaa", Grant: core.GrantAsk,
+		State: core.RoomRemoteInvited, CreatedAt: now, UpdatedAt: now}
+	if err := st.SaveRoomRemote(ctx, remote); err != nil {
+		t.Fatal(err)
+	}
+	again := remote
+	again.ID, again.RoomName, again.UpdatedAt = "rmr_2", "Release 4.2", now.Add(time.Minute)
+	if err := st.SaveRoomRemote(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	found, err := st.FindRoomRemote(ctx, remote.HostHub, remote.RoomID, remote.Handle)
+	if err != nil || found == nil || found.ID != "rmr_1" || found.RoomName != "Release 4.2" {
+		t.Fatalf("found = %+v, %v", found, err)
+	}
+	if err := st.SetRoomRemoteState(ctx, "rmr_1", core.RoomRemoteJoined, core.GrantDelegate, now); err != nil {
+		t.Fatal(err)
+	}
+	turn := core.RoomRemoteTurn{TurnID: "rmt_1", RemoteID: "rmr_1", RequestID: "rrq_1", Text: "first", ReceivedAt: now}
+	if err := st.SaveRoomRemoteTurn(ctx, turn); err != nil {
+		t.Fatal(err)
+	}
+	turn.Text = "second copy"
+	if err := st.SaveRoomRemoteTurn(ctx, turn); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkRoomRemoteTurnDelivered(ctx, "rmt_1", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MarkRoomRemoteTurnReplied(ctx, "rmt_1", "done", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.StopRoomRemoteTurns(ctx, "rmr_1", "rrq_1", now); err != nil {
+		t.Fatal(err)
+	}
+	turns, err := st.ListRoomRemoteTurns(ctx, "rmr_1", 10)
+	if err != nil || len(turns) != 1 || turns[0].Text != "first" || turns[0].DeliveredAt == nil || turns[0].Reply != "done" || turns[0].StoppedAt == nil {
+		t.Fatalf("turns = %+v, %v", turns, err)
+	}
+	all, err := st.ListRoomRemotes(ctx)
+	if err != nil || len(all) != 1 || all[0].State != core.RoomRemoteJoined || all[0].Grant != core.GrantDelegate {
+		t.Fatalf("remotes = %+v, %v", all, err)
 	}
 }

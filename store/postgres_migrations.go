@@ -414,6 +414,9 @@ CREATE INDEX IF NOT EXISTS idx_super_agent_timers_agent ON super_agent_timers(su
 		// Rooms of the Agent Network (network_rooms.go). 56 to 59 are left to
 		// other open proposals; 61 to 64 are reserved for rooms.
 		{version: 60, name: "network_rooms", sql: networkRoomsPostgresMigration},
+		// Rooms another hub orders, as this hub's agents take part in them
+		// (network_rooms_remote.go).
+		{version: 61, name: "network_rooms_remote", sql: networkRoomsRemotePostgresMigration},
 	}
 }
 
