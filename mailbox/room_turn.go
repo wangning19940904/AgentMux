@@ -41,6 +41,10 @@ type roomDelivery struct {
 	turn    core.RoomTurn
 	member  core.RoomMember
 	message core.MailMessage
+	// remoteHub is set for a member on another hub, which gets remoteTurn
+	// instead of message.
+	remoteHub  string
+	remoteTurn core.RoomTurnBody
 }
 
 // deliver delivers one pending turn, or decides it cannot go.
@@ -51,7 +55,12 @@ func (r *Rooms) deliver(ctx context.Context, turnID string) error {
 	}
 	// The route may wait on a linked machine, so the lock is not held.
 	routeCtx, cancel := context.WithTimeout(ctx, deliveryTimeout)
-	routeErr := r.mail.route(routeCtx, ready.message)
+	var routeErr error
+	if ready.remoteHub != "" {
+		routeErr = r.remoteDelivery(routeCtx, ready)
+	} else {
+		routeErr = r.mail.route(routeCtx, ready.message)
+	}
 	cancel()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -62,6 +71,9 @@ func (r *Rooms) deliver(ctx context.Context, turnID string) error {
 			turn.Error = routeErr.Error()
 			_, err := r.store.UpdateRoomTurn(ctx, turn, core.RoomTurnPending)
 			return err
+		}
+		if IsRefusal(routeErr) {
+			return r.refuse(ctx, turn, ready.member, routeErr.Error())
 		}
 		return r.refuse(ctx, turn, ready.member, "could not be reached: "+routeErr.Error())
 	}
@@ -116,16 +128,21 @@ func (r *Rooms) prepare(ctx context.Context, turnID string) (*roomDelivery, erro
 		text := fmt.Sprintf("The room paused: it used its hourly budget of %d agent turns. A person in the room can extend it to go on.", st.room.HourlyTurns)
 		return nil, r.noticeAndTell(ctx, st, text)
 	}
+	remote := remoteHub(member.Address)
 	agent, known, err := r.mail.party(ctx, member.Address)
 	if err != nil {
 		return nil, err
+	}
+	if remote != "" {
+		// An agent of another hub: always another owner's.
+		agent, known = core.MailParty{Address: member.Address, Kind: core.MailPartyAgent, Name: member.Name, Owner: member.OwnerKey, OwnerName: member.OwnerName}, true
 	}
 	if !known {
 		return nil, r.refuse(ctx, *turn, member, "is no longer on this hub")
 	}
 	cause, causeMember := r.causeOf(ctx, st, turn.CauseAddress)
 	requester, _ := r.causeOf(ctx, st, request.ByAddress)
-	own := sameRoomOwner(cause, agent) && sameRoomOwner(requester, agent)
+	own := remote == "" && sameRoomOwner(cause, agent) && sameRoomOwner(requester, agent)
 	var origin *core.MailOrigin
 	if !own {
 		if reason, err := r.networkRefuses(ctx, cause, agent, turn.Attempts == 0); err != nil {
@@ -133,9 +150,11 @@ func (r *Rooms) prepare(ctx context.Context, turnID string) (*roomDelivery, erro
 		} else if reason != "" {
 			return nil, r.refuse(ctx, *turn, member, reason)
 		}
-		origin, err = r.origin(ctx, cause, causeMember, agent, member)
-		if err != nil {
-			return nil, err
+		if remote == "" {
+			origin, err = r.origin(ctx, cause, causeMember, agent, member)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	if turn.ThroughSeq == 0 {
@@ -155,7 +174,16 @@ func (r *Rooms) prepare(ctx context.Context, turnID string) (*roomDelivery, erro
 		Thread: "room:" + st.room.ID, Kind: core.MailKindRoom, Origin: origin,
 		Room: &core.MailRoomTurn{RoomID: st.room.ID, TurnID: turn.ID, RoomName: st.room.Name},
 	}
-	return &roomDelivery{turn: *turn, member: member, message: message}, nil
+	ready := &roomDelivery{turn: *turn, member: member, message: message}
+	if remote != "" {
+		parsed, _ := core.ParseMailAddress(member.Address)
+		ready.remoteHub = remote
+		ready.remoteTurn = core.RoomTurnBody{
+			RoomID: st.room.ID, RoomName: st.room.Name, TurnID: turn.ID, RequestID: turn.RequestID, Handle: parsed.ID,
+			CauseName: firstNonEmpty(causeMember.Name, cause.Name), Text: body,
+		}
+	}
+	return ready, nil
 }
 
 func boolInt(b bool) int64 {
@@ -292,7 +320,7 @@ func roomTurnBody(st roomState, me core.RoomMember, turn core.RoomTurn, request 
 	handles := map[string]string{}
 	for _, m := range st.members {
 		handles[m.ID] = m.Handle
-		if m.State == core.RoomMemberLeft {
+		if m.State == core.RoomMemberLeft || m.State == core.RoomMemberInvited {
 			continue
 		}
 		if m.Kind == core.RoomMemberPerson {

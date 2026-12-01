@@ -272,6 +272,9 @@ func (r *Rooms) Stop(ctx context.Context, viewer Viewer, id, requestID string) (
 		if err != nil {
 			return stopped, err
 		}
+		if newly {
+			r.stopRemote(ctx, st, request.ID)
+		}
 		if !newly && canceled == 0 {
 			continue
 		}

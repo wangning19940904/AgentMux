@@ -149,6 +149,8 @@ func planRoomWakes(room core.Room, members []core.RoomMember, author core.RoomMe
 			// People read the room; a mention of one wakes nobody.
 		case member.State == core.RoomMemberLeft:
 			plan.ignore(name, "has left the room")
+		case member.State == core.RoomMemberInvited:
+			plan.ignore(name, "has not joined yet")
 		case member.State == core.RoomMemberMuted:
 			mentionedAgent = true
 			plan.ignore(name, "is muted")

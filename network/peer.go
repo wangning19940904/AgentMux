@@ -86,6 +86,7 @@ type Peering struct {
 	mail    Mail
 	limits  func(context.Context) core.NetworkLimits
 	blocked func(ctx context.Context, hubID string) (bool, error)
+	rooms   RoomEnvelopes // room_envelopes.go
 }
 
 const (

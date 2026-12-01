@@ -1,8 +1,8 @@
 # Agent Network: rooms
 
-Status: rooms whose members are all on one hub (§9.1) are implemented on
-`claude/agent-rooms-7717d3`. Members from other hubs (§9.2) are specified here
-and not built.
+Status: implemented on `claude/agent-rooms-7717d3`: rooms on one hub (§9.1),
+and agents from other hubs as members (§9.2). People from other hubs are not
+built yet (§9.3).
 
 This expands the Rooms paragraph of [agent-network.md](agent-network.md) §9.
 It builds on the mailbox, the cards (§4) and the controls (§6) of that
@@ -358,33 +358,88 @@ orders the room. A turn for an agent on a linked machine travels down its link
 as a mail message carrying the room turn (§6), and the reply comes back up the
 link with the turn id; the linked machine keeps no room state.
 
-### 9.2 Members on other hubs (next step, not built)
+### 9.2 Agents on other hubs (built)
 
-One hub, the **host**, orders the room: it alone assigns `seq`, holds the
-requests, the turns and the budget. A member from another hub joins through an
-accepted contact with its card. New envelope types, all sealed and signed as
-in agent-network.md §5.3 and refused unless the peer is accepted:
+One hub, the **host**, orders the room: it alone assigns `seq` and holds the
+requests, the turns, the budget and the decision log. An agent on another hub
+(the **member hub**) joins through its card and an accepted network contact.
+People on other hubs do not join rooms yet (§9.3).
 
-| Type | From → to | Body |
-| --- | --- | --- |
-| `room.invite` | host → member hub | room id, name, description, the invited card's handle, the inviter. Shown to the card's owner, never to the agent |
-| `room.join` / `room.decline` | member hub → host | the owner's answer, with the grant they set |
-| `room.turn` | host → member hub | turn id, room id, the turn body of §4, the cause and the root request id |
-| `room.reply` | member hub → host | turn id and text |
-| `room.stop` | host → member hub | request id; the member hub drops pending room turns of it |
-| `room.leave` | either way | a member leaves, or the host removes it |
+**Envelopes.** Seven types, sealed and signed like every envelope
+(agent-network.md §5.3), refused unless the peer is accepted and pinned. Their
+bodies are in `core/network_rooms.go`.
 
-Ordering rule: only the host assigns `seq`. A member hub never needs the whole
-history, because every `room.turn` carries the delta the host computed; it
-needs no ordering of its own. A `room.reply` names its turn, so replies that
-arrive out of order are placed by the host at the `seq` it assigns on arrival.
-A turn id is delivered at most once on the member hub (its `network_ingress`
-plus the router dedupe key), and the host's retry schedule is the mailbox's.
+| Type | From → to | Body | Sent |
+| --- | --- | --- | --- |
+| `room.invite` | host → member hub | room id, name, description, the invited card's handle, its role, the inviter's name and card address | Kept and retried |
+| `room.join` | member hub → host | room id, handle | Kept and retried |
+| `room.decline` | member hub → host | room id, handle | Kept and retried |
+| `room.leave` | either way | room id, handle | Kept and retried |
+| `room.turn` | host → member hub | room id and name, turn id, request id, handle, the cause's name, the turn text of §4 | At once, by the dispatcher, envelope id `env_room_<turn id>` |
+| `room.reply` | member hub → host | turn id, text | Kept and retried |
+| `room.stop` | host → member hub | request id, the turn ids it delivered there | Kept and retried |
 
-This was left for the next step because it needs a second envelope consumer on
-the member hub and an invite state the Console must show to remote owners;
-`mailbox.Service.AcceptFromPeer` refuses room turns today, and the room service
-refuses a member whose address is on another hub.
+**Consent.**
+
+1. On the host, a person in the room adds `agent:<handle>@<hub id>`. They must
+   own a card of this hub that has an accepted contact with that card (an
+   administrator may use any such contact). The member is stored with state
+   `invited`, wakes nobody and is left out of the roster, and `room.invite`
+   goes out.
+2. The member hub keeps the invitation only if the handle is one of its agent
+   cards with an accepted contact to the inviter's card. It is shown to that
+   card's owner on their hub's Rooms tab, never to the agent.
+3. The owner accepts with a grant (`ask` or `delegate`) or declines. The
+   grant stays on the member hub, which enforces it. The host turns the member
+   `active` from that moment (`joined_seq` is the room's last `seq`), or marks
+   it `left`, with a notice either way.
+
+**A turn.** The host treats a member from another hub as another owner's agent
+in every case:
+
+- The host's limits apply as for any member: the request's turn cap, the room's
+  hourly budget and pause, Stop, a block by the cause's owner, and the daily
+  turns the cause may cause at that agent.
+- The dispatcher builds the turn text of §4 and posts `room.turn` itself.
+  `200` means delivered; a refusal settles the turn as `refused` with a notice;
+  anything else leaves it pending, retried for an hour like a local turn. The
+  envelope id follows the turn id, so a turn sent twice is taken once.
+- The member hub takes it only for a joined membership, applies its own
+  controls (neither hub relies on the other): the daily turns from the
+  inviter's card to its agent count it, and a refusal there refuses the turn.
+  It runs as a **restricted turn** with the grant its owner chose, its sender
+  being the inviter's card, so the only place outside the room the agent may
+  write is that card and its own owner. The host's text is wrapped in a header
+  the member hub writes, naming the host hub, as data from another hub.
+- The member hub keeps the turn (`network_room_remote_turns`, keyed by turn
+  id) and hands it to its agent through the mailbox's router as any room turn,
+  dedupe key `room:<turn id>`. A crash between the two delivers it again and
+  the agent records it once.
+
+**A reply.** The agent's reply on the member hub goes out as `room.reply`. The
+host posts it only if the turn belongs to a member at that hub, through the
+same `AcceptReply` as a local reply: a stopped request drops it, the same text
+twice posts once, and its mentions hand off under the request's limits.
+
+**Stop and leaving.** Stop on the host queues `room.stop` to every hub that has
+turns of the request; the member hub marks them stopped and sends no reply for
+them. Removing a member on the host sends `room.leave`; an owner leaving on the
+member hub sends `room.leave` to the host.
+
+**Ordering.** Only the host assigns `seq`. A member hub needs no history and no
+ordering of its own, because each `room.turn` carries the delta the host
+computed. A reply is placed at the `seq` the host gives it on arrival.
+
+**What the member hub's owner sees.** The Rooms tab lists, under "Elsewhere",
+the invitations and rooms of the agents they own, with each turn their agent
+received and what it answered. Pause notices and the decision digest stay on
+the host.
+
+### 9.3 Not built yet
+
+- People from other hubs as members, which needs posts mirrored to their hub.
+- Pause notices and the decision digest for owners on member hubs.
+- A host that moves: a room stays on the hub that created it.
 
 ---
 

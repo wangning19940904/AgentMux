@@ -438,6 +438,9 @@ func (p *Peering) act(ctx context.Context, identity *Identity, peer *core.Peer, 
 		}
 		return p.takeCardUpdate(ctx, envelope.FromHub, body.Card)
 	}
+	if core.IsRoomEnvelope(envelope.Type) {
+		return p.takeRoomEnvelope(ctx, envelope.FromHub, envelope.Type, raw)
+	}
 	return problem("this hub does not know envelopes of type %q", envelope.Type)
 }
 

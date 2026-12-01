@@ -29,6 +29,10 @@ func (s *Service) ReplyToRoom(ctx context.Context, from string, turn core.MailRo
 		} else if local != nil {
 			return rooms.AcceptReply(ctx, from, turn.TurnID, text)
 		}
+		// A turn this hub's agent got from a room on another hub.
+		if handled, err := rooms.replyRemote(ctx, from, turn.TurnID, text); handled {
+			return err
+		}
 	}
 	_, _, hub, _ := s.collaborators()
 	if hub == nil || !hub.Joined() {
@@ -47,9 +51,8 @@ func (s *Service) ReplyToRoom(ctx context.Context, from string, turn core.MailRo
 // acceptRoomReply takes a room reply a linked machine sent up its link; from
 // is the agent's address as the hub sees it.
 func (s *Service) acceptRoomReply(ctx context.Context, from string, message core.MailMessage) error {
-	rooms := s.roomService()
-	if rooms == nil {
+	if s.roomService() == nil {
 		return Refuse("there are no rooms on this hub")
 	}
-	return rooms.AcceptReply(ctx, from, message.Room.TurnID, message.Text)
+	return s.ReplyToRoom(ctx, from, *message.Room, message.Text)
 }

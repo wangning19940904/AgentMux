@@ -39,6 +39,7 @@ func (s *Server) setupNetwork() {
 		peering.SetMail(s.mail)
 		s.mail.SetPeers(peering)
 	}
+	s.connectNetworkRooms(peering)
 	s.net.mu.Lock()
 	s.net.cardService, s.net.peering = cards, peering
 	s.net.mu.Unlock()

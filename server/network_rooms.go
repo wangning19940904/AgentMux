@@ -23,8 +23,18 @@ func (s *Server) setupNetworkRooms() {
 		return
 	}
 	s.rooms = mailbox.NewRooms(s.mail, mailbox.RoomOptions{
-		Store: s.st, Cards: func() network.CardBook { return s.NetworkCards() },
+		Store: s.st, Cards: func() network.CardBook { return s.NetworkCards() }, Contacts: s.st.ListNetworkContacts,
 	})
+}
+
+// connectNetworkRooms lets rooms invite and reach agents of other hubs, and
+// lets other hubs' room envelopes reach the rooms (agent-rooms.md §9.2).
+func (s *Server) connectNetworkRooms(peering *network.Peering) {
+	if s.rooms == nil || peering == nil {
+		return
+	}
+	peering.SetRooms(s.rooms)
+	s.rooms.SetPeers(peering)
 }
 
 // Rooms returns this machine's rooms, or nil without a store.
@@ -51,6 +61,12 @@ func (s *Server) registerNetworkRoomRoutes() {
 	s.mux.HandleFunc("GET /api/v1/network/rooms/{id}/decisions", s.handleRoomDecisions)
 	s.mux.HandleFunc("POST /api/v1/network/rooms/{id}/decisions", s.handleRoomDecisionAdd)
 	s.mux.HandleFunc("GET /api/v1/network/rooms/{id}/turns", s.handleRoomTurns)
+	// This hub's agents in rooms other hubs order.
+	s.mux.HandleFunc("GET /api/v1/network/rooms/elsewhere", s.handleRoomsElsewhere)
+	s.mux.HandleFunc("PUT /api/v1/network/rooms/elsewhere/{id}", s.handleRoomElsewhereGrant)
+	s.mux.HandleFunc("POST /api/v1/network/rooms/elsewhere/{id}/accept", s.handleRoomElsewhereAnswer)
+	s.mux.HandleFunc("POST /api/v1/network/rooms/elsewhere/{id}/decline", s.handleRoomElsewhereAnswer)
+	s.mux.HandleFunc("POST /api/v1/network/rooms/elsewhere/{id}/leave", s.handleRoomElsewhereLeave)
 }
 
 // networkRoomsMemberRoute reports whether a member account may call one of
@@ -66,6 +82,17 @@ func networkRoomsMemberRoute(method, path string) bool {
 	}
 	parts := strings.Split(strings.TrimPrefix(rest, "/"), "/")
 	if !strings.HasPrefix(rest, "/") || parts[0] == "" {
+		return false
+	}
+	if parts[0] == "elsewhere" {
+		switch {
+		case len(parts) == 1:
+			return method == http.MethodGet
+		case len(parts) == 2 && parts[1] != "":
+			return method == http.MethodPut
+		case len(parts) == 3 && parts[1] != "":
+			return method == http.MethodPost && (parts[2] == "accept" || parts[2] == "decline" || parts[2] == "leave")
+		}
 		return false
 	}
 	switch len(parts) {
@@ -304,4 +331,68 @@ func (s *Server) handleRoomTurns(w http.ResponseWriter, r *http.Request) {
 		turns = []core.RoomTurn{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"turns": turns})
+}
+
+func (s *Server) handleRoomsElsewhere(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.requireRooms(w) {
+		return
+	}
+	rooms, err := s.rooms.Elsewhere(r.Context(), mailViewer(r))
+	if err != nil {
+		writeMailError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rooms": rooms})
+}
+
+func (s *Server) handleRoomElsewhereGrant(w http.ResponseWriter, r *http.Request) {
+	if !s.requireRooms(w) {
+		return
+	}
+	body, ok := decodeJSON[struct {
+		Grant string `json:"grant"`
+	}](w, r)
+	if !ok {
+		return
+	}
+	remote, err := s.rooms.SetElsewhereGrant(r.Context(), mailViewer(r), r.PathValue("id"), body.Grant)
+	if err != nil {
+		writeMailError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, remote)
+}
+
+func (s *Server) handleRoomElsewhereAnswer(w http.ResponseWriter, r *http.Request) {
+	if !s.requireRooms(w) {
+		return
+	}
+	var body struct {
+		Grant string `json:"grant"`
+	}
+	if r.ContentLength != 0 {
+		if !decodeJSONInto(w, r, &body) {
+			return
+		}
+	}
+	accept := strings.HasSuffix(r.URL.Path, "/accept")
+	remote, err := s.rooms.AnswerInvitation(r.Context(), mailViewer(r), r.PathValue("id"), accept, body.Grant)
+	if err != nil {
+		writeMailError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, remote)
+}
+
+func (s *Server) handleRoomElsewhereLeave(w http.ResponseWriter, r *http.Request) {
+	if !s.requireRooms(w) {
+		return
+	}
+	remote, err := s.rooms.LeaveElsewhere(r.Context(), mailViewer(r), r.PathValue("id"))
+	if err != nil {
+		writeMailError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, remote)
 }

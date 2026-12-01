@@ -75,6 +75,9 @@ type RoomOptions struct {
 	Store RoomStore
 	// Cards returns the card service, or nil while there is none.
 	Cards func() network.CardBook
+	// Contacts lists the hub's network contacts, through which agents of
+	// other hubs are invited (room_remote.go); nil means none.
+	Contacts func(ctx context.Context) ([]core.NetworkContact, error)
 }
 
 // Rooms is this hub's rooms. One lock orders every change, so a post's
@@ -86,8 +89,13 @@ type Rooms struct {
 	log   *slog.Logger
 	wake  chan struct{}
 
+	contacts func(ctx context.Context) ([]core.NetworkContact, error)
+
 	mu         sync.Mutex
 	lastDigest time.Time
+
+	peerMu sync.Mutex
+	peers  RoomPeers
 }
 
 // NewRooms makes the rooms of a hub's mailbox and connects them to it, so
@@ -97,7 +105,7 @@ func NewRooms(mail *Service, options RoomOptions) *Rooms {
 	if cards == nil {
 		cards = func() network.CardBook { return nil }
 	}
-	r := &Rooms{mail: mail, store: options.Store, cards: cards, log: mail.log, wake: make(chan struct{}, 1)}
+	r := &Rooms{mail: mail, store: options.Store, cards: cards, contacts: options.Contacts, log: mail.log, wake: make(chan struct{}, 1)}
 	mail.mu.Lock()
 	mail.rooms = r
 	mail.mu.Unlock()
@@ -323,6 +331,9 @@ func (r *Rooms) view(ctx context.Context, viewer Viewer, st roomState, candidate
 			}
 		}
 	}
+	if view.Can.Post || viewer.Admin {
+		view.Candidates = append(view.Candidates, r.remoteCandidates(ctx, viewer, st)...)
+	}
 	sortParties(view.Candidates)
 	return view, nil
 }
@@ -476,6 +487,15 @@ func personHandle(party core.MailParty) string {
 	return party.Name
 }
 
+// handleFor is the handle of a party joining a room: the one it had when it
+// was here before, or a new one unique among the others.
+func (st roomState) handleFor(address, want string) string {
+	if before, ok := st.byAddress(address); ok && before.Handle != "" {
+		return before.Handle
+	}
+	return roomHandle(st.members, want)
+}
+
 // roomHandle makes a handle unique among a room's members.
 func roomHandle(members []core.RoomMember, want string) string {
 	base := mentionSlug(want)
@@ -529,7 +549,11 @@ func (r *Rooms) AddMember(ctx context.Context, viewer Viewer, id string, add Mem
 		return core.RoomMember{}, Refuse("name the party to add by address or card")
 	}
 	if remoteHub(address) != "" {
-		return core.RoomMember{}, Refuse("members from other hubs cannot join rooms yet")
+		role, err := roomRole(add.Role)
+		if err != nil {
+			return core.RoomMember{}, err
+		}
+		return r.inviteRemote(ctx, viewer, st, address, role)
 	}
 	party, known, err := r.mail.party(ctx, address)
 	if err != nil {
@@ -556,7 +580,7 @@ func (r *Rooms) AddMember(ctx context.Context, viewer Viewer, id string, add Mem
 		if !st.manager(viewer) {
 			return core.RoomMember{}, ErrForbidden
 		}
-		member.Kind, member.Handle = core.RoomMemberPerson, roomHandle(st.members, personHandle(party))
+		member.Kind, member.Handle = core.RoomMemberPerson, st.handleFor(party.Address, personHandle(party))
 	case core.MailPartyAgent:
 		if _, isMember := st.person(viewer); !viewer.controls(party) || (!isMember && !viewer.Admin) {
 			return core.RoomMember{}, ErrForbidden
@@ -567,7 +591,7 @@ func (r *Rooms) AddMember(ctx context.Context, viewer Viewer, id string, add Mem
 			member.CardID, want = card.ID, card.Handle
 			member.Description = firstNonEmpty(card.Description, member.Description)
 		}
-		member.Handle = roomHandle(st.members, want)
+		member.Handle = st.handleFor(party.Address, want)
 		if st.room.ShareHistory {
 			member.SeenSeq = 0
 		}
@@ -691,6 +715,7 @@ func (r *Rooms) RemoveMember(ctx context.Context, viewer Viewer, id, memberID st
 	if _, err := r.store.CancelRoomTurns(ctx, id, "", member.ID, now); err != nil {
 		return err
 	}
+	r.leaveRemote(ctx, id, member)
 	if st.room.DefaultMember == member.ID {
 		st.room.DefaultMember, st.room.UpdatedAt = "", now
 		if err := r.store.UpdateRoom(ctx, st.room); err != nil {
