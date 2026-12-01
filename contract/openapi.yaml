@@ -42,7 +42,7 @@ tags:
   - name: agent-plans
     description: Plans an agent proposed for approval, and remembered approvals (beta)
   - name: dispatch
-    description: A Ticket's worker starting and reading helpers (beta)
+    description: A Ticket's worker starting and reading helpers, and asking its brain questions (beta)
   - name: link
     description: Passive hub link, where the hub dials a node that listens (beta)
 
@@ -1187,6 +1187,105 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/super-agents/ask/start:
+    post:
+      tags: [dispatch]
+      operationId: startWorkerAsk
+      summary: Ask the calling worker's brain a question mid-turn
+      description: >
+        Called by a worker running a Ticket, usually through `amux ask`. The
+        route takes no account credential: the Ticket's token in the body
+        (the same token as dispatch, given to every Ticket whose worker can
+        reach this machine) is the credential. The host records the question
+        on the Ticket (`worker_asks`) and wakes the brain with a `worker_ask`
+        event on the Ticket's thread; the brain's reply to that event is the
+        answer and is never sent to the thread. The Ticket's turn must be
+        running; one question waits at a time and at most 3 are asked in one
+        turn. The worker waits `wait_seconds` (default 600, at most 1800). A
+        machine that does not hold the Ticket passes the call up its hub link.
+      x-stability: beta
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, question]
+              properties:
+                token: { type: string, description: "The Ticket's token, from the worker's first input" }
+                question: { type: string, maxLength: 4000 }
+                wait_seconds: { type: integer, minimum: 0, maximum: 1800, description: "How long the worker waits; 0 is 600" }
+      responses:
+        "200":
+          description: The question, waiting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerAsk"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The Ticket's turn is not running, or another question still waits
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: The worker already asked 3 questions this turn
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: The Ticket is on another machine that could not be reached through the hub
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/super-agents/ask/read:
+    post:
+      tags: [dispatch]
+      operationId: readWorkerAsk
+      summary: Read the answer to one of the calling worker's questions
+      description: >
+        Returns the question's state and `message`, what the worker should
+        read: the answer, or what to do without one. `poll_seconds` (at most
+        30) waits for a waiting question to change. A question read after
+        its deadline is `expired`; one still waiting when the turn ends is
+        `closed`.
+      x-stability: beta
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, id]
+              properties:
+                token: { type: string }
+                id: { type: string, description: "The ask id start returned" }
+                poll_seconds: { type: integer, minimum: 0, maximum: 30 }
+      responses:
+        "200":
+          description: The question
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerAsk"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          description: The Ticket is on another machine that could not be reached through the hub
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/devices/passive:
     post:
       tags: [link]
@@ -1398,6 +1497,23 @@ components:
         created_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         running: { type: integer, description: "How many of the Ticket's helpers run now" }
+
+    WorkerAsk:
+      type: object
+      required: [id, status, message, asked_at, deadline, asks_left]
+      properties:
+        id: { type: string, description: "ask_…" }
+        status: { type: string, enum: [waiting, answered, escalated, expired, closed] }
+        answer: { type: string, description: "The brain's answer, cut at 8,000 characters" }
+        message:
+          type: string
+          description: >
+            What the worker reads: the answer; for escalated, that a person
+            must answer and to end the turn with DECISION NEEDED; for expired
+            or closed, to carry on or end the turn with DECISION NEEDED.
+        asked_at: { type: string, format: date-time }
+        deadline: { type: string, format: date-time }
+        asks_left: { type: integer, description: "Questions the worker may still ask this turn" }
 
     Capabilities:
       type: object

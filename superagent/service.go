@@ -233,6 +233,8 @@ type Service struct {
 
 	// dispatch keeps the helpers Tickets' workers started; see dispatch.go.
 	dispatch dispatcher
+	// workerAsks wakes workers waiting on their questions; see worker_ask.go.
+	workerAsks workerAsks
 
 	// deliveryMu makes each unprompted message under an agent's delivery
 	// rules one step; it is never taken while mu is held. chatActivity is
@@ -645,6 +647,11 @@ func (s *Service) routerFailed(ctx context.Context, agent core.SuperAgent, trigg
 		s.relayDailyFacts(ctx, agent, trigger)
 		return
 	}
+	if trigger.Kind == core.SuperAgentTriggerWorkerAsk {
+		s.finishTrigger(ctx, trigger, core.SuperAgentDispositionFailed, "router failed: "+cause.Error()+"; told the worker there is no answer", trigger.TicketID)
+		s.failWorkerAsk(trigger)
+		return
+	}
 	if trigger.Kind == core.SuperAgentTriggerTimer || trigger.Kind == core.SuperAgentTriggerSupervision || trigger.Kind == core.SuperAgentTriggerPlan || trigger.Kind == core.SuperAgentTriggerReportFeedback {
 		// Nobody is waiting for an answer to a follow-up or a supervision
 		// signal, and either is for the router, not for a worker or a person.
@@ -820,6 +827,13 @@ func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger 
 				return err
 			}
 			counts.cancel(timer.ID)
+		case actionAnswer:
+			if strings.TrimSpace(action.TicketID) == "" && trigger.Kind == core.SuperAgentTriggerWorkerAsk {
+				continue
+			}
+			if _, err := resolve(action.TicketID); err != nil {
+				return err
+			}
 		case actionReview:
 			if err := s.preflightReview(ctx, agent, trigger, action, reviewed); err != nil {
 				return err
@@ -872,8 +886,14 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 		}
 		return id
 	}
-	var accepted, attached, stopped, posted, reviewed, planned bool
+	var accepted, attached, stopped, posted, reviewed, planned, answered bool
 	var ticketIDs, started, problems, reasons, notices []string
+	if trigger.Kind == core.SuperAgentTriggerWorkerAsk {
+		// The reply is the worker's answer, never sent to the thread.
+		var notes []string
+		decision, notes = s.takeWorkerAnswer(ctx, agent, trigger, decision)
+		reasons, answered = append(reasons, notes...), true
+	}
 	if decision.Reason != "" {
 		reasons = append(reasons, decision.Reason)
 	}
@@ -1019,6 +1039,12 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 					reasons = append(reasons, "proposed plan "+plan.ID+" for approval")
 				}
 			}
+		case actionAnswer:
+			var note string
+			if note, err = s.answerWorkerAsk(ctx, agent, trigger, resolve(action.TicketID), "", action.Text, action.Escalate); err == nil {
+				answered = true
+				reasons = append(reasons, note)
+			}
 		case actionReview:
 			id := strings.TrimSpace(action.TicketID)
 			var outcome reviewOutcome
@@ -1076,7 +1102,7 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 		disposition = core.SuperAgentDispositionFollowUp
 	case stopped:
 		disposition = core.SuperAgentDispositionStopped
-	case reply != "" || posted || reviewed || planned:
+	case reply != "" || posted || reviewed || planned || answered:
 		disposition = core.SuperAgentDispositionAnswered
 	case len(problems) > 0:
 		disposition = core.SuperAgentDispositionFailed
@@ -1376,6 +1402,7 @@ func (s *Service) goTurn(agentID, ticketID string, cancel context.CancelFunc, ru
 			s.mu.Unlock()
 			cancel()
 			s.endHelpers(ticketID)
+			s.endWorkerAsks(ticketID)
 			s.notify()
 		}()
 		run()

@@ -62,6 +62,12 @@ const SuperAgentTriggerPlan = "plan"
 // agent's own report thread, and its answer goes to the report's place.
 const SuperAgentTriggerDailyReport = "daily_report"
 
+// SuperAgentTriggerWorkerAsk tells the brain that a Ticket's worker asked it
+// a question in the middle of its turn and waits for the answer. It comes from
+// AgentMux, on the Ticket's thread, and the brain's reply goes to the worker,
+// not to the thread.
+const SuperAgentTriggerWorkerAsk = "worker_ask"
+
 // SuperAgentDailyReportThread is the thread every daily report of an agent
 // is written on, so the brain sees its earlier reports there.
 const SuperAgentDailyReportThread = "report:daily"
@@ -543,6 +549,9 @@ type SuperAgentTicket struct {
 	// given for that; empty when the agent did not allow dispatch.
 	Helpers     []SuperAgentHelper `json:"helpers,omitempty"`
 	DispatchKey string             `json:"dispatch_key,omitempty"`
+	// WorkerAsks are the questions the Ticket's worker asked the brain in
+	// the middle of a turn, oldest first; see SuperAgentWorkerAsk.
+	WorkerAsks []SuperAgentWorkerAsk `json:"worker_asks,omitempty"`
 
 	// Turn is the running turn of a Ticket whose worker keeps it going
 	// without this AgentMux process, so a restart rejoins it instead of
@@ -619,6 +628,32 @@ type SuperAgentHelper struct {
 	CreatedAt  time.Time `json:"created_at"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
 }
+
+// SuperAgentWorkerAsk is one question a Ticket's worker asked the brain
+// while its turn ran (amux ask). The worker waits until Deadline for Answer.
+// Status is waiting, answered, escalated (a person must answer, and the
+// worker was told to end its turn), expired (nobody answered in time), or
+// closed (the turn ended first). TurnStart names the turn it was asked in.
+type SuperAgentWorkerAsk struct {
+	ID         string    `json:"id"`
+	Question   string    `json:"question"`
+	Status     string    `json:"status"`
+	Answer     string    `json:"answer,omitempty"`
+	TriggerID  string    `json:"trigger_id,omitempty"`
+	AskedAt    time.Time `json:"asked_at"`
+	Deadline   time.Time `json:"deadline"`
+	AnsweredAt time.Time `json:"answered_at,omitzero"`
+	TurnStart  time.Time `json:"turn_start,omitzero"`
+}
+
+// Worker ask states.
+const (
+	SuperAgentWorkerAskWaiting   = "waiting"
+	SuperAgentWorkerAskAnswered  = "answered"
+	SuperAgentWorkerAskEscalated = "escalated"
+	SuperAgentWorkerAskExpired   = "expired"
+	SuperAgentWorkerAskClosed    = "closed"
+)
 
 // Helper states.
 const (

@@ -58,6 +58,9 @@ var authOpenPaths = map[string]bool{
 	// (superagent_dispatch.go).
 	"/api/v1/super-agents/dispatch/start": true,
 	"/api/v1/super-agents/dispatch/read":  true,
+	// and so do their questions to the brain (superagent_worker_ask.go).
+	"/api/v1/super-agents/ask/start": true,
+	"/api/v1/super-agents/ask/read":  true,
 }
 
 func (s *Server) registerAccountRoutes() {

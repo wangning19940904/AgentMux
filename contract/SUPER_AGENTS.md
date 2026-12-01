@@ -93,7 +93,8 @@ When no available worker can do the work, the router tells the sender. An action
   and withdraw a wake-up; see [Follow-ups](#follow-ups). An `accept` may say where it
   may run (`machine_policy`, see [Placement](#placement)), and `plan` proposes several
   Tickets for the requester's approval; see
-  [Plans](#plans-cost-tiers-and-remembered-approvals). `reason` goes to the audit
+  [Plans](#plans-cost-tiers-and-remembered-approvals). `answer` answers a question a
+  worker asked mid-turn; see [Worker questions](#worker-questions). `reason` goes to the audit
   log. A JSON-only answer in the form routers used before is still read as an action.
 - **Memory** is files in `memory/`, indexed by `memory/MEMORY.md`, which the router
   keeps. A read-only router can read it but not change it.
@@ -601,10 +602,11 @@ Optional, and off unless the agent's `dispatch` setting is on. A worker running 
 may then hand a self-contained sub-task to another of the agent's workers, a **helper**,
 and read its result, so the brain is not the only thing that can split work.
 
-- **Being told.** When the setting is on, a new Ticket gets a dispatch token, and its
+- **Being told.** A new Ticket whose worker can reach this machine gets a token (also
+  used for [worker questions](#worker-questions)). When the setting is on, its
   worker's first input ends with a `HELPERS` paragraph: the two calls with the token,
   the workers it may name and the limits below. When it is off, the input says nothing
-  of them and no token exists. The paragraph is fixed text, not a prompt part. A worker on
+  of them and the token is refused for helpers (`403`). The paragraph is fixed text, not a prompt part. A worker on
   another machine is offered helpers only when this machine has a hub to reach it through.
 - **Starting one.** `amux dispatch start --token <token> --worker <id> --title "…"
   --instructions "…"` (or `--instructions-file`, `--runtime <framework>` for
@@ -648,6 +650,46 @@ The host enforces, whatever the worker asks for:
 - **Not yet:** a worker on a machine reached only over SSH cannot reach the agent's
   machine, so it is not offered helpers. After a hub failover, a Ticket on the old
   primary is no longer `hub` to the new one.
+
+## Worker questions
+
+A worker that needs an answer it cannot find itself asks the brain without ending its
+turn. Before this, a worker could only end its turn with `DECISION NEEDED:`.
+
+- **Being told.** Every Ticket whose worker can reach this machine (a local worker when
+  this machine knows its own address or `amux` command; a remote one when this machine
+  has a hub) gets a token, and its first input carries an `ASK THE ROUTER` paragraph:
+  `amux ask --token <token> "<question>"` (or the two `curl` calls). The built-in worker
+  brief tells workers to use it before ending a turn with `DECISION NEEDED`.
+- **Asking.** `amux ask` records the question on the Ticket (`worker_asks`: `id`,
+  `question`, `status`, `answer`, `asked_at`, `deadline`, `answered_at`, `trigger_id`,
+  `turn_start`) and wakes the brain with a `worker_ask` event on the Ticket's thread.
+  It waits 10 minutes, or `--wait` up to 30m, and prints the answer, or what to do
+  without one.
+- **The brain's turn.** Its reply to a `worker_ask` event is the answer, given to the
+  worker and never sent to the thread. An `answer` action does the same explicitly:
+  `{"action":"answer","ticket_id":"tkt_…","text":"…"}`, from any event. When a person
+  must decide, the brain asks them with `post` (remembered as a question it asked, so
+  the person's answer comes back under QUESTIONS YOU ASKED HERE) and adds
+  `"escalate": true`: the worker is told to finish what does not depend on it and end
+  its turn with `DECISION NEEDED`. An empty reply tells the worker there is no answer.
+- **States.** `waiting`, `answered`, `escalated`, `expired` (no answer by the deadline,
+  an empty answer, or the brain failed), `closed` (the turn ended first). An answer that
+  comes after the worker stopped waiting reaches the Ticket as a note, like `attach`.
+- **The route.** `POST /api/v1/super-agents/ask/start` and `/read`, with the token in the
+  body, passed up the hub link like [helpers](#helpers) (`/uplink/v1/ask/start`, `/read`).
+
+| Limit | Where |
+| --- | --- |
+| The token is the Ticket's own | Every call (`401`) |
+| The Ticket's turn is running | Start (`409`) |
+| One question waits at a time | Start (`409`) |
+| At most 3 questions in one turn | Start (`429`) |
+| A question is at most 4,000 characters; an answer is cut at 8,000 | Start (`400`) |
+| The worker waits at most 30 minutes; a read waits at most 30 seconds per call | Deadline kept on the question |
+
+A worker waiting on a question counts as making progress, so [supervision](#supervision)
+does not call it stalled.
 
 ## What the host enforces
 
@@ -1253,6 +1295,7 @@ These routes are for Console administrators and are closed to member accounts.
 | `POST /api/v1/super-agents/plans/decline` | Beta. `{agent_id, plan_id, note}`: decline a pending plan and tell the brain |
 | `GET`, `DELETE /api/v1/super-agents/trust?agent_id=[&requester=]` | Beta. List remembered approvals, or revoke a requester's |
 | `POST /api/v1/super-agents/dispatch/start`, `/read` | A Ticket's worker starts and reads [helpers](#helpers). Not for the Console: the Ticket's token is the credential. |
+| `POST /api/v1/super-agents/ask/start`, `/read` | A Ticket's worker asks its brain a [question](#worker-questions) and reads the answer. Not for the Console: the Ticket's token is the credential. |
 
 ## DeepSeek Harness runtime
 

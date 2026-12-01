@@ -175,6 +175,9 @@ func (s *Service) ticketConditions(ctx context.Context, ticket core.SuperAgentTi
 	if latest.at.After(progress) {
 		progress = latest.at
 	}
+	if asked := askProgress(ticket, now); asked.After(progress) {
+		progress = asked
+	}
 	if progress.IsZero() {
 		progress = ticket.UpdatedAt
 	}

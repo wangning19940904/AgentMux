@@ -79,6 +79,9 @@ type routerAction struct {
 	Verdict string                       `json:"verdict,omitempty"`
 	Checks  []core.SuperAgentReviewCheck `json:"checks,omitempty"`
 	Reason  string                       `json:"reason,omitempty"`
+	// Escalate marks an answer to a worker's question that a person must
+	// give instead; see worker_ask.go.
+	Escalate bool `json:"escalate,omitempty"`
 
 	// Tickets are a plan's proposed Tickets, each with an accept's fields.
 	Tickets []routerAction `json:"tickets,omitempty"`
@@ -398,9 +401,13 @@ func validateDecision(decision routerDecision) error {
 			if err := checkReport(action); err != nil {
 				return err
 			}
+		case actionAnswer:
+			if strings.TrimSpace(action.Text) == "" && !action.Escalate {
+				return errors.New("an answer action needs text")
+			}
 		case actionNotify:
 		default:
-			return fmt.Errorf("unknown action %q; use accept, attach, stop, link, post, follow_up, cancel_timer, review, plan, report or notify", action.Action)
+			return fmt.Errorf("unknown action %q; use accept, attach, stop, link, post, follow_up, cancel_timer, review, plan, report, answer or notify", action.Action)
 		}
 	}
 	return nil
@@ -647,7 +654,7 @@ func workerAssignment(agent core.SuperAgent, trigger core.SuperAgentTrigger, act
 // fromAgentMux reports whether an event is AgentMux's own news about a Ticket,
 // which the router passes on to a worker only as its own note.
 func fromAgentMux(trigger core.SuperAgentTrigger) bool {
-	return trigger.Kind == core.SuperAgentTriggerTicketUpdate || trigger.Kind == core.SuperAgentTriggerSupervision || trigger.Kind == core.SuperAgentTriggerPlan
+	return trigger.Kind == core.SuperAgentTriggerTicketUpdate || trigger.Kind == core.SuperAgentTriggerSupervision || trigger.Kind == core.SuperAgentTriggerPlan || trigger.Kind == core.SuperAgentTriggerWorkerAsk
 }
 
 // workerFollowUp delivers an event to a Ticket's worker, with the router's
