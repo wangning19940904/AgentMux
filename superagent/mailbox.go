@@ -35,6 +35,14 @@ type Mailbox interface {
 type mailReply struct {
 	MailTo   string `json:"mail_to"`
 	MailFrom string `json:"mail_from"`
+	// Room is set on the reply to a room turn: it goes back to the room,
+	// not to MailTo (roomMailbox).
+	Room *core.MailRoomTurn `json:"room,omitempty"`
+}
+
+// roomMailbox is the part of the mailbox that takes replies to room turns.
+type roomMailbox interface {
+	ReplyToRoom(ctx context.Context, from string, turn core.MailRoomTurn, text string) error
 }
 
 // SetMailbox connects the mailbox. Without one, agents have no direct
@@ -84,6 +92,12 @@ func (s *Service) ReceiveMail(ctx context.Context, agentID string, message core.
 		Text: truncateRunes(message.Text, maxTriggerRunes), Reply: reply,
 		Disposition: core.SuperAgentDispositionPending, ReceivedAt: now, UpdatedAt: now,
 		External: message.Origin,
+	}
+	if message.Room != nil {
+		// A room turn: one conversation per agent per room, and the turn id
+		// records it once however often it is delivered.
+		reply, _ = json.Marshal(mailReply{MailTo: message.From, MailFrom: agentAddress(agent.ID), Room: message.Room})
+		trigger.Reply, trigger.DedupeKey, trigger.ThreadKey = reply, "room:"+message.Room.TurnID, "room:"+message.Room.RoomID
 	}
 	if _, err := s.store.InsertSuperAgentTrigger(ctx, trigger); err != nil {
 		return err
@@ -156,6 +170,17 @@ func (s *Service) sendMail(ctx context.Context, target []byte, text string) erro
 	box := s.mailService()
 	if box == nil || reply.MailTo == "" || reply.MailFrom == "" {
 		return fmt.Errorf("direct messages are not available on this machine")
+	}
+	if reply.Room != nil {
+		rooms, ok := box.(roomMailbox)
+		if !ok {
+			return fmt.Errorf("rooms are not available on this machine")
+		}
+		err := rooms.ReplyToRoom(ctx, reply.MailFrom, *reply.Room, truncateRunes(text, mailbox.MaxMessageRunes))
+		if err != nil && ctx.Err() == nil {
+			s.log.Warn("room reply was not posted", "from", reply.MailFrom, "room", reply.Room.RoomID, "err", err)
+		}
+		return err
 	}
 	_, err := box.Send(ctx, reply.MailFrom, reply.MailTo, truncateRunes(text, mailbox.MaxMessageRunes))
 	if err != nil && ctx.Err() == nil {

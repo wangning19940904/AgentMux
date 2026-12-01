@@ -168,6 +168,7 @@ type Service struct {
 	peers   Peers
 	notify  func(ctx context.Context, login string, message core.MailMessage)
 	policy  *Policy
+	rooms   *Rooms
 	remote  map[string]remoteDirectory
 }
 
@@ -458,6 +459,9 @@ func (s *Service) AcceptFromDevice(ctx context.Context, deviceID string, message
 	from, ok := core.ParseMailAddress(message.From)
 	if !ok || from.Kind != core.MailPartyAgent || from.Machine != deviceID {
 		return Refuse("a machine sends messages only for its own agents")
+	}
+	if message.Room != nil {
+		return s.acceptRoomReply(ctx, from.String(), message)
 	}
 	to, ok := core.ParseMailAddress(message.To)
 	if !ok {
