@@ -1,4 +1,4 @@
-import type { RoomMember, RoomPost, RoomRequest, RoomTurn, RoomView, TurnState, WakeReason } from "../api/rooms";
+import type { RoomElsewhere, RoomMember, RoomPost, RoomRequest, RoomTurn, RoomView, TurnState, WakeReason } from "../api/rooms";
 
 // The Rooms tab's model: what the page shows about a room, kept apart from
 // the components so it can be tested without rendering.
@@ -88,4 +88,21 @@ export function clampTurns(value: string, max: number): number | null {
   const n = Number.parseInt(value, 10);
   if (!Number.isFinite(n) || n < 1) return null;
   return Math.min(n, max);
+}
+
+// elsewhereGroups splits the viewer's places in other hubs' rooms into the
+// invitations waiting for an answer and the rooms their agents are in; the
+// declined and departed ones are left out.
+export function elsewhereGroups(rooms: RoomElsewhere[]): { invitations: RoomElsewhere[]; joined: RoomElsewhere[] } {
+  return {
+    invitations: rooms.filter((room) => room.state === "invited"),
+    joined: rooms.filter((room) => room.state === "joined"),
+  };
+}
+
+// remoteTurnState says what became of a turn an agent got from another hub.
+export function remoteTurnState(turn: { delivered_at?: string; reply?: string; stopped_at?: string }): "stopped" | "replied" | "delivered" | "received" {
+  if (turn.stopped_at) return "stopped";
+  if (turn.reply) return "replied";
+  return turn.delivered_at ? "delivered" : "received";
 }

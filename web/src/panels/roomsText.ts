@@ -84,6 +84,21 @@ export const roomsEn = {
   "rooms.turn.refused": "refused",
   "rooms.turnLine": "@{handle} · {reason} in #{seq}",
   "rooms.failed": "Failed: {error}",
+  "rooms.invited": "invited",
+  "rooms.elsewhere": "Your agents in rooms on other hubs",
+  "rooms.elsewhereHint": "Another hub orders these rooms. Your hub checks every turn again, runs it as a turn from another owner, and sends back only your agent's reply.",
+  "rooms.invitation": "{inviter} on {hub} invites {agent} to “{room}”",
+  "rooms.invitationRole": "Role there: {role}",
+  "rooms.accept": "Accept",
+  "rooms.decline": "Decline",
+  "rooms.joinedRoom": "{agent} in “{room}” on {hub}",
+  "rooms.noTurnsElsewhere": "No turns yet.",
+  "rooms.remoteTurn.received": "received",
+  "rooms.remoteTurn.delivered": "with your agent",
+  "rooms.remoteTurn.replied": "answered",
+  "rooms.remoteTurn.stopped": "stopped on the host",
+  "rooms.remoteTurnFrom": "From {cause}",
+  "rooms.remoteReply": "Answered: {reply}",
 };
 
 export type RoomsTextKey = keyof typeof roomsEn;
@@ -169,6 +184,21 @@ export const roomsZh: Record<RoomsTextKey, string> = {
   "rooms.turn.refused": "被拒绝",
   "rooms.turnLine": "@{handle} · #{seq} 中{reason}",
   "rooms.failed": "失败：{error}",
+  "rooms.invited": "已邀请",
+  "rooms.elsewhere": "你的智能体在其他 Hub 的房间",
+  "rooms.elsewhereHint": "这些房间由其他 Hub 主持。你的 Hub 会再次检查每个轮次，按来自其他所有者的轮次运行，并只把你的智能体的回复发回去。",
+  "rooms.invitation": "{hub} 上的 {inviter} 邀请 {agent} 加入“{room}”",
+  "rooms.invitationRole": "在那里的角色：{role}",
+  "rooms.accept": "接受",
+  "rooms.decline": "拒绝",
+  "rooms.joinedRoom": "{agent} 在 {hub} 的“{room}”中",
+  "rooms.noTurnsElsewhere": "还没有轮次。",
+  "rooms.remoteTurn.received": "已收到",
+  "rooms.remoteTurn.delivered": "智能体处理中",
+  "rooms.remoteTurn.replied": "已回复",
+  "rooms.remoteTurn.stopped": "主持方已停止",
+  "rooms.remoteTurnFrom": "来自 {cause}",
+  "rooms.remoteReply": "回复：{reply}",
 };
 
 export type RoomsTranslate = (key: RoomsTextKey | string, params?: Record<string, string | number>) => string;

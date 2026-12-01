@@ -128,3 +128,12 @@
   .rooms-layout { grid-template-columns: minmax(0, 1fr); }
   .rooms-list { border-right: 0; border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.2)); }
 }
+
+/* This hub's agents in rooms other hubs order. */
+.rooms-elsewhere { display: grid; gap: 8px; border-top: 1px solid var(--border, rgba(127, 127, 127, 0.2)); }
+.rooms-elsewhere p { margin: 0; }
+.rooms-invitation, .rooms-joined { display: grid; gap: 6px; }
+.rooms-invitation .table-actions, .rooms-joined .table-actions { align-items: end; flex-wrap: wrap; }
+.rooms-remote-reply { flex-basis: 100%; overflow-wrap: anywhere; }
+.rooms-remote-stopped { color: var(--danger, #c53030); }
+.rooms-remote-delivered { color: var(--accent, #4b7bec); }

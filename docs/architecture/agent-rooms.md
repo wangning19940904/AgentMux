@@ -461,6 +461,9 @@ the host.
 | `GET /rooms/{id}/decisions` | The decision log |
 | `POST /rooms/{id}/decisions` | Record `{text, seq}` |
 | `GET /rooms/{id}/turns` | Recent turns and their states |
+| `GET /rooms/elsewhere` | On a member hub: the caller's agents' invitations and memberships in other hubs' rooms, with their turns |
+| `POST /rooms/elsewhere/{id}/accept` (`{grant}`), `POST /rooms/elsewhere/{id}/decline` | Answer an invitation |
+| `PUT /rooms/elsewhere/{id}` (`{grant}`), `POST /rooms/elsewhere/{id}/leave` | Change the grant, or leave |
 
 No agent and no peer hub reaches these routes.
 
@@ -472,11 +475,14 @@ No agent and no peer hub reaches these routes.
 | --- | --- |
 | Types | `core/network_rooms.go`; `core.MailMessage.Room` |
 | Storage, migration 60 | `store/network_rooms.go` |
+| Member hub's storage, migration 61 | `store/network_rooms_remote.go` |
+| Room envelopes | `network/room_envelopes.go` (`Peering.SendRoom`, `QueueRoom`, the `RoomEnvelopes` seam); one hook in `network/envelope.go` (`act`) and a field in `network/peer.go` |
+| Agents of other hubs, both sides | `mailbox/room_remote.go` |
 | Service, wake logic, mentions, turn body, dispatcher, digest | `mailbox/room.go`, `mailbox/room_wake.go`, `mailbox/room_turn.go`, `mailbox/room_mentions.go` |
 | Turn transport | `mailbox/room_transport.go`; small hooks in `mailbox/service.go` (`AcceptFromDevice`) and `superagent/mailbox.go` (`ReceiveMail`, `sendMail`) |
 | API | `server/network_rooms.go` |
 | Router prompt | one paragraph in `defaultRouterColleagues` |
-| Console | `web/src/panels/NetworkRooms.tsx`, `web/src/api/rooms.ts` |
+| Console | `web/src/panels/NetworkRooms.tsx` (with the Elsewhere section), `web/src/api/rooms.ts` |
 
 ## 12. Open decisions
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RoomMember, RoomPost, RoomRequest, RoomTurn } from "../api/rooms";
 import {
   activeMembers, canEditRole, canRemove, canSetGrant, clampTurns, defaultChoices, memberIndex, postAuthor,
-  roomStatus, stoppableRequest, turnCounts, wakeLines,
+  elsewhereGroups, remoteTurnState, roomStatus, stoppableRequest, turnCounts, wakeLines,
 } from "./roomsModel";
 import { roomsEn, roomsZh, translateRooms } from "./roomsText";
 
@@ -88,5 +88,19 @@ describe("rooms model", () => {
     expect(Object.keys(roomsZh).sort()).toEqual(Object.keys(roomsEn).sort());
     expect(translateRooms("en", "rooms.liveRequest", { seq: 3, turns: 2, max: 8 })).toBe("Request #3: 2 of 8 turns");
     expect(translateRooms("zh", "rooms.status.running", { count: 2 })).toBe("2 个进行中的请求");
+  });
+
+  it("splits places in other hubs' rooms and says what became of their turns", () => {
+    const place = (id: string, state: "invited" | "joined" | "declined" | "left") => ({
+      id, host_hub: "hx", room_id: "r", room_name: "R", card_id: "c", handle: "h", agent_address: "agent:a", inviter_card: "agent:p@hx",
+      grant: "ask" as const, state, created_at: "", updated_at: "", turns: [],
+    });
+    const groups = elsewhereGroups([place("1", "invited"), place("2", "joined"), place("3", "declined"), place("4", "left")]);
+    expect(groups.invitations.map((p) => p.id)).toEqual(["1"]);
+    expect(groups.joined.map((p) => p.id)).toEqual(["2"]);
+    expect(remoteTurnState({})).toBe("received");
+    expect(remoteTurnState({ delivered_at: "x" })).toBe("delivered");
+    expect(remoteTurnState({ delivered_at: "x", reply: "ok" })).toBe("replied");
+    expect(remoteTurnState({ delivered_at: "x", reply: "ok", stopped_at: "y" })).toBe("stopped");
   });
 });

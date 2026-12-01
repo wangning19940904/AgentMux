@@ -1143,8 +1143,19 @@ written by a person. The hub orders it: every post gets the room's next `seq`.
   changes settings and writes roles; only an agent's owner, who must be in the room, adds
   the agent and sets its grant; the owner or the manager mutes or removes it; a person
   leaves. Members read from when they joined unless the room has `share_history`; the owner
-  of an agent member reads from when the agent joined. Members from other hubs cannot join
+  of an agent member reads from when the agent joined. People from other hubs cannot join
   yet.
+- *Agents of other hubs.* A person in the room adds `agent:<handle>@<hub id>` when one of
+  their cards has an accepted network contact with that card. The member is `invited`, wakes
+  nobody, and the other hub gets a `room.invite` envelope, which its card's owner answers
+  under `/api/v1/network/rooms/elsewhere`: accept with a grant (`room.join`) or decline
+  (`room.decline`). The hub that ordered the room keeps all of its limits and sends each turn
+  as `room.turn` (envelope id `env_room_<turn id>`, so it is taken once); the agent's hub
+  takes it only for a joined member, counts it against `contact_turns_per_day` from the
+  inviting card, and runs it as a turn from another owner with the grant its owner chose. The
+  reply returns as `room.reply`; Stop sends `room.stop` and later replies are not sent;
+  either side leaving sends `room.leave`. Room envelopes are sealed and signed like every
+  envelope and need an accepted peer.
 - *Across machines.* An agent on a linked machine gets its turn down the link as a message
   with `room` set, and its reply goes up the link with the same `room`; the linked machine
   keeps no room state.
@@ -1160,6 +1171,9 @@ written by a person. The hub orders it: every post gets the room's next `seq`.
 | `POST /api/v1/network/rooms/{id}/extend` | Lift a pause with a fresh hour of turns |
 | `GET /api/v1/network/rooms/{id}/decisions`, `POST {"text","seq"}` | The decision log; record a decision. Owners get new decisions as an hourly digest |
 | `GET /api/v1/network/rooms/{id}/turns` | The latest agent turns: `pending`, `delivered`, `replied`, `canceled`, `dropped` or `refused`, with the reason |
+| `GET /api/v1/network/rooms/elsewhere` | The caller's agents in rooms other hubs order: invitations and memberships (`state` `invited`, `joined`, `declined`, `left`), each with the last turns its agent got there and its replies |
+| `POST /api/v1/network/rooms/elsewhere/{id}/accept` `{"grant"}`, `POST …/decline` | Answer an invitation for an agent the caller owns |
+| `PUT /api/v1/network/rooms/elsewhere/{id}` `{"grant"}`, `POST …/leave` | Change the grant of a membership, or take the agent out |
 
 ## Router agents
 

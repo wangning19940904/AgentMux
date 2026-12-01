@@ -8,7 +8,7 @@ import type { MailParty } from "./mailbox";
 export type ReplyMode = "default" | "all" | "mentions";
 export const REPLY_MODES: ReplyMode[] = ["default", "mentions", "all"];
 export type RoomGrant = "ask" | "delegate";
-export type MemberState = "active" | "muted" | "left";
+export type MemberState = "active" | "muted" | "left" | "invited";
 export type PostKind = "post" | "reply" | "notice" | "decision";
 export type WakeReason = "mention" | "everyone" | "default" | "all" | "handoff";
 export type TurnState = "pending" | "delivered" | "replied" | "canceled" | "dropped" | "refused";
@@ -139,6 +139,43 @@ export type RoomSettings = Partial<{
 
 export type MemberChange = Partial<{ role: string; grant: RoomGrant; muted: boolean }>;
 
+// mailbox.RoomElsewhere: on this hub, one of the viewer's agents in a room
+// another hub orders (core.RoomRemote), with the turns it got there.
+export type RoomElsewhere = {
+  id: string;
+  host_hub: string;
+  host_name?: string;
+  room_id: string;
+  room_name: string;
+  description?: string;
+  card_id: string;
+  handle: string;
+  agent_address: string;
+  agent_name?: string;
+  inviter_name?: string;
+  inviter_card: string;
+  role?: string;
+  grant: RoomGrant;
+  state: "invited" | "joined" | "declined" | "left";
+  created_at: string;
+  updated_at: string;
+  turns: RemoteTurn[];
+};
+
+// core.RoomRemoteTurn
+export type RemoteTurn = {
+  turn_id: string;
+  remote_id: string;
+  request_id: string;
+  cause_name?: string;
+  text: string;
+  received_at: string;
+  delivered_at?: string;
+  reply?: string;
+  replied_at?: string;
+  stopped_at?: string;
+};
+
 const HEADERS = { "X-AgentMux-Console": "1" } as const;
 const BASE = "/api/v1/network/rooms";
 
@@ -188,6 +225,14 @@ export const roomsAPI = {
     call<{ decisions: RoomDecision[] | null }>("GET", `${BASE}/${id(roomID)}/decisions`).then((body) => list(body.decisions)),
   decide: (roomID: string, text: string, seq = 0) => call<RoomDecision>("POST", `${BASE}/${id(roomID)}/decisions`, { text, seq }),
   turns: (roomID: string) => call<{ turns: RoomTurn[] | null }>("GET", `${BASE}/${id(roomID)}/turns`).then((body) => list(body.turns)),
+
+  // The viewer's agents in rooms other hubs order.
+  elsewhere: () => call<{ rooms: RoomElsewhere[] | null }>("GET", `${BASE}/elsewhere`)
+    .then((body) => list(body.rooms).map((room) => ({ ...room, turns: list(room.turns) }))),
+  answer: (remoteID: string, accept: boolean, grant: RoomGrant = "ask") =>
+    call<RoomElsewhere>("POST", `${BASE}/elsewhere/${id(remoteID)}/${accept ? "accept" : "decline"}`, accept ? { grant } : {}),
+  setElsewhereGrant: (remoteID: string, grant: RoomGrant) => call<RoomElsewhere>("PUT", `${BASE}/elsewhere/${id(remoteID)}`, { grant }),
+  leaveElsewhere: (remoteID: string) => call<RoomElsewhere>("POST", `${BASE}/elsewhere/${id(remoteID)}/leave`, {}),
 };
 
 export type RoomsAPI = typeof roomsAPI;

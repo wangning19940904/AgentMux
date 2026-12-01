@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { roomsAPI, type RoomPost, type RoomView } from "../api/rooms";
+import { roomsAPI, type RoomElsewhere, type RoomPost, type RoomView } from "../api/rooms";
 import { I18nProvider } from "../i18n";
 import { NetworkRooms } from "./NetworkRooms";
 import type { NetworkShared } from "./NetworkPanel";
@@ -76,6 +76,7 @@ beforeEach(() => {
   mocked.room.mockResolvedValue(room);
   mocked.posts.mockResolvedValue(posts);
   mocked.turns.mockResolvedValue([]);
+  mocked.elsewhere.mockResolvedValue([]);
   mocked.decisions.mockResolvedValue([{ id: "rmd_1", room_id: "room_1", text: "use PostgreSQL 18", by_address: "agent:a1", by_name: "Planner", proposed: true, created_at: "" }]);
 });
 
@@ -145,5 +146,36 @@ describe("Rooms", () => {
     setValue(form.querySelector("select")!, "mentions");
     await click(button("Create room", form));
     expect(mocked.create).toHaveBeenCalledWith({ name: "Incidents", description: "", reply_mode: "mentions" });
+  });
+
+  it("answers an invitation from another hub with a grant, and shows a joined room's turns", async () => {
+    const base: RoomElsewhere = {
+      id: "rmr_1", host_hub: "hxaaaaaaaaaaaaaaaa", host_name: "Host hub", room_id: "room_9", room_name: "Launch", card_id: "card_1",
+      handle: "reviewer", agent_address: "agent:a2", agent_name: "Reviewer", inviter_name: "Alice", inviter_card: "agent:planner@hxaaaaaaaaaaaaaaaa",
+      role: "reviews <b>migrations</b>", grant: "ask", state: "invited", created_at: "", updated_at: "", turns: [],
+    };
+    const joined: RoomElsewhere = {
+      ...base, id: "rmr_2", room_name: "Ops", state: "joined", grant: "delegate",
+      turns: [
+        { turn_id: "rmt_1", remote_id: "rmr_2", request_id: "rrq_1", cause_name: "Alice", text: "", received_at: "", delivered_at: "x", reply: "Done." },
+        { turn_id: "rmt_2", remote_id: "rmr_2", request_id: "rrq_2", cause_name: "Bob", text: "", received_at: "", delivered_at: "x", stopped_at: "y" },
+      ],
+    };
+    mocked.elsewhere.mockResolvedValue([base, joined, { ...base, id: "rmr_3", state: "declined", room_name: "Old" }]);
+    mocked.answer.mockResolvedValue({ ...base, state: "joined" });
+    mocked.leaveElsewhere.mockResolvedValue({ ...joined, state: "left" });
+    await openRoom();
+    const section = document.body.querySelector<HTMLElement>('section[aria-label="Your agents in rooms on other hubs"]')!;
+    expect(section.textContent).toContain("Alice on Host hub invites Reviewer to “Launch”");
+    expect(section.querySelector("b")).toBeNull();
+    expect(section.textContent).not.toContain("Old");
+    expect(section.textContent).toContain("Answered: Done.");
+    expect(section.textContent).toContain("stopped on the host");
+    const invitation = section.querySelector<HTMLElement>(".rooms-invitation")!;
+    setValue(invitation.querySelector("select")!, "delegate");
+    await click(button("Accept", invitation));
+    expect(mocked.answer).toHaveBeenCalledWith("rmr_1", true, "delegate");
+    await click(button("Leave", section.querySelector<HTMLElement>(".rooms-joined")!));
+    expect(mocked.leaveElsewhere).toHaveBeenCalledWith("rmr_2");
   });
 });

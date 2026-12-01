@@ -2,7 +2,7 @@ import { CircleStop, DoorOpen, Gavel, Play, Plus, Send } from "lucide-react";
 import { useCallback, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   REPLY_MODES, roomsAPI,
-  type ReplyMode, type RoomDecision, type RoomGrant, type RoomMember, type RoomPost, type RoomTurn, type RoomView,
+  type ReplyMode, type RoomDecision, type RoomElsewhere, type RoomGrant, type RoomMember, type RoomPost, type RoomTurn, type RoomView,
 } from "../api/rooms";
 import { usePolling } from "../hooks/usePolling";
 import { useAsync } from "../useAsync";
@@ -10,8 +10,8 @@ import type { NetworkShared } from "./NetworkPanel";
 import { errorText } from "./networkModel";
 import { useNetworkDates } from "./networkText";
 import {
-  activeMembers, canEditRole, canRemove, canSetGrant, clampTurns, defaultChoices, memberIndex,
-  postAuthor, roomStatus, stoppableRequest, wakeLines,
+  activeMembers, canEditRole, canRemove, canSetGrant, clampTurns, defaultChoices, elsewhereGroups, memberIndex,
+  postAuthor, remoteTurnState, roomStatus, stoppableRequest, wakeLines,
 } from "./roomsModel";
 import { useRoomsText } from "./roomsText";
 import "./NetworkRooms.css";
@@ -41,6 +41,7 @@ export function NetworkRooms(_props: { shared: NetworkShared }) {
         </div>
       </div>
       {rooms.error && <div className="surface-body"><div className="session-notice error" role="alert">{t("rooms.failed", { error: errorText(rooms.error) })}</div></div>}
+      <Elsewhere />
       <div className="rooms-layout">
         <div className="rooms-list">
           <NewRoom onCreated={async (room) => { await rooms.reload(); setOpenID(room.id); }} />
@@ -296,6 +297,7 @@ function MemberRow({ view, member, act }: { view: RoomView; member: RoomMember; 
         <span className="muted">{member.kind === "agent" ? t("rooms.agentOf", { owner: ownerName }) : t("rooms.person")}</span>
         {self && <span className="source-badge manual">{t("rooms.you")}</span>}
         {member.state === "muted" && <span className="source-badge">{t("rooms.muted")}</span>}
+        {member.state === "invited" && <span className="source-badge">{t("rooms.invited")}</span>}
         {member.id === view.default_member && <span className="source-badge">{t("rooms.defaultAgent")}</span>}
       </div>
       {member.description && member.kind === "agent" && <div className="muted rooms-member-about">{member.description}</div>}
@@ -426,6 +428,87 @@ function Turns({ view, turns }: { view: RoomView; turns: RoomTurn[] }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+// Elsewhere: on this hub, the viewer's agents in rooms other hubs order.
+// Invitations wait for the owner's answer and grant; a joined room shows the
+// turns the agent got there and what it answered.
+function Elsewhere() {
+  const t = useRoomsText();
+  const date = useNetworkDates();
+  const rooms = useAsync(() => roomsAPI.elsewhere(), []);
+  const [grants, setGrants] = useState<Record<string, RoomGrant>>({});
+  const [error, setError] = useState("");
+  usePolling(useCallback(() => void rooms.reload(), [rooms.reload]), POLL_INTERVAL_MS * 3);
+  const act = async (action: () => Promise<unknown>) => {
+    setError("");
+    try {
+      await action();
+      await rooms.reload();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+  const { invitations, joined } = elsewhereGroups(rooms.data ?? []);
+  if (invitations.length === 0 && joined.length === 0) return null;
+  const hubOf = (room: RoomElsewhere) => room.host_name || room.host_hub;
+  return (
+    <section className="surface-body rooms-elsewhere" aria-label={t("rooms.elsewhere")}>
+      <h3 className="network-group-title">{t("rooms.elsewhere")}</h3>
+      <p className="muted">{t("rooms.elsewhereHint")}</p>
+      {error && <div className="session-notice error" role="alert">{error}</div>}
+      {invitations.map((room) => (
+        <article key={room.id} className="rooms-card rooms-invitation">
+          <strong>{t("rooms.invitation", { inviter: room.inviter_name || room.inviter_card, hub: hubOf(room), agent: room.agent_name || room.handle, room: room.room_name })}</strong>
+          {room.description && <p className="muted">{room.description}</p>}
+          {room.role && <p>{t("rooms.invitationRole", { role: room.role })}</p>}
+          <div className="table-actions">
+            <label className="rooms-grant">{t("rooms.grant")}
+              <select value={grants[room.id] ?? "ask"} onChange={(e) => setGrants({ ...grants, [room.id]: e.target.value as RoomGrant })}>
+                <option value="ask">{t("rooms.grant.ask")}</option>
+                <option value="delegate">{t("rooms.grant.delegate")}</option>
+              </select>
+            </label>
+            <button type="button" className="primary-action" onClick={() => void act(() => roomsAPI.answer(room.id, true, grants[room.id] ?? "ask"))}>{t("rooms.accept")}</button>
+            <button type="button" className="ghost-action danger-action" onClick={() => void act(() => roomsAPI.answer(room.id, false))}>{t("rooms.decline")}</button>
+          </div>
+        </article>
+      ))}
+      {joined.map((room) => (
+        <article key={room.id} className="rooms-card rooms-joined">
+          <div className="rooms-member-head">
+            <strong>{t("rooms.joinedRoom", { agent: room.agent_name || room.handle, room: room.room_name, hub: hubOf(room) })}</strong>
+          </div>
+          {room.role && <p className="muted">{t("rooms.invitationRole", { role: room.role })}</p>}
+          <div className="table-actions">
+            <label className="rooms-grant">{t("rooms.grant")}
+              <select value={room.grant} onChange={(e) => void act(() => roomsAPI.setElsewhereGrant(room.id, e.target.value as RoomGrant))}>
+                <option value="ask">{t("rooms.grant.ask")}</option>
+                <option value="delegate">{t("rooms.grant.delegate")}</option>
+              </select>
+            </label>
+            <button type="button" className="ghost-action danger-action" onClick={() => void act(() => roomsAPI.leaveElsewhere(room.id))}>
+              <DoorOpen size={13} /> {t("rooms.leave")}
+            </button>
+          </div>
+          {room.turns.length === 0 ? <p className="muted">{t("rooms.noTurnsElsewhere")}</p> : (
+            <ul className="rooms-turns">
+              {room.turns.map((turn) => {
+                const state = remoteTurnState(turn);
+                return (
+                  <li key={turn.turn_id}>
+                    <span>{t("rooms.remoteTurnFrom", { cause: turn.cause_name || "—" })} · {date(turn.received_at)}</span>
+                    <span className={`rooms-turn rooms-remote-${state}`}>{t(`rooms.remoteTurn.${state}`)}</span>
+                    {turn.reply && <div className="muted rooms-remote-reply">{t("rooms.remoteReply", { reply: turn.reply })}</div>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </article>
+      ))}
     </section>
   );
 }
