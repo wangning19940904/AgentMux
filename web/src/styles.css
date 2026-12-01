@@ -14,3 +14,20 @@
 @import "./styles/overview.css";
 @import "./styles/navigation-settings.css";
 @import "./styles/sign-in.css";
+
+/* A Ticket's change with a person's line notes (SuperAgentDiffNotes.tsx). */
+.super-agent-diff { display: grid; gap: 10px; margin-top: 8px; }
+.super-agent-diff-file header { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
+.super-agent-diff-lines { width: 100%; border-collapse: collapse; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+.super-agent-diff-lines td { padding: 0 6px; vertical-align: top; }
+.super-agent-diff-lines td.num { width: 1%; color: var(--muted, #888); text-align: right; user-select: none; white-space: nowrap; }
+.super-agent-diff-lines td.code { white-space: pre-wrap; word-break: break-all; }
+.super-agent-diff-lines td.add-note { width: 1%; }
+.super-agent-diff-lines td.add-note button { opacity: 0; border: 0; background: none; cursor: pointer; padding: 0 2px; color: inherit; }
+.super-agent-diff-lines tr:hover td.add-note button, .super-agent-diff-lines td.add-note button:focus { opacity: 1; }
+.super-agent-diff-lines tr.line-add { background: rgba(46, 160, 67, 0.12); }
+.super-agent-diff-lines tr.line-del { background: rgba(248, 81, 73, 0.12); }
+.super-agent-diff-lines tr.hunk td { color: var(--muted, #888); padding-top: 4px; }
+.super-agent-diff-lines tr.note td, .super-agent-diff-lines tr.note-editor td { font-family: inherit; padding: 6px 8px; background: rgba(127, 127, 127, 0.08); }
+.super-agent-diff-lines tr.note-editor textarea { width: 100%; }
+.super-agent-diff-send textarea { width: 100%; }

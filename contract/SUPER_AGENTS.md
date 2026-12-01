@@ -404,6 +404,28 @@ After a worker finishes a turn, the brain gives its verdict with a `review`:
 | Rework rounds per Ticket | 2 |
 | Checks per review | 12 |
 
+### Review notes from a person
+
+A person can read a Ticket's change on the agent's page (under the Ticket, "Review the
+change") and send notes on its lines back to the worker in one batch.
+
+- **The change** (`GET /api/v1/super-agents/tickets/diff?id=`) is read from the worker's
+  directory on this machine without touching its index or files: the committed work
+  against the Ticket's base (where it left its base Ticket's last commit, or the
+  repository's main checkout) plus what is not committed yet, untracked files included,
+  cut at 400 KB and 200 files, as files, hunks and lines with their old and new numbers.
+  **Not covered:** a worker on another machine (its directory is not here; the answer
+  says so under `unavailable`) and a directory that is not a git repository.
+- **Notes** (`POST /api/v1/super-agents/tickets/notes`
+  `{id, summary, notes: [{file, line, side, text}]}`, at most 50) name a line by its
+  number in the new version, or in the old one with `side` `old` for a removed line.
+  AgentMux fills each note's `code` from the change as it is now. They reach the worker
+  as a rework round written by the signed-in person: a `rework` review on the Ticket with
+  `by` and `notes`, and an input that quotes each line with its note. A Ticket that is
+  not running is queued; a running one gets them after its turn; a stopped one refuses
+  them (`409`). A person's round **does not count** against the brain's two rework
+  rounds, and OPEN TICKETS shows it as the person's.
+
 ### Independent review
 
 Optional, and off unless the agent's `review_runtime` names a framework. It must be
@@ -1403,6 +1425,7 @@ These routes are for Console administrators and are closed to member accounts.
 | `POST /api/v1/super-agents/plans/decline` | Beta. `{agent_id, plan_id, note}`: decline a pending plan and tell the brain |
 | `GET`, `DELETE /api/v1/super-agents/trust?agent_id=[&requester=]` | Beta. List remembered approvals, or revoke a requester's |
 | `POST /api/v1/super-agents/dispatch/start`, `/read` | A Ticket's worker starts and reads [helpers](#helpers). Not for the Console: the Ticket's token is the credential. |
+| `GET /api/v1/super-agents/tickets/diff?id=`, `POST /api/v1/super-agents/tickets/notes` | Beta. A Ticket's change, and a person's [notes on its lines](#review-notes-from-a-person) sent to its worker |
 | `GET /api/v1/super-agents/memory/history?agent_id=&file=[&version=]`, `POST /api/v1/super-agents/memory/restore` | Beta. Earlier versions of a memory file or `PERSONA.md`, and restoring one; see [The router's turn](#the-routers-turn) |
 | `GET`, `PUT /api/v1/super-agents/persona?agent_id=` | Beta. The agent's `PERSONA.md` (`text`, `seed`, `summary`); see [The router's turn](#the-routers-turn) |
 | `GET /api/v1/needs-you` | Beta. Everything waiting on the signed-in person ([Needs you](#needs-you)); members may call it |

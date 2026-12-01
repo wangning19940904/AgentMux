@@ -44,6 +44,9 @@ import type {
   NeedsYouItem,
   SuperAgentPersona,
   SuperAgentMemoryVersion,
+  SuperAgentTicketDiff,
+  SuperAgentTicket,
+  SuperAgentReviewNote,
   SuperAgentReport,
   SuperAgentRouter,
   SuperAgentPromptPart,
@@ -1169,6 +1172,11 @@ export const api = {
     getChecked<SuperAgentMemoryVersion>(`/api/v1/super-agents/memory/history?agent_id=${encodeURIComponent(agentID)}&file=${encodeURIComponent(file)}&version=${encodeURIComponent(version)}`),
   restoreSuperAgentMemoryVersion: (agentID: string, file: string, version: string) =>
     postChecked<SuperAgentMemoryVersion>("/api/v1/super-agents/memory/restore", { agent_id: agentID, file, version }),
+  // A Ticket's change, and a person's notes on its lines sent to its worker.
+  superAgentTicketDiff: (ticketID: string) =>
+    getChecked<SuperAgentTicketDiff>(`/api/v1/super-agents/tickets/diff?id=${encodeURIComponent(ticketID)}`),
+  sendSuperAgentReviewNotes: (ticketID: string, notes: SuperAgentReviewNote[], summary = "") =>
+    postChecked<SuperAgentTicket>("/api/v1/super-agents/tickets/notes", { id: ticketID, notes, summary }),
   // Everything waiting on the signed-in person, oldest first.
   needsYou: () => getChecked<{ items: NeedsYouItem[]; problems?: string[] }>("/api/v1/needs-you"),
   // Answer questions of a post: each by index, with an option (choice, from 1) or text.

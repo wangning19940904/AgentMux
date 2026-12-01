@@ -605,6 +605,21 @@ type SuperAgentTicketReview struct {
 	Refused   string                  `json:"refused,omitempty"`
 	TriggerID string                  `json:"trigger_id,omitempty"`
 	At        time.Time               `json:"at"`
+	// By names the person who wrote a review in the Console, with notes
+	// on lines of the Ticket's change; empty for the brain's.
+	By    string                 `json:"by,omitempty"`
+	Notes []SuperAgentReviewNote `json:"notes,omitempty"`
+}
+
+// SuperAgentReviewNote is a person's note on one line of a Ticket's change:
+// the file, the line's number in the new version (or the old one for a
+// removed line, Side "old"), the line as it was shown, and the note.
+type SuperAgentReviewNote struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Side string `json:"side,omitempty"`
+	Code string `json:"code,omitempty"`
+	Text string `json:"text"`
 }
 
 // SuperAgentAutoReview is what an independent reviewer found in a Ticket's

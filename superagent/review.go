@@ -196,6 +196,8 @@ func reviewSummary(ticket core.SuperAgentTicket) string {
 	latest := ticket.Reviews[len(ticket.Reviews)-1]
 	summary := latest.Verdict
 	switch {
+	case latest.By != "":
+		summary = fmt.Sprintf("rework notes from %s on %d lines (a person's, not one of your rounds)", latest.By, len(latest.Notes))
 	case latest.Refused != "":
 		summary = "rework refused: " + latest.Refused + "; it needs a person's decision"
 	case latest.Verdict == core.SuperAgentReviewRework:

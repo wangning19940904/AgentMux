@@ -2093,6 +2093,34 @@ export interface SuperAgentTicketReview {
   // Why AgentMux did not carry the review out, such as a rework past the limit.
   refused?: string;
   at: string;
+  // A person's review from the Console, with notes on lines of the change.
+  by?: string;
+  notes?: SuperAgentReviewNote[];
+}
+
+// A person's note on one line of a Ticket's change; side "old" numbers a
+// removed line in the old version.
+export interface SuperAgentReviewNote {
+  file: string;
+  line: number;
+  side?: "new" | "old";
+  code?: string;
+  text: string;
+}
+
+// A Ticket's change as the Console shows it.
+export interface SuperAgentTicketDiff {
+  ticket_id: string;
+  base?: string;
+  head?: string;
+  truncated?: boolean;
+  unavailable?: string;
+  files: Array<{
+    path: string;
+    status: "modified" | "added" | "deleted" | "renamed";
+    binary?: boolean;
+    hunks: Array<{ header: string; lines: Array<{ kind: "context" | "add" | "del"; old?: number; new?: number; text: string }> }>;
+  }>;
 }
 
 export interface SuperAgentAutoReview {

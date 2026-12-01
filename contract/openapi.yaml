@@ -1276,6 +1276,71 @@ paths:
         "409":
           description: The questions named were already answered
 
+  /api/v1/super-agents/tickets/diff:
+    get:
+      tags: [agent-plans]
+      operationId: getTicketDiff
+      summary: A Ticket's change, file by file and line by line
+      description: >
+        Read from the worker's directory on this machine without touching
+        its index or files: the committed work against the Ticket's base
+        (where it left its base Ticket's last commit, or the repository's
+        main checkout) plus what is not committed yet, untracked files
+        included, cut at 400 KB and 200 files. `unavailable` says why there
+        is none to show, such as a worker on another machine.
+      x-stability: beta
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDiff" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/tickets/notes:
+    post:
+      tags: [agent-plans]
+      operationId: sendTicketReviewNotes
+      summary: Send a person's notes on lines of a Ticket's change to its worker
+      description: >
+        One batch of up to 50 notes, each on a file and a line (its number in
+        the new version, or in the old one with `side` "old" for a removed
+        line). They reach the worker as a rework round written by the signed-in
+        person, recorded as a `rework` review with `by` and `notes`, and do
+        not count against the brain's two rework rounds. A Ticket that is not
+        running is queued; a running one gets them after its turn. AgentMux
+        fills each note's `code` from the change as it is now.
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, notes]
+              properties:
+                id: { type: string }
+                summary: { type: string, maxLength: 2000 }
+                notes:
+                  type: array
+                  maxItems: 50
+                  items: { $ref: "#/components/schemas/ReviewNote" }
+      responses:
+        "200":
+          description: The Ticket as saved
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The Ticket was stopped
+
   /api/v1/super-agents/trust:
     get:
       tags: [agent-plans]
@@ -1736,6 +1801,51 @@ components:
         created_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         running: { type: integer, description: "How many of the Ticket's helpers run now" }
+
+    TicketDiff:
+      type: object
+      required: [ticket_id, files]
+      properties:
+        ticket_id: { type: string }
+        base: { type: string }
+        head: { type: string }
+        truncated: { type: boolean }
+        unavailable: { type: string }
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, status, hunks]
+            properties:
+              path: { type: string }
+              status: { type: string, enum: [modified, added, deleted, renamed] }
+              binary: { type: boolean }
+              hunks:
+                type: array
+                items:
+                  type: object
+                  required: [header, lines]
+                  properties:
+                    header: { type: string }
+                    lines:
+                      type: array
+                      items:
+                        type: object
+                        required: [kind, text]
+                        properties:
+                          kind: { type: string, enum: [context, add, del] }
+                          old: { type: integer }
+                          new: { type: integer }
+                          text: { type: string }
+    ReviewNote:
+      type: object
+      required: [file, line, text]
+      properties:
+        file: { type: string }
+        line: { type: integer, minimum: 1 }
+        side: { type: string, enum: [new, old] }
+        code: { type: string, description: "The line as shown; AgentMux replaces it with the line as the change has it now" }
+        text: { type: string, maxLength: 2000 }
 
     AgentMemoryVersion:
       type: object
