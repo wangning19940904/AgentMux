@@ -69,6 +69,9 @@ type CardSubject struct {
 	OwnerAccountID string
 	OwnerName      string
 	Capabilities   core.CardCapabilities
+	// A2A is on when the agent is served over A2A (core.SuperAgent.A2A): its
+	// card then lists its A2A address, which the hub writes.
+	A2A bool
 }
 
 // Subjects finds the local parties cards are published for.
@@ -86,7 +89,10 @@ type CardsOptions struct {
 	// Changed is told about a local card after it changed, so peers that
 	// hold it can be sent the new version.
 	Changed func(ctx context.Context, card core.Card)
-	Now     func() time.Time
+	// A2AURL is the A2A address of the card with a handle, or "" when the
+	// hub knows none to give (network/a2a.go).
+	A2AURL func(ctx context.Context, handle string) string
+	Now    func() time.Time
 }
 
 // Cards keeps this hub's cards and the cards of other hubs. It implements
@@ -96,6 +102,7 @@ type Cards struct {
 	self     Self
 	subjects Subjects
 	changed  func(context.Context, core.Card)
+	a2aURL   func(context.Context, string) string
 	now      func() time.Time
 }
 
@@ -107,7 +114,7 @@ func NewCards(options CardsOptions) *Cards {
 	if now == nil {
 		now = time.Now
 	}
-	return &Cards{store: options.Store, self: options.Self, subjects: options.Subjects, changed: options.Changed, now: now}
+	return &Cards{store: options.Store, self: options.Self, subjects: options.Subjects, changed: options.Changed, a2aURL: options.A2AURL, now: now}
 }
 
 // SetChanged sets who is told about a changed card.
@@ -193,7 +200,7 @@ func (c *Cards) Create(ctx context.Context, draft CardDraft, externalOwner strin
 		return nil, problem("a card needs a name")
 	}
 	card.OwnerRef = identity.OwnerRef(card.OwnerAccountID)
-	card.Contacts = c.contactMethods(card, hub.HubID)
+	card.Contacts = c.contactMethods(card, hub.HubID, c.a2aAddress(ctx, card, subject))
 	now := c.now().UTC()
 	card.Version, card.CreatedAt, card.UpdatedAt = 1, now, now
 	if err := c.store.InsertNetworkCard(ctx, card); err != nil {
@@ -230,12 +237,13 @@ func (c *Cards) Update(ctx context.Context, id string, draft CardDraft) (*core.C
 	if card.Name == "" {
 		return nil, problem("a card needs a name")
 	}
-	if subject, err := c.currentSubject(ctx, *card); err != nil {
+	subject, err := c.currentSubject(ctx, *card)
+	if err != nil {
 		return nil, err
 	} else if subject != nil {
 		card.Capabilities = subject.Capabilities
 	}
-	card.Contacts = c.contactMethods(*card, hub.HubID)
+	card.Contacts = c.contactMethods(*card, hub.HubID, c.a2aAddress(ctx, *card, subject))
 	if err := c.save(ctx, card); err != nil {
 		return nil, err
 	}
@@ -388,19 +396,40 @@ func (c *Cards) apply(card *core.Card, draft CardDraft) error {
 	return nil
 }
 
-// contactMethods puts the agentmux method first on a native card and keeps
-// the others the owner listed.
-func (c *Cards) contactMethods(card core.Card, hubID string) []core.CardContact {
+// contactMethods puts the agentmux method first on a native card, then the
+// A2A address when the agent is served over A2A, and keeps the others the
+// owner listed. Both are the hub's to write: an A2A address of this hub's
+// gateway the owner sent, or one left from before, is dropped.
+func (c *Cards) contactMethods(card core.Card, hubID, a2a string) []core.CardContact {
 	out := []core.CardContact{}
 	if card.Kind != core.CardKindExternal {
 		out = append(out, core.CardContact{Kind: core.ContactAgentMux, Value: card.Address(hubID), Audience: core.AudienceAgents})
 	}
+	if a2a != "" {
+		out = append(out, core.CardContact{Kind: core.ContactA2A, Value: a2a, Audience: core.AudienceAgents})
+	}
 	for _, method := range card.Contacts {
-		if method.Kind != core.ContactAgentMux {
-			out = append(out, method)
+		if method.Kind == core.ContactAgentMux || IsGatewayA2A(method, card.Handle) {
+			continue
 		}
+		out = append(out, method)
 	}
 	return out
+}
+
+// IsGatewayA2A reports whether a contact method is the A2A address this
+// hub's gateway gives a card, as opposed to one its owner typed.
+func IsGatewayA2A(method core.CardContact, handle string) bool {
+	return method.Kind == core.ContactA2A && handle != "" && strings.HasSuffix(strings.TrimRight(method.Value, "/"), core.A2APath+handle)
+}
+
+// a2aAddress is the A2A address a card lists: its gateway address when its
+// agent has A2A on and the hub knows where it is reached, else "".
+func (c *Cards) a2aAddress(ctx context.Context, card core.Card, subject *CardSubject) string {
+	if c.a2aURL == nil || subject == nil || !subject.A2A || card.Kind != core.CardKindAgent {
+		return ""
+	}
+	return c.a2aURL(ctx, card.Handle)
 }
 
 func cleanSkills(skills []core.CardSkill) ([]core.CardSkill, error) {
@@ -451,22 +480,65 @@ func (c *Cards) ListLocalCards(ctx context.Context) ([]core.Card, error) {
 }
 
 // Document returns a card as it is shared, signed by this hub now. When the
-// agent behind it changed, its capabilities are brought up to date first,
-// which is a new version of the card.
+// agent behind it changed, the card is brought up to date first.
 func (c *Cards) Document(ctx context.Context, card core.Card) (core.CardDocument, error) {
 	identity, hub, err := c.self(ctx)
 	if err != nil {
 		return core.CardDocument{}, err
 	}
-	if subject, err := c.currentSubject(ctx, card); err == nil && subject != nil &&
-		!reflect.DeepEqual(subject.Capabilities, card.Capabilities) {
-		card.Capabilities = subject.Capabilities
+	card, err = c.refresh(ctx, card, hub.HubID)
+	if err != nil {
+		return core.CardDocument{}, err
+	}
+	return identity.SignCard(hub, card.PublicCard)
+}
+
+// Refresh brings what the hub writes on a card up to date with the agent
+// behind it: its capabilities and its AgentMux and A2A addresses. A change is
+// a new version of the card, which the hubs that hold it are sent.
+func (c *Cards) Refresh(ctx context.Context, card core.Card) (core.Card, error) {
+	_, hub, err := c.self(ctx)
+	if err != nil {
+		return card, err
+	}
+	return c.refresh(ctx, card, hub.HubID)
+}
+
+func (c *Cards) refresh(ctx context.Context, card core.Card, hubID string) (core.Card, error) {
+	subject, err := c.currentSubject(ctx, card)
+	if err != nil || (subject == nil && card.Subject != "") {
+		// The agent cannot be read now: share the card as it was kept.
+		card.Contacts = c.contactMethods(card, hubID, storedA2A(card))
+		return card, nil
+	}
+	changed := false
+	if subject != nil && !reflect.DeepEqual(subject.Capabilities, card.Capabilities) {
+		card.Capabilities, changed = subject.Capabilities, true
+	}
+	if contacts := c.contactMethods(card, hubID, c.a2aAddress(ctx, card, subject)); !sameContacts(contacts, card.Contacts) {
+		card.Contacts, changed = contacts, true
+	}
+	if changed {
 		if err := c.save(ctx, &card); err != nil {
-			return core.CardDocument{}, err
+			return card, err
 		}
 	}
-	card.Contacts = c.contactMethods(card, hub.HubID)
-	return identity.SignCard(hub, card.PublicCard)
+	return card, nil
+}
+
+// sameContacts compares two lists of contact methods; nil and empty match.
+func sameContacts(a, b []core.CardContact) bool {
+	return len(a) == len(b) && (len(a) == 0 || reflect.DeepEqual(a, b))
+}
+
+// storedA2A is the gateway's A2A address a card was kept with, or "".
+func storedA2A(card core.Card) string {
+	for _, method := range card.Contacts {
+		if IsGatewayA2A(method, card.Handle) {
+			return method.Value
+		}
+	}
+	return ""
 }
 
 // RemoteCard returns another hub's card by the id this hub gave it.

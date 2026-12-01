@@ -1722,6 +1722,8 @@ export interface SuperAgent extends TargetMetadata {
   plan_approval?: "" | "off" | "always" | "above_low" | "above_medium";
   // Lets a Ticket's worker start helpers on other workers of the roster.
   dispatch?: boolean;
+  // Publishes the agent over A2A at its card's address (core.SuperAgent.A2A).
+  a2a?: boolean;
   // A short report of the day, written by the brain once a day.
   daily_report?: SuperAgentDailyReport;
   // Rules for messages the agent sends without a person asking in that turn.

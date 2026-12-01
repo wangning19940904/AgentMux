@@ -25,7 +25,12 @@ func (s *Server) SetSuperAgents(service *superagent.Service, directory superagen
 	s.feishuDirectory = directory
 	s.feishuUser, _ = directory.(superagent.FeishuUserDirectory)
 	if s.mail != nil && service != nil {
-		s.mail.SetAgents(service)
+		// Mail to an A2A caller is an answer for the A2A gateway.
+		if gateway := s.a2aGateway(); gateway != nil {
+			s.mail.SetAgents(gateway.Agents(service))
+		} else {
+			s.mail.SetAgents(service)
+		}
 		service.SetMailbox(s.mail)
 	}
 	if service != nil {

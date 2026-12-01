@@ -336,12 +336,60 @@ export function cardFormFrom(card: Card): CardForm {
     accepts: [...(card.accepts ?? [])],
     inbound_mode: card.inbound_mode || "contacts_only",
     visibility: card.visibility || "private",
-    // The agentmux method is the hub's own and always present; the form
-    // edits the others.
-    contacts: (card.contacts ?? []).filter((method) => method.kind !== "agentmux").map((method) => ({
+    // The agentmux method and the gateway's A2A address are the hub's own;
+    // the form edits the others.
+    contacts: (card.contacts ?? []).filter((method) => method.kind !== "agentmux" && !isGatewayA2A(method, card.handle)).map((method) => ({
       kind: method.kind, value: method.value, audience: method.audience,
     })),
   };
+}
+
+// A2A_PATH is where the hub's A2A gateway serves a card (core.A2APath).
+export const A2A_PATH = "/a2a/";
+
+// isGatewayA2A reports whether a contact method is the A2A address the hub
+// writes on a card (network.IsGatewayA2A), not one its owner typed.
+export function isGatewayA2A(method: Pick<CardContact, "kind" | "value">, handle: string): boolean {
+  return method.kind === "a2a" && Boolean(handle) && method.value.trim().replace(/\/+$/, "").endsWith(A2A_PATH + handle);
+}
+
+// a2aAddress is a card's A2A address under the listener's base URL.
+export function a2aAddress(base: string | undefined, handle: string): string {
+  const trimmed = (base ?? "").trim().replace(/\/+$/, "");
+  return trimmed && handle ? trimmed + A2A_PATH + handle : "";
+}
+
+function sameContact(a: Pick<ContactDraft, "kind" | "value">, b: Pick<ContactDraft, "kind" | "value">): boolean {
+  return a.kind === b.kind && a.value.trim().toLowerCase() === b.value.trim().toLowerCase();
+}
+
+// withSuggestions adds the contact methods the agent already has that the
+// form does not list yet, after the ones it lists.
+export function withSuggestions(contacts: ReadonlyArray<ContactDraft>, suggestions: ReadonlyArray<CardContact>): ContactDraft[] {
+  const out = [...contacts];
+  for (const suggestion of suggestions) {
+    if (!suggestion.value.trim() || out.some((method) => sameContact(method, suggestion))) continue;
+    out.push({ kind: suggestion.kind, value: suggestion.value, audience: suggestion.audience || "agents" });
+  }
+  return out;
+}
+
+// unusedSuggestions are the suggestions the form does not list yet.
+export function unusedSuggestions<T extends CardContact>(contacts: ReadonlyArray<ContactDraft>, suggestions: ReadonlyArray<T>): T[] {
+  return suggestions.filter((suggestion) => suggestion.value.trim() && !contacts.some((method) => sameContact(method, suggestion)));
+}
+
+// withKind changes one row's kind. An empty address is filled in from what
+// the agent already has of that kind, when the form does not list it yet.
+export function withKind(contacts: ReadonlyArray<ContactDraft>, index: number, kind: string, suggestions: ReadonlyArray<CardContact>): ContactDraft[] {
+  return contacts.map((method, at) => {
+    if (at !== index) return method;
+    const changed = { ...method, kind };
+    if (method.value.trim()) return changed;
+    const others = contacts.filter((_, position) => position !== index);
+    const suggestion = suggestions.find((item) => item.kind === kind && !others.some((other) => sameContact(other, item)));
+    return suggestion ? { ...changed, value: suggestion.value, audience: suggestion.audience || method.audience } : changed;
+  });
 }
 
 // cardFormProblem names what keeps the form from saving, as a text key.

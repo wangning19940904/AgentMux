@@ -78,7 +78,13 @@ func networkPeeringMemberRoute(method, path string) bool {
 		return is(http.MethodPost)
 	case len(parts) == 2 && parts[0] == "cards":
 		return is(http.MethodGet, http.MethodPut, http.MethodDelete)
-	case len(parts) == 3 && parts[0] == "cards" && parts[2] == "share":
+	case len(parts) == 3 && parts[0] == "cards" && (parts[2] == "share" || parts[2] == "a2a"):
+		return is(http.MethodGet)
+	case len(parts) == 4 && parts[0] == "cards" && parts[2] == "a2a" && parts[3] == "keys":
+		return is(http.MethodPost)
+	case len(parts) == 5 && parts[0] == "cards" && parts[2] == "a2a" && parts[3] == "keys":
+		return is(http.MethodDelete)
+	case len(parts) == 1 && parts[0] == "contact-suggestions":
 		return is(http.MethodGet)
 	case len(parts) == 2 && (parts[0] == "remote-cards" || parts[0] == "contacts"):
 		return is(http.MethodDelete)
@@ -482,6 +488,13 @@ func (s *Server) networkContactPair(ctx context.Context, id string) (local, remo
 // withNetworkParties adds the parties of other hubs that this hub's parties
 // have accepted contacts with to the mail directory.
 func (s *Server) withNetworkParties(ctx context.Context, parties []core.MailParty) ([]core.MailParty, error) {
+	if gateway := s.a2aGateway(); gateway != nil {
+		callers, err := gateway.Parties(ctx)
+		if err != nil {
+			return nil, err
+		}
+		parties = append(parties, callers...)
+	}
 	_, peering := s.networkServices()
 	if peering == nil {
 		return parties, nil

@@ -32,15 +32,17 @@ func (s *Server) setupNetwork() {
 		descriptor, err := s.NetworkDescriptor(ctx)
 		return identity, descriptor, err
 	}
-	cards := network.NewCards(network.CardsOptions{Store: s.st, Self: self, Subjects: networkSubjects{server: s}})
+	cards := network.NewCards(network.CardsOptions{Store: s.st, Self: self, Subjects: networkSubjects{server: s},
+		A2AURL: func(ctx context.Context, handle string) string { return network.A2AURL(s.a2aBase(ctx).url, handle) }})
 	peering := network.NewPeering(network.PeeringOptions{Store: s.st, Cards: cards, Self: self, Log: s.log})
 	cards.SetChanged(peering.CardChanged)
 	if s.mail != nil {
 		peering.SetMail(s.mail)
 		s.mail.SetPeers(peering)
 	}
+	gateway := s.newA2AGateway(cards)
 	s.net.mu.Lock()
-	s.net.cardService, s.net.peering = cards, peering
+	s.net.cardService, s.net.peering, s.net.a2a = cards, peering, gateway
 	s.net.mu.Unlock()
 	s.SetNetworkCards(cards)
 	// The controls (network_policy.go): contact requests are limited by the
@@ -49,6 +51,7 @@ func (s *Server) setupNetwork() {
 	peering.SetLimits(s.NetworkHubLimits)
 	s.SetNetworkContactPairs(s.networkContactPair)
 	s.registerNetworkPeeringMux()
+	gateway.Register(s.NetworkMux())
 }
 
 func (s *Server) networkServices() (*network.Cards, *network.Peering) {
@@ -107,6 +110,10 @@ func (s *Server) registerNetworkCardRoutes() {
 	s.mux.HandleFunc("PUT /api/v1/network/cards/{id}", s.handleNetworkCardUpdate)
 	s.mux.HandleFunc("DELETE /api/v1/network/cards/{id}", s.handleNetworkCardDelete)
 	s.mux.HandleFunc("GET /api/v1/network/cards/{id}/share", s.handleNetworkCardShare)
+	s.mux.HandleFunc("GET /api/v1/network/cards/{id}/a2a", s.handleNetworkCardA2A)
+	s.mux.HandleFunc("POST /api/v1/network/cards/{id}/a2a/keys", s.handleNetworkA2AKeyIssue)
+	s.mux.HandleFunc("DELETE /api/v1/network/cards/{id}/a2a/keys/{key}", s.handleNetworkA2AKeyRevoke)
+	s.mux.HandleFunc("GET /api/v1/network/contact-suggestions", s.handleNetworkContactSuggestions)
 	s.mux.HandleFunc("GET /api/v1/network/remote-cards", s.handleNetworkRemoteCards)
 	s.mux.HandleFunc("DELETE /api/v1/network/remote-cards/{id}", s.handleNetworkRemoteCardDelete)
 }
@@ -118,6 +125,8 @@ type networkCardView struct {
 	core.Card
 	Address string `json:"address"`
 	Mine    bool   `json:"mine"`
+	// A2A is the card's A2A address as its owner sees it (network_a2a.go).
+	A2A *networkCardA2A `json:"a2a,omitempty"`
 }
 
 func (s *Server) cardView(ctx context.Context, viewer mailbox.Viewer, card core.Card) networkCardView {
@@ -127,6 +136,8 @@ func (s *Server) cardView(ctx context.Context, viewer mailbox.Viewer, card core.
 	}
 	if !view.Mine {
 		view.Subject, view.OwnerAccountID, view.Directories = "", "", nil
+	} else {
+		view.A2A = s.cardA2A(ctx, card)
 	}
 	return view
 }
@@ -147,6 +158,11 @@ func (s *Server) handleNetworkCards(w http.ResponseWriter, r *http.Request) {
 	for _, card := range all {
 		listed := card.Visibility == core.CardVisibilityHub || card.Visibility == core.CardVisibilityDirectory
 		if ownsNetwork(viewer, card.OwnerAccountID) || listed {
+			// What the hub writes on a card follows its agent, such as the
+			// A2A address once A2A is turned on.
+			if refreshed, err := cards.Refresh(r.Context(), card); err == nil {
+				card = refreshed
+			}
 			out = append(out, s.cardView(r.Context(), viewer, card))
 		}
 	}
@@ -435,7 +451,7 @@ type networkSubjects struct{ server *Server }
 
 func (n networkSubjects) Subject(ctx context.Context, address string) (*network.CardSubject, error) {
 	parsed, ok := core.ParseMailAddress(address)
-	if !ok || core.IsHubID(parsed.Machine) || parsed.Machine == core.MailHub {
+	if !ok || core.IsHubID(parsed.Machine) || parsed.Machine == core.MailHub || core.IsA2ACaller(address) {
 		return nil, nil
 	}
 	parties, err := mailDirectory(n).Parties(ctx)
@@ -457,6 +473,9 @@ func (n networkSubjects) Subject(ctx context.Context, address string) (*network.
 		}
 		if party.Kind == core.MailPartyAgent {
 			subject.Capabilities, subject.Avatar = n.server.networkCapabilities(ctx, parsed)
+			if agent := n.server.networkAgent(ctx, parsed); agent != nil {
+				subject.A2A = agent.A2A
+			}
 		}
 		return subject, nil
 	}

@@ -446,6 +446,14 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
             ))}
           </section>
 
+          <section className="super-agent-section" aria-labelledby="saf-a2a">
+            <header><h3 id="saf-a2a">{t("superAgentForm.section.a2a")}</h3><p>{t("superAgentForm.section.a2aHelp")}</p></header>
+            <label className="field"><span>{t("superAgentForm.a2a")}</span>
+              <span className="super-agent-check"><input type="checkbox" checked={draft.a2a ?? false} onChange={(event) => onChange({ ...draft, a2a: event.target.checked })} /> {t("superAgentForm.a2aOn")}</span>
+              <small>{t(draft.a2a ? "superAgentForm.a2aOnHelp" : "superAgentForm.a2aHelp")}</small>
+            </label>
+          </section>
+
           <section className="super-agent-section" aria-labelledby="saf-advanced">
             <details className="super-agent-advanced-section">
               <summary>

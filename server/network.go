@@ -26,6 +26,7 @@ type networkState struct {
 	// and where the network listener listens, empty while it is off.
 	cardService   *network.Cards
 	peering       *network.Peering
+	a2a           *network.A2A
 	listenAddress string
 	// The listener the server runs: listenStop closes it, runCtx is what it
 	// runs under, and listenError says why the address the Console set could
