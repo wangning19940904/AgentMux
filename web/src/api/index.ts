@@ -40,6 +40,7 @@ import type {
   SuperAgentTaskPage,
   MachineWork,
   SuperAgentPlan,
+  SuperAgentQuestionAsk,
   SuperAgentReport,
   SuperAgentRouter,
   SuperAgentPromptPart,
@@ -1153,6 +1154,9 @@ export const api = {
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/approve", { agent_id: agentID, plan_id: planID, remember }),
   declineSuperAgentPlan: (agentID: string, planID: string, note = "") =>
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/decline", { agent_id: agentID, plan_id: planID, note }),
+  // Answer questions of a post: each by index, with an option (choice, from 1) or text.
+  answerSuperAgentQuestions: (agentID: string, askID: string, answers: Array<{ index: number; choice?: number; text?: string }>) =>
+    postChecked<SuperAgentQuestionAsk>("/api/v1/super-agents/questions/answer", { agent_id: agentID, ask_id: askID, answers }),
   // An agent's kept daily reports, newest first, on the machine that keeps it.
   superAgentReports: (agentID: string) =>
     getChecked<{ reports: SuperAgentReport[] }>(`/api/v1/super-agents/reports?agent_id=${encodeURIComponent(agentID)}`).then((response) => response.reports ?? []),

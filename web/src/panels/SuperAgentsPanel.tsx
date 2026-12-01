@@ -14,6 +14,7 @@ import { isOnAnotherMachine } from "./agents/agentUtils";
 import { WorkerFace, workerPersona } from "./agents/avatars";
 import { confirmAction } from "../components/ConfirmDialog";
 import { PlanCard, TicketCard, timerStatusClass, triggerStatusClass } from "./superAgentCards";
+import { QuestionCard } from "./SuperAgentQuestions";
 import type { CardContext } from "./superAgentCards";
 import { timerTitle } from "./workModel";
 import { SuperAgentChat } from "./SuperAgentChat";
@@ -267,6 +268,15 @@ export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandl
                       {(activity.data?.plans ?? []).map((plan) => (
                         <PlanCard key={plan.id} plan={plan} context={cardContext} declineNote={declineNotes[plan.id] ?? ""} onDeclineNote={(value) => setDeclineNotes({ ...declineNotes, [plan.id]: value })} />
                       ))}
+                    </div>
+                  </>
+                )}
+
+                {(activity.data?.questions ?? []).length > 0 && (
+                  <>
+                    <h4>{t("superAgents.questions")}</h4>
+                    <div className="orchestration-task-list super-agent-plans">
+                      {(activity.data?.questions ?? []).map((ask) => <QuestionCard key={ask.id} ask={ask} context={cardContext} />)}
                     </div>
                   </>
                 )}

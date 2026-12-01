@@ -283,6 +283,9 @@ type Activity struct {
 	// Delivery is what the agent's delivery rules hold back, dropped and
 	// counted today; nil when they have done nothing.
 	Delivery *DeliveryActivity `json:"delivery,omitempty"`
+	// Questions are the agent's posts with questions still waiting for
+	// answers; see questions.go.
+	Questions []core.SuperAgentQuestionAsk `json:"questions,omitempty"`
 }
 
 func New(options Options) *Service {
@@ -982,7 +985,13 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 				sendReply()
 			}
 			var target destination
-			if target, err = s.resolveDestination(ctx, agent, resolve(action.To), refs); err == nil {
+			if target, err = s.resolveDestination(ctx, agent, resolve(action.To), refs); err == nil && len(action.Questions) > 0 {
+				var note string
+				if note, err = s.postQuestions(ctx, agent, trigger, target, action, class); err == nil {
+					reasons = append(reasons, strings.TrimSpace("posted questions to "+strings.TrimSpace(action.To)+" "+note))
+					posted = true
+				}
+			} else if err == nil {
 				var note string
 				if note, err = s.deliver(ctx, agent, target.sourceID, target.reply, action.Text, class); err == nil {
 					if note != "" {
@@ -1794,6 +1803,9 @@ func (s *Service) Activity(ctx context.Context, id string) (*Activity, error) {
 		return nil, err
 	}
 	if activity.Trust, err = s.Trust(ctx, id); err != nil {
+		return nil, err
+	}
+	if activity.Questions, err = s.QuestionAsks(ctx, id); err != nil {
 		return nil, err
 	}
 	if activity.Delivery, err = s.deliveryActivity(ctx, *agent); err != nil {

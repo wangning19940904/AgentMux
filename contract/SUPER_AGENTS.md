@@ -93,7 +93,8 @@ When no available worker can do the work, the router tells the sender. An action
   and withdraw a wake-up; see [Follow-ups](#follow-ups). An `accept` may say where it
   may run (`machine_policy`, see [Placement](#placement)), and `plan` proposes several
   Tickets for the requester's approval; see
-  [Plans](#plans-cost-tiers-and-remembered-approvals). `answer` answers a question a
+  [Plans](#plans-cost-tiers-and-remembered-approvals). `post` may carry `questions` with options; see
+  [Questions with options](#questions-with-options). `answer` answers a question a
   worker asked mid-turn; see [Worker questions](#worker-questions). `reason` goes to the audit
   log. A JSON-only answer in the form routers used before is still read as an action.
 - **Memory** is files in `memory/`, indexed by `memory/MEMORY.md`, which the router
@@ -562,6 +563,38 @@ remember the approval; "don't ask again" stays in the Console. A decision, from 
 or the Console, redraws the card without buttons, with who decided and what started. A
 press on a plan that was already decided or expired redraws the card in that state. The
 card's place is kept on the plan (`card`: `channel_id`, `chat_id`, `message_id`).
+
+### Questions with options
+
+A `post` may carry `questions` for the people it goes to: 1 to 5, each
+`{"question": "…", "options": ["…", …]}` with up to 8 options (at most 300 and 80
+characters, no option twice, never an answer). AgentMux checks the shape before anything
+is carried out, and a post with questions needs no `text`. Where a card can go (a Feishu
+chat, by the same rules as [plan cards](#plan-cards)), the questions go as a card with a
+button per option; elsewhere as numbered text (`1. …` with `A. … B. …`) asking for a
+reply such as `1A` or the person's own words. Free-text posts are unchanged.
+
+The post is remembered as a question asked on behalf of the thread (`id` `qa_…`,
+`questions`, `card`), like any post to another place, and also when it goes to the
+event's own place. Under QUESTIONS YOU ASKED HERE the brain sees each question with its
+lettered options and any answers so far, so a reply in words still works as before.
+
+- **A press** answers its question at once. As with plan cards, only an allowed sender
+  of one of the agent's enabled chat triggers on the card's channel may press; anyone
+  else is told so. A question keeps its first answer.
+- **The Console** lists the waiting posts on the agent's page (`questions` in the
+  activity, or `GET /api/v1/super-agents/questions?agent_id=`), each question with a
+  button per option and a box for words of one's own:
+  `POST /api/v1/super-agents/questions/answer` with
+  `{agent_id, ask_id, answers: [{index, choice | text}]}` (`index` from 0, `choice` from
+  1), answered as the signed-in account; `409` when every question named already has an
+  answer.
+- **Once every question has an answer**, the post is settled, its card is redrawn without
+  buttons, and the thread that waits gets an `ask_answer` event from AgentMux listing
+  each answer, its option letter or "in their own words", and who gave it.
+
+Posts with questions are kept in the agent's `asks.json` with the other asks, for 72
+hours.
 
 ### Remembered approvals
 

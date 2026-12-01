@@ -2343,6 +2343,27 @@ export interface MachineWork extends TargetMetadata {
   error?: string;
 }
 
+// One question the brain put to people, with options; answer and choice
+// (from 1) once someone answered.
+export interface SuperAgentQuestion {
+  question: string;
+  options?: string[];
+  answer?: string;
+  choice?: number;
+  answered_by?: string;
+  answered_at?: string;
+}
+
+// A post with questions that waits for answers.
+export interface SuperAgentQuestionAsk {
+  id: string;
+  place: string;
+  on_behalf_of: string;
+  text: string;
+  questions: SuperAgentQuestion[];
+  asked_at: string;
+}
+
 export interface SuperAgentActivity {
   tickets: SuperAgentTicket[];
   triggers: SuperAgentTrigger[];
@@ -2358,6 +2379,8 @@ export interface SuperAgentActivity {
   cost_tiers?: Record<string, CostTier>;
   plans?: SuperAgentPlan[];
   trust?: SuperAgentTrust[];
+  // Posts with questions still waiting for answers.
+  questions?: SuperAgentQuestionAsk[];
   sources: Record<string, { last_event_at?: string; last_error?: string; last_error_at?: string; warning?: string }>;
   // Timers still set come first, then those that fired or were cancelled
   // lately. timer_warning says when the daily limit is holding due ones back.

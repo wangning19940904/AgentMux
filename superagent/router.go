@@ -83,6 +83,10 @@ type routerAction struct {
 	// give instead; see worker_ask.go.
 	Escalate bool `json:"escalate,omitempty"`
 
+	// Questions are a post's questions for people, with options; see
+	// questions.go.
+	Questions []core.SuperAgentQuestion `json:"questions,omitempty"`
+
 	// Tickets are a plan's proposed Tickets, each with an accept's fields.
 	Tickets []routerAction `json:"tickets,omitempty"`
 
@@ -375,8 +379,11 @@ func validateDecision(decision routerDecision) error {
 				return fmt.Errorf("a %s action has no ticket_id", action.Action)
 			}
 		case actionPost:
-			if strings.TrimSpace(action.To) == "" || strings.TrimSpace(action.Text) == "" {
+			if strings.TrimSpace(action.To) == "" || (strings.TrimSpace(action.Text) == "" && len(action.Questions) == 0) {
 				return errors.New("a post action needs both to and text")
+			}
+			if err := checkQuestions(action.Questions); err != nil {
+				return err
 			}
 		case actionFollowUp:
 			if strings.TrimSpace(action.Note) == "" {

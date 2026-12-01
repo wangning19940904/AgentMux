@@ -1037,6 +1037,86 @@ paths:
         "409":
           description: The plan is no longer pending
 
+  /api/v1/super-agents/questions:
+    get:
+      tags: [agent-plans]
+      operationId: listAgentQuestions
+      summary: An agent's posts with questions still waiting for answers
+      description: >
+        A post may carry 1 to 5 questions, each with up to 8 options. Where
+        a card can go (a Feishu chat) they are sent with a button per option;
+        elsewhere as numbered text. People may always answer in their own
+        words. Newest first; a post is kept 72 hours.
+      x-stability: beta
+      parameters:
+        - name: agent_id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The posts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [questions]
+                properties:
+                  questions:
+                    type: array
+                    items: { $ref: "#/components/schemas/AgentQuestionAsk" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/questions/answer:
+    post:
+      tags: [agent-plans]
+      operationId: answerAgentQuestions
+      summary: Answer questions of a post as the signed-in person
+      description: >
+        Each answer names a question by its `index` (from 0) and either an
+        option by `choice` (from 1) or words of the person's own in `text`.
+        A question keeps its first answer. Once every question has one, the
+        post is settled, its card is redrawn without buttons, and the brain
+        gets an `ask_answer` event on the thread that waits.
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id, ask_id, answers]
+              properties:
+                agent_id: { type: string }
+                ask_id: { type: string }
+                answers:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [index]
+                    properties:
+                      index: { type: integer, minimum: 0, maximum: 4 }
+                      choice: { type: integer, minimum: 1, maximum: 8 }
+                      text: { type: string, maxLength: 2000 }
+      responses:
+        "200":
+          description: The post with its answers so far
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentQuestionAsk"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The questions named were already answered
+
   /api/v1/super-agents/trust:
     get:
       tags: [agent-plans]
@@ -1497,6 +1577,29 @@ components:
         created_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         running: { type: integer, description: "How many of the Ticket's helpers run now" }
+
+    AgentQuestionAsk:
+      type: object
+      required: [id, place, on_behalf_of, text, questions, asked_at]
+      properties:
+        id: { type: string, description: "qa_…" }
+        place: { type: string, description: "Where the post went, such as chat:<channel>:<chat>" }
+        on_behalf_of: { type: string, description: "The thread that waits for the answers" }
+        text: { type: string }
+        asked_at: { type: string, format: date-time }
+        questions:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [question]
+            properties:
+              question: { type: string, maxLength: 300 }
+              options: { type: array, maxItems: 8, items: { type: string, maxLength: 80 } }
+              answer: { type: string }
+              choice: { type: integer, description: "The chosen option, from 1; absent for words of their own" }
+              answered_by: { type: string }
+              answered_at: { type: string, format: date-time }
 
     WorkerAsk:
       type: object
