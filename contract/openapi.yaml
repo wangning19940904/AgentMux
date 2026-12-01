@@ -42,7 +42,7 @@ tags:
   - name: agent-plans
     description: Plans an agent proposed for approval, and remembered approvals (beta)
   - name: dispatch
-    description: A Ticket's worker starting and reading helpers (beta)
+    description: A Ticket's worker starting and reading helpers, and asking its brain questions (beta)
   - name: link
     description: Passive hub link, where the hub dials a node that listens (beta)
 
@@ -1037,6 +1037,310 @@ paths:
         "409":
           description: The plan is no longer pending
 
+  /api/v1/needs-you:
+    get:
+      tags: [agent-plans]
+      operationId: listNeedsYou
+      summary: Everything waiting on the signed-in person, in one list
+      description: >
+        A view over records kept elsewhere; nothing is stored for it. For an
+        administrator: this machine's agents' plans waiting for approval,
+        posts with questions waiting for answers, other questions the brain
+        asked on behalf of a thread, and Tickets whose latest review says a
+        person must decide (`needs_user`, or a rework refused because the
+        rounds ran out); plus, for everyone, Agent Network threads with
+        another owner's party that paused and that the person may extend,
+        and contact requests waiting for a side the person owns. Oldest
+        first. Members may call it and see only the network items of what
+        they own.
+      x-stability: beta
+      responses:
+        "200":
+          description: The list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/NeedsYouItem" }
+                  problems:
+                    type: array
+                    items: { type: string }
+                    description: What could not be read; the rest of the list is still given
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/super-agents/memory/history:
+    get:
+      tags: [agent-plans]
+      operationId: listAgentMemoryVersions
+      summary: Earlier versions of one of an agent's memory files
+      description: >
+        Around every brain turn AgentMux keeps the earlier version of each
+        memory file the turn changed (`memory/*.md` and `PERSONA.md`),
+        outside the agent's home where the brain works: at most 50 per file,
+        for 90 days. Without `version`, lists them newest first without
+        content; with `version`, returns that one with its content.
+      x-stability: beta
+      parameters:
+        - { name: agent_id, in: query, required: true, schema: { type: string } }
+        - { name: file, in: query, required: true, schema: { type: string }, description: "PERSONA.md or a .md path under memory/" }
+        - { name: version, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: The versions, or one version
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [versions]
+                    properties:
+                      versions:
+                        type: array
+                        items: { $ref: "#/components/schemas/AgentMemoryVersion" }
+                  - $ref: "#/components/schemas/AgentMemoryVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/memory/restore:
+    post:
+      tags: [agent-plans]
+      operationId: restoreAgentMemoryVersion
+      summary: Write an earlier version of a memory file back
+      description: >
+        What the file held is kept as a version first, so a restore can be
+        undone. The brain sees the restored file from its next turn.
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id, file, version]
+              properties:
+                agent_id: { type: string }
+                file: { type: string }
+                version: { type: string }
+      responses:
+        "200":
+          description: The version restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentMemoryVersion" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/persona:
+    get:
+      tags: [agent-plans]
+      operationId: getAgentPersona
+      summary: An agent's PERSONA.md
+      description: >
+        The agent's standing character and role, kept in its home and shown
+        to its router and chat brain with every event, below AgentMux's rules
+        and the operator's. AgentMux seeds it when missing and never
+        overwrites it; the agent may edit it itself. `seed` says it is still
+        the seed, which is not shown to the agent. `summary`, its first
+        paragraph, is offered as the agent's network card description when
+        the owner wrote none.
+      x-stability: beta
+      parameters:
+        - name: agent_id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The persona
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentPersona" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [agent-plans]
+      operationId: saveAgentPersona
+      summary: Replace an agent's PERSONA.md
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id, text]
+              properties:
+                agent_id: { type: string }
+                text: { type: string, maxLength: 6000 }
+      responses:
+        "200":
+          description: The persona as saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentPersona" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/questions:
+    get:
+      tags: [agent-plans]
+      operationId: listAgentQuestions
+      summary: An agent's posts with questions still waiting for answers
+      description: >
+        A post may carry 1 to 5 questions, each with up to 8 options. Where
+        a card can go (a Feishu chat) they are sent with a button per option;
+        elsewhere as numbered text. People may always answer in their own
+        words. Newest first; a post is kept 72 hours.
+      x-stability: beta
+      parameters:
+        - name: agent_id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The posts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [questions]
+                properties:
+                  questions:
+                    type: array
+                    items: { $ref: "#/components/schemas/AgentQuestionAsk" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/questions/answer:
+    post:
+      tags: [agent-plans]
+      operationId: answerAgentQuestions
+      summary: Answer questions of a post as the signed-in person
+      description: >
+        Each answer names a question by its `index` (from 0) and either an
+        option by `choice` (from 1) or words of the person's own in `text`.
+        A question keeps its first answer. Once every question has one, the
+        post is settled, its card is redrawn without buttons, and the brain
+        gets an `ask_answer` event on the thread that waits.
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id, ask_id, answers]
+              properties:
+                agent_id: { type: string }
+                ask_id: { type: string }
+                answers:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [index]
+                    properties:
+                      index: { type: integer, minimum: 0, maximum: 4 }
+                      choice: { type: integer, minimum: 1, maximum: 8 }
+                      text: { type: string, maxLength: 2000 }
+      responses:
+        "200":
+          description: The post with its answers so far
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentQuestionAsk"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The questions named were already answered
+
+  /api/v1/super-agents/tickets/diff:
+    get:
+      tags: [agent-plans]
+      operationId: getTicketDiff
+      summary: A Ticket's change, file by file and line by line
+      description: >
+        Read from the worker's directory on this machine without touching
+        its index or files: the committed work against the Ticket's base
+        (where it left its base Ticket's last commit, or the repository's
+        main checkout) plus what is not committed yet, untracked files
+        included, cut at 400 KB and 200 files. `unavailable` says why there
+        is none to show, such as a worker on another machine.
+      x-stability: beta
+      parameters:
+        - { name: id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TicketDiff" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/tickets/notes:
+    post:
+      tags: [agent-plans]
+      operationId: sendTicketReviewNotes
+      summary: Send a person's notes on lines of a Ticket's change to its worker
+      description: >
+        One batch of up to 50 notes, each on a file and a line (its number in
+        the new version, or in the old one with `side` "old" for a removed
+        line). They reach the worker as a rework round written by the signed-in
+        person, recorded as a `rework` review with `by` and `notes`, and do
+        not count against the brain's two rework rounds. A Ticket that is not
+        running is queued; a running one gets them after its turn. AgentMux
+        fills each note's `code` from the change as it is now.
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, notes]
+              properties:
+                id: { type: string }
+                summary: { type: string, maxLength: 2000 }
+                notes:
+                  type: array
+                  maxItems: 50
+                  items: { $ref: "#/components/schemas/ReviewNote" }
+      responses:
+        "200":
+          description: The Ticket as saved
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The Ticket was stopped
+
   /api/v1/super-agents/trust:
     get:
       tags: [agent-plans]
@@ -1179,6 +1483,105 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          description: The Ticket is on another machine that could not be reached through the hub
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/super-agents/ask/start:
+    post:
+      tags: [dispatch]
+      operationId: startWorkerAsk
+      summary: Ask the calling worker's brain a question mid-turn
+      description: >
+        Called by a worker running a Ticket, usually through `amux ask`. The
+        route takes no account credential: the Ticket's token in the body
+        (the same token as dispatch, given to every Ticket whose worker can
+        reach this machine) is the credential. The host records the question
+        on the Ticket (`worker_asks`) and wakes the brain with a `worker_ask`
+        event on the Ticket's thread; the brain's reply to that event is the
+        answer and is never sent to the thread. The Ticket's turn must be
+        running; one question waits at a time and at most 3 are asked in one
+        turn. The worker waits `wait_seconds` (default 600, at most 1800). A
+        machine that does not hold the Ticket passes the call up its hub link.
+      x-stability: beta
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, question]
+              properties:
+                token: { type: string, description: "The Ticket's token, from the worker's first input" }
+                question: { type: string, maxLength: 4000 }
+                wait_seconds: { type: integer, minimum: 0, maximum: 1800, description: "How long the worker waits; 0 is 600" }
+      responses:
+        "200":
+          description: The question, waiting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerAsk"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: The Ticket's turn is not running, or another question still waits
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: The worker already asked 3 questions this turn
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: The Ticket is on another machine that could not be reached through the hub
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/super-agents/ask/read:
+    post:
+      tags: [dispatch]
+      operationId: readWorkerAsk
+      summary: Read the answer to one of the calling worker's questions
+      description: >
+        Returns the question's state and `message`, what the worker should
+        read: the answer, or what to do without one. `poll_seconds` (at most
+        30) waits for a waiting question to change. A question read after
+        its deadline is `expired`; one still waiting when the turn ends is
+        `closed`.
+      x-stability: beta
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, id]
+              properties:
+                token: { type: string }
+                id: { type: string, description: "The ask id start returned" }
+                poll_seconds: { type: integer, minimum: 0, maximum: 30 }
+      responses:
+        "200":
+          description: The question
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkerAsk"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
         "502":
@@ -1398,6 +1801,126 @@ components:
         created_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         running: { type: integer, description: "How many of the Ticket's helpers run now" }
+
+    TicketDiff:
+      type: object
+      required: [ticket_id, files]
+      properties:
+        ticket_id: { type: string }
+        base: { type: string }
+        head: { type: string }
+        truncated: { type: boolean }
+        unavailable: { type: string }
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, status, hunks]
+            properties:
+              path: { type: string }
+              status: { type: string, enum: [modified, added, deleted, renamed] }
+              binary: { type: boolean }
+              hunks:
+                type: array
+                items:
+                  type: object
+                  required: [header, lines]
+                  properties:
+                    header: { type: string }
+                    lines:
+                      type: array
+                      items:
+                        type: object
+                        required: [kind, text]
+                        properties:
+                          kind: { type: string, enum: [context, add, del] }
+                          old: { type: integer }
+                          new: { type: integer }
+                          text: { type: string }
+    ReviewNote:
+      type: object
+      required: [file, line, text]
+      properties:
+        file: { type: string }
+        line: { type: integer, minimum: 1 }
+        side: { type: string, enum: [new, old] }
+        code: { type: string, description: "The line as shown; AgentMux replaces it with the line as the change has it now" }
+        text: { type: string, maxLength: 2000 }
+
+    AgentMemoryVersion:
+      type: object
+      required: [id, file, at, cause, size]
+      properties:
+        id: { type: string }
+        file: { type: string }
+        at: { type: string, format: date-time, description: "When it was replaced" }
+        cause: { type: string, description: "What replaced it: a brain turn and whom it spoke for, a Console save or a restore" }
+        size: { type: integer }
+        content: { type: string, description: "Only when one version is asked for" }
+
+    AgentPersona:
+      type: object
+      required: [text, seed]
+      properties:
+        text: { type: string }
+        seed: { type: boolean, description: "Still the text AgentMux seeded" }
+        summary: { type: string, description: "The first paragraph, at most 300 characters" }
+
+    NeedsYouItem:
+      type: object
+      required: [kind, id, title, waiting, since, action]
+      properties:
+        kind: { type: string, enum: [plan, questions, ask, decision, paused_thread, contact_request] }
+        id: { type: string, description: "The plan, ask, Ticket, thread or contact it is about" }
+        title: { type: string }
+        detail: { type: string }
+        waiting: { type: string, description: "Who waits on it" }
+        where: { type: string, description: "The place or thread it was raised in" }
+        since: { type: string, format: date-time }
+        action: { type: string, enum: [approve, answer, reply, extend, accept] }
+        agent_id: { type: string }
+        agent_name: { type: string }
+        ticket_id: { type: string }
+
+    AgentQuestionAsk:
+      type: object
+      required: [id, place, on_behalf_of, text, questions, asked_at]
+      properties:
+        id: { type: string, description: "qa_…" }
+        place: { type: string, description: "Where the post went, such as chat:<channel>:<chat>" }
+        on_behalf_of: { type: string, description: "The thread that waits for the answers" }
+        text: { type: string }
+        asked_at: { type: string, format: date-time }
+        questions:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [question]
+            properties:
+              question: { type: string, maxLength: 300 }
+              options: { type: array, maxItems: 8, items: { type: string, maxLength: 80 } }
+              answer: { type: string }
+              choice: { type: integer, description: "The chosen option, from 1; absent for words of their own" }
+              answered_by: { type: string }
+              answered_at: { type: string, format: date-time }
+
+    WorkerAsk:
+      type: object
+      required: [id, status, message, asked_at, deadline, asks_left]
+      properties:
+        id: { type: string, description: "ask_…" }
+        status: { type: string, enum: [waiting, answered, escalated, expired, closed] }
+        answer: { type: string, description: "The brain's answer, cut at 8,000 characters" }
+        message:
+          type: string
+          description: >
+            What the worker reads: the answer; for escalated, that a person
+            must answer and to end the turn with DECISION NEEDED; for expired
+            or closed, to carry on or end the turn with DECISION NEEDED.
+        asked_at: { type: string, format: date-time }
+        deadline: { type: string, format: date-time }
+        asks_left: { type: integer, description: "Questions the worker may still ask this turn" }
 
     Capabilities:
       type: object

@@ -114,6 +114,10 @@ func (s *Server) registerSuperAgentRoutes() {
 	})
 	s.mux.HandleFunc("POST /api/v1/super-agents/setup", s.handleSuperAgentSetup)
 	s.registerSuperAgentPlanRoutes()
+	s.registerSuperAgentQuestionRoutes()
+	s.registerSuperAgentPersonaRoutes()
+	s.registerSuperAgentMemoryRoutes()
+	s.registerSuperAgentReviewNoteRoutes()
 	s.registerSuperAgentReportRoutes()
 	s.mux.HandleFunc("POST /api/v1/super-agents/trigger", s.handleSuperAgentTrigger)
 	s.mux.HandleFunc("POST /api/v1/super-agents/tickets/stop", s.handleSuperAgentTicketAction(func(r *http.Request, id string) error {

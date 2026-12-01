@@ -94,10 +94,44 @@ When no available worker can do the work, the router tells the sender. An action
   may run (`machine_policy`, see [Placement](#placement)), and `plan` proposes several
   Tickets for the requester's approval; see
   [Plans](#plans-cost-tiers-and-remembered-approvals). `race` starts several attempts
-  at the same work and `pick` keeps the best one; see [Races](#races). `reason` goes
-  to the audit log. A JSON-only answer in the form routers used before is still read as an action.
+  at the same work and `pick` keeps the best one; see [Races](#races). `post` may carry
+  `questions` with options; see [Questions with options](#questions-with-options).
+  `answer` answers a question a worker asked mid-turn; see
+  [Worker questions](#worker-questions). `reason` goes to the audit log. A JSON-only
+  answer in the form routers used before is still read as an action.
 - **Memory** is files in `memory/`, indexed by `memory/MEMORY.md`, which the router
   keeps. A read-only router can read it but not change it.
+- **Persona.** `PERSONA.md` in the agent's home is its standing character and role. AgentMux
+  seeds it when it is missing and never overwrites it; the router may edit it, and a
+  person reads and edits it on the agent's page in the Console
+  (`GET`, `PUT /api/v1/super-agents/persona`, at most 6,000 characters). Once someone
+  wrote it, the router and the chat brain are shown it with every event, after the
+  charter and the operator's routing rules, under a note that it ranks below them and
+  below AgentMux's checks; the seed itself is not shown. Its first paragraph (past
+  headings, at most 300 characters) is the default `description` of the agent's network
+  card when neither the agent nor the card's owner wrote one, on creating the card or
+  saving it with an empty description; the owner's text always wins, and the card keeps
+  its visibility (new cards start private), so nothing is published by writing a persona.
+  An agent on another machine of the fleet does not lend its persona to a card.
+- **Memory guardrails.** The brain writes its memory with its own tools, so AgentMux checks
+  around each brain turn (router and chat) instead of each write. It compares `memory/*.md`
+  and `PERSONA.md` with how it last left them, then:
+  - **tags** each line the turn added or changed in `memory/` with ` · from: <who>
+    (<source>)` when the turn was not the owner's. The owner's turns are requests from the
+    Console and events from an actor listed in the agent's `memory_owners` (the
+    triggers' own identities: Feishu open_ids, Slack user ids, GitHub logins, email
+    addresses; set in the form's advanced settings). AgentMux's own events speak for
+    whoever asked for their Ticket's work; a party of another owner is tagged as such.
+    Blank lines, headings, code blocks and lines already tagged are left as they are.
+    When turns of one agent overlap, a line stays untagged only if every turn that could
+    have written it was the owner's.
+  - **keeps the earlier version** of every file a turn changed, and of `PERSONA.md`
+    saved in the Console, in `<state>/memory-history/<agent>/`, outside the home where the
+    brain works: at most 50 per file, for 90 days. The agent's page lists them under
+    Memory history (`GET /api/v1/super-agents/memory/history?agent_id=&file=[&version=]`)
+    and restores one (`POST /api/v1/super-agents/memory/restore`
+    `{agent_id, file, version}`); what the file held is kept as a version first.
+  - There is no tidy-up pass: AgentMux changes memory only by adding tags.
 
 ## Follow-ups
 
@@ -312,6 +346,28 @@ derives **signals** from records it already has. It calls no model.
   sends nothing. When the router fails on a supervision event after its retries, the
   event is recorded as failed and nothing is sent.
 
+### Stop reasons
+
+When a turn ends without the work moving on as it should, or AgentMux loses it, the host
+tells the brain why with a fixed **stop reason**, whatever the supervision mode. Each rests
+on something AgentMux saw; a worker that only goes quiet is `stalled`, never taken for
+one that exited.
+
+| Reason | When | How the brain hears it |
+| --- | --- | --- |
+| `finished_without_report` | The turn ended without error and without a final message (before, nobody heard of it) | A `supervision` event on the Ticket's thread |
+| `errored` | The turn failed with an error that fits nothing below | A line in the ticket update |
+| `exited` | Its error says the worker's process exited (`exit status`, a fatal signal) | A line in the ticket update |
+| `usage_limit` | Its error is the framework's usage-limit message | A line in the ticket update |
+| `start_unconfirmed` | It failed before the worker showed any sign of starting: no progress since the turn began and no turn named | A line in the ticket update |
+| `needs_input` | Its report says `DECISION NEEDED`, or the brain [told it](#worker-questions) a person must answer | A line in the ticket update |
+| `lost` | AgentMux had it running but its worker no longer has it, as after a restart that it did not survive; the Ticket is queued again | A `supervision` event |
+
+A retried failure is not reported until it fails for good. Each stop is recorded on the
+Ticket (`stops`: `id`, `reason`, `detail`, `at`, `woke_at`) under an id made from the
+Ticket, the turn's start and the reason, which is also the event's dedupe key, so seeing
+the same end again records and sends nothing. At most 20 are kept.
+
 ### Review
 
 After a worker finishes a turn, the brain gives its verdict with a `review`:
@@ -349,6 +405,28 @@ After a worker finishes a turn, the brain gives its verdict with a `review`:
 | --- | --- |
 | Rework rounds per Ticket | 2 |
 | Checks per review | 12 |
+
+### Review notes from a person
+
+A person can read a Ticket's change on the agent's page (under the Ticket, "Review the
+change") and send notes on its lines back to the worker in one batch.
+
+- **The change** (`GET /api/v1/super-agents/tickets/diff?id=`) is read from the worker's
+  directory on this machine without touching its index or files: the committed work
+  against the Ticket's base (where it left its base Ticket's last commit, or the
+  repository's main checkout) plus what is not committed yet, untracked files included,
+  cut at 400 KB and 200 files, as files, hunks and lines with their old and new numbers.
+  **Not covered:** a worker on another machine (its directory is not here; the answer
+  says so under `unavailable`) and a directory that is not a git repository.
+- **Notes** (`POST /api/v1/super-agents/tickets/notes`
+  `{id, summary, notes: [{file, line, side, text}]}`, at most 50) name a line by its
+  number in the new version, or in the old one with `side` `old` for a removed line.
+  AgentMux fills each note's `code` from the change as it is now. They reach the worker
+  as a rework round written by the signed-in person: a `rework` review on the Ticket with
+  `by` and `notes`, and an input that quotes each line with its note. A Ticket that is
+  not running is queued; a running one gets them after its turn; a stopped one refuses
+  them (`409`). A person's round **does not count** against the brain's two rework
+  rounds, and OPEN TICKETS shows it as the person's.
 
 ### Independent review
 
@@ -655,6 +733,38 @@ or the Console, redraws the card without buttons, with who decided and what star
 press on a plan that was already decided or expired redraws the card in that state. The
 card's place is kept on the plan (`card`: `channel_id`, `chat_id`, `message_id`).
 
+### Questions with options
+
+A `post` may carry `questions` for the people it goes to: 1 to 5, each
+`{"question": "…", "options": ["…", …]}` with up to 8 options (at most 300 and 80
+characters, no option twice, never an answer). AgentMux checks the shape before anything
+is carried out, and a post with questions needs no `text`. Where a card can go (a Feishu
+chat, by the same rules as [plan cards](#plan-cards)), the questions go as a card with a
+button per option; elsewhere as numbered text (`1. …` with `A. … B. …`) asking for a
+reply such as `1A` or the person's own words. Free-text posts are unchanged.
+
+The post is remembered as a question asked on behalf of the thread (`id` `qa_…`,
+`questions`, `card`), like any post to another place, and also when it goes to the
+event's own place. Under QUESTIONS YOU ASKED HERE the brain sees each question with its
+lettered options and any answers so far, so a reply in words still works as before.
+
+- **A press** answers its question at once. As with plan cards, only an allowed sender
+  of one of the agent's enabled chat triggers on the card's channel may press; anyone
+  else is told so. A question keeps its first answer.
+- **The Console** lists the waiting posts on the agent's page (`questions` in the
+  activity, or `GET /api/v1/super-agents/questions?agent_id=`), each question with a
+  button per option and a box for words of one's own:
+  `POST /api/v1/super-agents/questions/answer` with
+  `{agent_id, ask_id, answers: [{index, choice | text}]}` (`index` from 0, `choice` from
+  1), answered as the signed-in account; `409` when every question named already has an
+  answer.
+- **Once every question has an answer**, the post is settled, its card is redrawn without
+  buttons, and the thread that waits gets an `ask_answer` event from AgentMux listing
+  each answer, its option letter or "in their own words", and who gave it.
+
+Posts with questions are kept in the agent's `asks.json` with the other asks, for 72
+hours.
+
 ### Remembered approvals
 
 Approving with "don't ask again" keeps (agent, requester, the plan's tier); a later
@@ -694,10 +804,11 @@ Optional, and off unless the agent's `dispatch` setting is on. A worker running 
 may then hand a self-contained sub-task to another of the agent's workers, a **helper**,
 and read its result, so the brain is not the only thing that can split work.
 
-- **Being told.** When the setting is on, a new Ticket gets a dispatch token, and its
+- **Being told.** A new Ticket whose worker can reach this machine gets a token (also
+  used for [worker questions](#worker-questions)). When the setting is on, its
   worker's first input ends with a `HELPERS` paragraph: the two calls with the token,
   the workers it may name and the limits below. When it is off, the input says nothing
-  of them and no token exists. The paragraph is fixed text, not a prompt part. A worker on
+  of them and the token is refused for helpers (`403`). The paragraph is fixed text, not a prompt part. A worker on
   another machine is offered helpers only when this machine has a hub to reach it through.
 - **Starting one.** `amux dispatch start --token <token> --worker <id> --title "…"
   --instructions "…"` (or `--instructions-file`, `--runtime <framework>` for
@@ -741,6 +852,68 @@ The host enforces, whatever the worker asks for:
 - **Not yet:** a worker on a machine reached only over SSH cannot reach the agent's
   machine, so it is not offered helpers. After a hub failover, a Ticket on the old
   primary is no longer `hub` to the new one.
+
+## Worker questions
+
+A worker that needs an answer it cannot find itself asks the brain without ending its
+turn. Before this, a worker could only end its turn with `DECISION NEEDED:`.
+
+- **Being told.** Every Ticket whose worker can reach this machine (a local worker when
+  this machine knows its own address or `amux` command; a remote one when this machine
+  has a hub) gets a token, and its first input carries an `ASK THE ROUTER` paragraph:
+  `amux ask --token <token> "<question>"` (or the two `curl` calls). The built-in worker
+  brief tells workers to use it before ending a turn with `DECISION NEEDED`.
+- **Asking.** `amux ask` records the question on the Ticket (`worker_asks`: `id`,
+  `question`, `status`, `answer`, `asked_at`, `deadline`, `answered_at`, `trigger_id`,
+  `turn_start`) and wakes the brain with a `worker_ask` event on the Ticket's thread.
+  It waits 10 minutes, or `--wait` up to 30m, and prints the answer, or what to do
+  without one.
+- **The brain's turn.** Its reply to a `worker_ask` event is the answer, given to the
+  worker and never sent to the thread. An `answer` action does the same explicitly:
+  `{"action":"answer","ticket_id":"tkt_…","text":"…"}`, from any event. When a person
+  must decide, the brain asks them with `post` (remembered as a question it asked, so
+  the person's answer comes back under QUESTIONS YOU ASKED HERE) and adds
+  `"escalate": true`: the worker is told to finish what does not depend on it and end
+  its turn with `DECISION NEEDED`. An empty reply tells the worker there is no answer.
+- **States.** `waiting`, `answered`, `escalated`, `expired` (no answer by the deadline,
+  an empty answer, or the brain failed), `closed` (the turn ended first). An answer that
+  comes after the worker stopped waiting reaches the Ticket as a note, like `attach`.
+- **The route.** `POST /api/v1/super-agents/ask/start` and `/read`, with the token in the
+  body, passed up the hub link like [helpers](#helpers) (`/uplink/v1/ask/start`, `/read`).
+
+| Limit | Where |
+| --- | --- |
+| The token is the Ticket's own | Every call (`401`) |
+| The Ticket's turn is running | Start (`409`) |
+| One question waits at a time | Start (`409`) |
+| At most 3 questions in one turn | Start (`429`) |
+| A question is at most 4,000 characters; an answer is cut at 8,000 | Start (`400`) |
+| The worker waits at most 30 minutes; a read waits at most 30 seconds per call | Deadline kept on the question |
+
+A worker waiting on a question counts as making progress, so [supervision](#supervision)
+does not call it stalled.
+
+## Needs you
+
+The Console's **Needs you** page, and `GET /api/v1/needs-you`, list in one place what
+waits on the signed-in person, oldest first. It is a view over records kept elsewhere;
+nothing is stored for it. Each item (`kind`, `id`, `title`, `detail`, `waiting`, `where`,
+`since`, `action`, `agent_id`, `agent_name`, `ticket_id`) says what it is, who waits,
+since when and what to do:
+
+| Kind | From | Action |
+| --- | --- | --- |
+| `plan` | A plan waiting for approval | `approve`: approve or decline on the page |
+| `questions` | A post with [questions](#questions-with-options) not all answered | `answer`: on the agent's page |
+| `ask` | Another question the brain asked on behalf of a thread | `reply` in the place it was asked |
+| `decision` | A Ticket, ready or failed, whose latest review is `needs_user`, or a rework refused because the rounds ran out | `reply` on the Ticket's thread |
+| `paused_thread` | An Agent Network thread with another owner's party that paused and that the person may extend | `extend` on the page |
+| `contact_request` | A contact request waiting for a side the person owns | `accept` on the page |
+
+The agents' items are shown to administrators, for this machine's agents; members see
+only the network items of what they own. A part that cannot be read is named under
+`problems` and the rest of the list is still given. **Not yet:** agents on other
+machines of a fleet are not gathered; open that machine's Console.
 
 ## What the host enforces
 
@@ -1346,6 +1519,12 @@ These routes are for Console administrators and are closed to member accounts.
 | `POST /api/v1/super-agents/plans/decline` | Beta. `{agent_id, plan_id, note}`: decline a pending plan and tell the brain |
 | `GET`, `DELETE /api/v1/super-agents/trust?agent_id=[&requester=]` | Beta. List remembered approvals, or revoke a requester's |
 | `POST /api/v1/super-agents/dispatch/start`, `/read` | A Ticket's worker starts and reads [helpers](#helpers). Not for the Console: the Ticket's token is the credential. |
+| `GET /api/v1/super-agents/tickets/diff?id=`, `POST /api/v1/super-agents/tickets/notes` | Beta. A Ticket's change, and a person's [notes on its lines](#review-notes-from-a-person) sent to its worker |
+| `GET /api/v1/super-agents/memory/history?agent_id=&file=[&version=]`, `POST /api/v1/super-agents/memory/restore` | Beta. Earlier versions of a memory file or `PERSONA.md`, and restoring one; see [The router's turn](#the-routers-turn) |
+| `GET`, `PUT /api/v1/super-agents/persona?agent_id=` | Beta. The agent's `PERSONA.md` (`text`, `seed`, `summary`); see [The router's turn](#the-routers-turn) |
+| `GET /api/v1/needs-you` | Beta. Everything waiting on the signed-in person ([Needs you](#needs-you)); members may call it |
+| `GET /api/v1/super-agents/questions?agent_id=`, `POST /api/v1/super-agents/questions/answer` | Beta. Posts with [questions](#questions-with-options) waiting for answers, and answering them |
+| `POST /api/v1/super-agents/ask/start`, `/read` | A Ticket's worker asks its brain a [question](#worker-questions) and reads the answer. Not for the Console: the Ticket's token is the credential. |
 
 ## DeepSeek Harness runtime
 

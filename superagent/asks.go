@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/wangning19940904/AgentMux/core"
 )
 
 // An ask is a message the router posted somewhere else on behalf of a thread,
@@ -31,6 +33,10 @@ type pendingAsk struct {
 	FromThread string          `json:"from_thread"`
 	FromSource string          `json:"from_source"`
 	FromReply  json.RawMessage `json:"from_reply"`
+	// ID, Questions and Card are a post with questions; see questions.go.
+	ID        string                    `json:"id,omitempty"`
+	Questions []core.SuperAgentQuestion `json:"questions,omitempty"`
+	Card      *core.SuperAgentPlanCard  `json:"card,omitempty"`
 }
 
 // askView is an ask as the router is shown it.
@@ -39,6 +45,9 @@ type askView struct {
 	OnBehalfOf string `json:"on_behalf_of"`
 	To         string `json:"to"`
 	Text       string `json:"text"`
+	// Questions are a post's questions with their options, and any answers
+	// pressed so far.
+	Questions []string `json:"questions,omitempty"`
 }
 
 // eventPlace is the place a thread is in: a chat group/channel, or a GitHub
@@ -159,7 +168,7 @@ func (s *Service) asksIn(agentID, threadKey string, names map[string]string) []a
 		}
 		out = append(out, askView{
 			Asked: ago(now, ask.At), OnBehalfOf: describeThread(ask.FromThread, "", names),
-			To: ask.FromThread, Text: oneLine(ask.Text, 400),
+			To: ask.FromThread, Text: oneLine(ask.Text, 400), Questions: questionLines(ask.Questions),
 		})
 	}
 	return out

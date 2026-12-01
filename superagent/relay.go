@@ -56,6 +56,8 @@ func RelayAllowed(method, path string) bool {
 		"POST " + steerPath,
 		"POST " + DispatchStartPath,
 		"POST " + DispatchReadPath,
+		"POST " + WorkerAskStartPath,
+		"POST " + WorkerAskReadPath,
 		"POST /api/v1/invocations/stream":
 		return true
 	}

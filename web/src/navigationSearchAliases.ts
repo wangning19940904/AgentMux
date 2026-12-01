@@ -7,6 +7,11 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "zonglan", "zong lan", "zl",
     "overview", "home", "dashboard", "summary", "console",
   ],
+  "needs-you": [
+    "待我处理", "待办", "待处理", "需要我", "审批", "待批准", "待回答",
+    "daiwochuli", "dai wo chu li", "dwcl",
+    "needs you", "inbox", "waiting on me", "approvals", "to do", "todo", "pending",
+  ],
   marketplace: [
     "插件集市", "插件市场", "集市", "扩展市场",
     "chajianjishi", "cha jian ji shi", "cjjs",

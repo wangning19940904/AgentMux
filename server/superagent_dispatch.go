@@ -26,6 +26,7 @@ const maxDispatchBodyBytes = 256 << 10
 func (s *Server) registerDispatchRoutes() {
 	s.mux.HandleFunc("POST "+superagent.DispatchStartPath, s.handleDispatch(superagent.DispatchCallStart, true))
 	s.mux.HandleFunc("POST "+superagent.DispatchReadPath, s.handleDispatch(superagent.DispatchCallRead, true))
+	s.registerWorkerAskRoutes()
 }
 
 // registerDispatchUplink takes calls for the hub's own agents from workers on
@@ -43,6 +44,7 @@ func (s *Server) registerDispatchUplink(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST "+superagent.DispatchUplinkStartPath, uplink(superagent.DispatchCallStart))
 	mux.HandleFunc("POST "+superagent.DispatchUplinkReadPath, uplink(superagent.DispatchCallRead))
+	s.registerWorkerAskUplink(mux)
 }
 
 func (s *Server) handleDispatch(call string, forward bool) http.HandlerFunc {

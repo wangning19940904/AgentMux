@@ -197,11 +197,12 @@ func dispatchKey(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// offerDispatch gives a new Ticket its token and tells its worker about
-// helpers, when the agent allows dispatch and the worker can reach this
-// machine. It changes nothing otherwise.
+// offerDispatch gives a new Ticket its token when its worker can reach this
+// machine, and tells the worker what the token is for: asking the brain a
+// question mid-turn (worker_ask.go), and helpers when the agent allows
+// dispatch. It changes nothing otherwise.
 func (s *Service) offerDispatch(agent core.SuperAgent, ticket *core.SuperAgentTicket) {
-	if !agent.Dispatch || len(ticket.Inputs) == 0 {
+	if len(ticket.Inputs) == 0 {
 		return
 	}
 	host := s.dispatchHost()
@@ -213,6 +214,10 @@ func (s *Service) offerDispatch(agent core.SuperAgent, ticket *core.SuperAgentTi
 		// A worker on another machine reaches this one only through a hub.
 		return
 	}
+	asks := ticket.Worker.HostID != "" || host.Command != "" || host.Addr != ""
+	if !agent.Dispatch && !asks {
+		return
+	}
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		s.log.Warn("no dispatch token for a ticket", "ticket", ticket.ID, "err", err)
@@ -220,7 +225,12 @@ func (s *Service) offerDispatch(agent core.SuperAgent, ticket *core.SuperAgentTi
 	}
 	token := strings.Join([]string{dispatchTokenPrefix, home, ticket.ID, base64.RawURLEncoding.EncodeToString(secret)}, ".")
 	ticket.DispatchKey = dispatchKey(token)
-	ticket.Inputs[0] += "\n\n" + dispatchBrief(agent, *ticket, host, token)
+	if asks {
+		ticket.Inputs[0] += "\n\n" + workerAskBrief(*ticket, host, token)
+	}
+	if agent.Dispatch {
+		ticket.Inputs[0] += "\n\n" + dispatchBrief(agent, *ticket, host, token)
+	}
 }
 
 // dispatchWorkerIDs are the workers a helper may run on: the roster and the
@@ -290,8 +300,21 @@ func helperInput(agent core.SuperAgent, ticket core.SuperAgentTicket, helper cor
 	return input.String()
 }
 
-// dispatchTicket checks a call's token and returns its Ticket and agent.
+// dispatchTicket checks a call's token and returns its Ticket and agent,
+// which must allow dispatch.
 func (s *Service) dispatchTicket(ctx context.Context, token string) (*core.SuperAgentTicket, *core.SuperAgent, error) {
+	ticket, agent, err := s.tokenTicket(ctx, token)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !agent.Dispatch {
+		return nil, nil, dispatchRefusal(http.StatusForbidden, "%s does not allow its workers to start helpers", agent.Name)
+	}
+	return ticket, agent, nil
+}
+
+// tokenTicket checks a worker's token and returns its Ticket and agent.
+func (s *Service) tokenTicket(ctx context.Context, token string) (*core.SuperAgentTicket, *core.SuperAgent, error) {
 	parsed, ok := parseDispatchToken(token)
 	if !ok {
 		return nil, nil, dispatchRefusal(http.StatusUnauthorized, "this is not a dispatch token")
@@ -315,9 +338,6 @@ func (s *Service) dispatchTicket(ctx context.Context, token string) (*core.Super
 	}
 	if agent == nil {
 		return nil, nil, dispatchRefusal(http.StatusUnauthorized, "the Ticket's agent no longer exists")
-	}
-	if !agent.Dispatch {
-		return nil, nil, dispatchRefusal(http.StatusForbidden, "%s does not allow its workers to start helpers", agent.Name)
 	}
 	return ticket, agent, nil
 }
@@ -619,6 +639,18 @@ func (s *Service) ForwardDispatch(ctx context.Context, call, home string, body [
 	if call != DispatchCallStart && call != DispatchCallRead {
 		return 0, nil, fmt.Errorf("unknown dispatch call %q", call)
 	}
+	path := DispatchStartPath
+	uplinkPath := DispatchUplinkStartPath
+	if call == DispatchCallRead {
+		path, uplinkPath = DispatchReadPath, DispatchUplinkReadPath
+	}
+	return s.forwardTicketCall(ctx, home, path, uplinkPath, body)
+}
+
+// forwardTicketCall passes a worker's call for a Ticket on another machine
+// up this machine's hub link: to the hub's uplinkPath when the agent lives
+// there, else through the worker relay to path on the agent's machine.
+func (s *Service) forwardTicketCall(ctx context.Context, home, path, uplinkPath string, body []byte) (int, []byte, error) {
 	host := s.dispatchHost()
 	var transport http.RoundTripper
 	if host.Uplink != nil {
@@ -626,11 +658,6 @@ func (s *Service) ForwardDispatch(ctx context.Context, call, home string, body [
 	}
 	if transport == nil {
 		return 0, nil, errors.New("the Ticket's agent is on another machine, and this machine has no hub to reach it through")
-	}
-	path := DispatchStartPath
-	uplinkPath := DispatchUplinkStartPath
-	if call == DispatchCallRead {
-		path, uplinkPath = DispatchReadPath, DispatchUplinkReadPath
 	}
 	target := "http://hub" + uplinkPath
 	if home != DispatchHomeHub {

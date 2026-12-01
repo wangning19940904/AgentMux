@@ -72,6 +72,9 @@ type CardSubject struct {
 	// A2A is on when the agent is served over A2A (core.SuperAgent.A2A): its
 	// card then lists its A2A address, which the hub writes.
 	A2A bool
+	// Persona is the first paragraph of the agent's PERSONA.md, offered as
+	// the card's description while nobody wrote one.
+	Persona string
 }
 
 // Subjects finds the local parties cards are published for.
@@ -199,6 +202,9 @@ func (c *Cards) Create(ctx context.Context, draft CardDraft, externalOwner strin
 	if card.Name == "" {
 		return nil, problem("a card needs a name")
 	}
+	if card.Description == "" && subject != nil {
+		card.Description = clip(strings.TrimSpace(subject.Persona), maxCardDescriptionRunes)
+	}
 	card.OwnerRef = identity.OwnerRef(card.OwnerAccountID)
 	card.Contacts = c.contactMethods(card, hub.HubID, c.a2aAddress(ctx, card, subject))
 	now := c.now().UTC()
@@ -242,6 +248,11 @@ func (c *Cards) Update(ctx context.Context, id string, draft CardDraft) (*core.C
 		return nil, err
 	} else if subject != nil {
 		card.Capabilities = subject.Capabilities
+		// What the owner writes always wins; an empty description takes
+		// the persona's first paragraph.
+		if card.Description == "" {
+			card.Description = clip(strings.TrimSpace(subject.Persona), maxCardDescriptionRunes)
+		}
 	}
 	card.Contacts = c.contactMethods(*card, hub.HubID, c.a2aAddress(ctx, *card, subject))
 	if err := c.save(ctx, card); err != nil {

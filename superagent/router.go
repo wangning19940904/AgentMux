@@ -79,6 +79,13 @@ type routerAction struct {
 	Verdict string                       `json:"verdict,omitempty"`
 	Checks  []core.SuperAgentReviewCheck `json:"checks,omitempty"`
 	Reason  string                       `json:"reason,omitempty"`
+	// Escalate marks an answer to a worker's question that a person must
+	// give instead; see worker_ask.go.
+	Escalate bool `json:"escalate,omitempty"`
+
+	// Questions are a post's questions for people, with options; see
+	// questions.go.
+	Questions []core.SuperAgentQuestion `json:"questions,omitempty"`
 
 	// Tickets are a plan's proposed Tickets, each with an accept's fields.
 	Tickets []routerAction `json:"tickets,omitempty"`
@@ -131,7 +138,9 @@ func (e decisionError) Unwrap() error { return e.err }
 
 // routerContext is what the router is shown besides the event.
 type routerContext struct {
-	Memory  string
+	Memory string
+	// Persona is the agent's PERSONA.md; see persona.go.
+	Persona string
 	Tickets []ticketView
 	Places  []placeView
 	Asks    []askView
@@ -385,8 +394,11 @@ func validateDecision(decision routerDecision) error {
 				return fmt.Errorf("a %s action has no ticket_id", action.Action)
 			}
 		case actionPost:
-			if strings.TrimSpace(action.To) == "" || strings.TrimSpace(action.Text) == "" {
+			if strings.TrimSpace(action.To) == "" || (strings.TrimSpace(action.Text) == "" && len(action.Questions) == 0) {
 				return errors.New("a post action needs both to and text")
+			}
+			if err := checkQuestions(action.Questions); err != nil {
+				return err
 			}
 		case actionFollowUp:
 			if strings.TrimSpace(action.Note) == "" {
@@ -419,9 +431,13 @@ func validateDecision(decision routerDecision) error {
 			if err := checkPick(action); err != nil {
 				return err
 			}
+		case actionAnswer:
+			if strings.TrimSpace(action.Text) == "" && !action.Escalate {
+				return errors.New("an answer action needs text")
+			}
 		case actionNotify:
 		default:
-			return fmt.Errorf("unknown action %q; use accept, attach, stop, link, post, follow_up, cancel_timer, review, plan, race, pick, report or notify", action.Action)
+			return fmt.Errorf("unknown action %q; use accept, attach, stop, link, post, follow_up, cancel_timer, review, plan, race, pick, report, answer or notify", action.Action)
 		}
 	}
 	return nil
@@ -584,6 +600,9 @@ func writeRouterContext(prompt *strings.Builder, agent core.SuperAgent, statuses
 	if extra := strings.TrimSpace(agent.RouterPrompt); extra != "" {
 		prompt.WriteString("\nOPERATOR'S ROUTING RULES:\n" + extra + "\n")
 	}
+	if persona := strings.TrimSpace(view.Persona); persona != "" {
+		prompt.WriteString("\n" + personaNote + "\n" + persona + "\n")
+	}
 	memory := strings.TrimSpace(view.Memory)
 	if memory == "" {
 		memory = "(empty)"
@@ -668,7 +687,7 @@ func workerAssignment(agent core.SuperAgent, trigger core.SuperAgentTrigger, act
 // fromAgentMux reports whether an event is AgentMux's own news about a Ticket,
 // which the router passes on to a worker only as its own note.
 func fromAgentMux(trigger core.SuperAgentTrigger) bool {
-	return trigger.Kind == core.SuperAgentTriggerTicketUpdate || trigger.Kind == core.SuperAgentTriggerSupervision || trigger.Kind == core.SuperAgentTriggerPlan
+	return trigger.Kind == core.SuperAgentTriggerTicketUpdate || trigger.Kind == core.SuperAgentTriggerSupervision || trigger.Kind == core.SuperAgentTriggerPlan || trigger.Kind == core.SuperAgentTriggerWorkerAsk
 }
 
 // workerFollowUp delivers an event to a Ticket's worker, with the router's

@@ -62,6 +62,12 @@ const SuperAgentTriggerPlan = "plan"
 // agent's own report thread, and its answer goes to the report's place.
 const SuperAgentTriggerDailyReport = "daily_report"
 
+// SuperAgentTriggerWorkerAsk tells the brain that a Ticket's worker asked it
+// a question in the middle of its turn and waits for the answer. It comes from
+// AgentMux, on the Ticket's thread, and the brain's reply goes to the worker,
+// not to the thread.
+const SuperAgentTriggerWorkerAsk = "worker_ask"
+
 // SuperAgentDailyReportThread is the thread every daily report of an agent
 // is written on, so the brain sees its earlier reports there.
 const SuperAgentDailyReportThread = "report:daily"
@@ -256,6 +262,12 @@ type SuperAgent struct {
 	// Delivery holds the rules for messages the agent sends without a person
 	// asking in that turn. The zero value sends every message at once.
 	Delivery SuperAgentDelivery `json:"delivery,omitzero"`
+
+	// MemoryOwners are the people whose turns teach the brain's memory
+	// without a provenance tag, in the triggers' own identities (a Feishu
+	// open_id, a Slack user id, a GitHub login, an email address). Requests
+	// sent from the Console are always the owner's.
+	MemoryOwners []string `json:"memory_owners,omitempty"`
 }
 
 // SuperAgentDailyReport is when an agent writes its daily report and where it
@@ -519,6 +531,9 @@ type SuperAgentTicket struct {
 	// Signals are what supervision noticed about the Ticket, oldest first.
 	// One without ClearedAt still holds.
 	Signals []SuperAgentTicketSignal `json:"signals,omitempty"`
+	// Stops say why turns ended without the work moving on, oldest first;
+	// see SuperAgentTicketStop.
+	Stops []SuperAgentTicketStop `json:"stops,omitempty"`
 	// Reviews are the brain's verdicts on the Ticket, oldest first, and
 	// ReworkRounds how many times it was sent back to its worker.
 	Reviews      []SuperAgentTicketReview `json:"reviews,omitempty"`
@@ -548,6 +563,9 @@ type SuperAgentTicket struct {
 	// given for that; empty when the agent did not allow dispatch.
 	Helpers     []SuperAgentHelper `json:"helpers,omitempty"`
 	DispatchKey string             `json:"dispatch_key,omitempty"`
+	// WorkerAsks are the questions the Ticket's worker asked the brain in
+	// the middle of a turn, oldest first; see SuperAgentWorkerAsk.
+	WorkerAsks []SuperAgentWorkerAsk `json:"worker_asks,omitempty"`
 
 	// Turn is the running turn of a Ticket whose worker keeps it going
 	// without this AgentMux process, so a restart rejoins it instead of
@@ -652,6 +670,21 @@ type SuperAgentTicketReview struct {
 	Refused   string                  `json:"refused,omitempty"`
 	TriggerID string                  `json:"trigger_id,omitempty"`
 	At        time.Time               `json:"at"`
+	// By names the person who wrote a review in the Console, with notes
+	// on lines of the Ticket's change; empty for the brain's.
+	By    string                 `json:"by,omitempty"`
+	Notes []SuperAgentReviewNote `json:"notes,omitempty"`
+}
+
+// SuperAgentReviewNote is a person's note on one line of a Ticket's change:
+// the file, the line's number in the new version (or the old one for a
+// removed line, Side "old"), the line as it was shown, and the note.
+type SuperAgentReviewNote struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Side string `json:"side,omitempty"`
+	Code string `json:"code,omitempty"`
+	Text string `json:"text"`
 }
 
 // SuperAgentAutoReview is what an independent reviewer found in a Ticket's
@@ -684,6 +717,32 @@ type SuperAgentHelper struct {
 	CreatedAt  time.Time `json:"created_at"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
 }
+
+// SuperAgentWorkerAsk is one question a Ticket's worker asked the brain
+// while its turn ran (amux ask). The worker waits until Deadline for Answer.
+// Status is waiting, answered, escalated (a person must answer, and the
+// worker was told to end its turn), expired (nobody answered in time), or
+// closed (the turn ended first). TurnStart names the turn it was asked in.
+type SuperAgentWorkerAsk struct {
+	ID         string    `json:"id"`
+	Question   string    `json:"question"`
+	Status     string    `json:"status"`
+	Answer     string    `json:"answer,omitempty"`
+	TriggerID  string    `json:"trigger_id,omitempty"`
+	AskedAt    time.Time `json:"asked_at"`
+	Deadline   time.Time `json:"deadline"`
+	AnsweredAt time.Time `json:"answered_at,omitzero"`
+	TurnStart  time.Time `json:"turn_start,omitzero"`
+}
+
+// Worker ask states.
+const (
+	SuperAgentWorkerAskWaiting   = "waiting"
+	SuperAgentWorkerAskAnswered  = "answered"
+	SuperAgentWorkerAskEscalated = "escalated"
+	SuperAgentWorkerAskExpired   = "expired"
+	SuperAgentWorkerAskClosed    = "closed"
+)
 
 // Helper states.
 const (

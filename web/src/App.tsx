@@ -8,6 +8,7 @@ import {
   Brain,
   ChevronRight,
   Gauge,
+  Inbox,
   HeartPulse,
   Languages,
   LayoutGrid,
@@ -85,6 +86,13 @@ const MARKETPLACE_ITEM: NavItem = { id: "marketplace", labelKey: "nav.marketplac
 const TOP_NAV_ITEMS: NavItem[] = [OVERVIEW_ITEM, MARKETPLACE_ITEM];
 
 const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "needs-you",
+    labelKey: "nav.needsYou",
+    icon: Inbox,
+    standalone: true,
+    items: [{ id: "needs-you", labelKey: "nav.needsYou", icon: Inbox }],
+  },
   {
     id: "agents",
     labelKey: "nav.group.agents",

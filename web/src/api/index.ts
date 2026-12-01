@@ -40,6 +40,13 @@ import type {
   SuperAgentTaskPage,
   MachineWork,
   SuperAgentPlan,
+  SuperAgentQuestionAsk,
+  NeedsYouItem,
+  SuperAgentPersona,
+  SuperAgentMemoryVersion,
+  SuperAgentTicketDiff,
+  SuperAgentTicket,
+  SuperAgentReviewNote,
   SuperAgentReport,
   SuperAgentRouter,
   SuperAgentPromptPart,
@@ -1153,6 +1160,28 @@ export const api = {
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/approve", { agent_id: agentID, plan_id: planID, remember }),
   declineSuperAgentPlan: (agentID: string, planID: string, note = "") =>
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/decline", { agent_id: agentID, plan_id: planID, note }),
+  // An agent's PERSONA.md: its standing character and role.
+  superAgentPersona: (agentID: string) =>
+    getChecked<SuperAgentPersona>(`/api/v1/super-agents/persona?agent_id=${encodeURIComponent(agentID)}`),
+  saveSuperAgentPersona: (agentID: string, text: string) =>
+    putChecked<SuperAgentPersona>("/api/v1/super-agents/persona", { agent_id: agentID, text }),
+  // Earlier versions of a memory file (PERSONA.md or memory/*.md), newest first.
+  superAgentMemoryVersions: (agentID: string, file: string) =>
+    getChecked<{ versions: SuperAgentMemoryVersion[] }>(`/api/v1/super-agents/memory/history?agent_id=${encodeURIComponent(agentID)}&file=${encodeURIComponent(file)}`).then((response) => response.versions ?? []),
+  superAgentMemoryVersion: (agentID: string, file: string, version: string) =>
+    getChecked<SuperAgentMemoryVersion>(`/api/v1/super-agents/memory/history?agent_id=${encodeURIComponent(agentID)}&file=${encodeURIComponent(file)}&version=${encodeURIComponent(version)}`),
+  restoreSuperAgentMemoryVersion: (agentID: string, file: string, version: string) =>
+    postChecked<SuperAgentMemoryVersion>("/api/v1/super-agents/memory/restore", { agent_id: agentID, file, version }),
+  // A Ticket's change, and a person's notes on its lines sent to its worker.
+  superAgentTicketDiff: (ticketID: string) =>
+    getChecked<SuperAgentTicketDiff>(`/api/v1/super-agents/tickets/diff?id=${encodeURIComponent(ticketID)}`),
+  sendSuperAgentReviewNotes: (ticketID: string, notes: SuperAgentReviewNote[], summary = "") =>
+    postChecked<SuperAgentTicket>("/api/v1/super-agents/tickets/notes", { id: ticketID, notes, summary }),
+  // Everything waiting on the signed-in person, oldest first.
+  needsYou: () => getChecked<{ items: NeedsYouItem[]; problems?: string[] }>("/api/v1/needs-you"),
+  // Answer questions of a post: each by index, with an option (choice, from 1) or text.
+  answerSuperAgentQuestions: (agentID: string, askID: string, answers: Array<{ index: number; choice?: number; text?: string }>) =>
+    postChecked<SuperAgentQuestionAsk>("/api/v1/super-agents/questions/answer", { agent_id: agentID, ask_id: askID, answers }),
   // An agent's kept daily reports, newest first, on the machine that keeps it.
   superAgentReports: (agentID: string) =>
     getChecked<{ reports: SuperAgentReport[] }>(`/api/v1/super-agents/reports?agent_id=${encodeURIComponent(agentID)}`).then((response) => response.reports ?? []),

@@ -24,6 +24,9 @@ GET /uplink/v1/relay-devices
 # the worker relay instead; see relay_allowed.txt.
 POST /uplink/v1/dispatch/start
 POST /uplink/v1/dispatch/read
+# A worker's questions to a hub agent's brain (server/superagent_worker_ask.go).
+POST /uplink/v1/ask/start
+POST /uplink/v1/ask/read
 
 # Which machines are connected to the primary hub (server/fleet_presence.go):
 # a standby or a node asks, and shows the answer beside its machine list.

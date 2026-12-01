@@ -222,7 +222,14 @@ func TestRemoteTurnContinuesAcrossARestartMidTurn(t *testing.T) {
 
 func TestRestartFallsBackWhenTheRemoteLostTheTurn(t *testing.T) {
 	h := newHarness(t)
-	h.router.answer = func(core.InvocationRequest) (string, error) { return acceptAnswer("remote"), nil }
+	// The brain hears that the turn was lost and leaves the requeued Ticket
+	// to start over.
+	h.router.answer = func(req core.InvocationRequest) (string, error) {
+		if strings.Contains(req.Input, `"kind": "supervision"`) {
+			return "", nil
+		}
+		return acceptAnswer("remote"), nil
+	}
 	daemon := newRemoteDaemon(t)
 	handler := daemon.handler()
 	first := New(Options{Store: h.store, Invoker: h.router, Workers: fleetTo(t, handler), Replies: h.replies, StateDir: h.service.state})

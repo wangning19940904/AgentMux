@@ -122,6 +122,7 @@ func (s *Service) normalize(ctx context.Context, agent *core.SuperAgent, existin
 	agent.Name = strings.TrimSpace(agent.Name)
 	agent.RouterAgentID = strings.TrimSpace(agent.RouterAgentID)
 	agent.Avatar = strings.TrimSpace(agent.Avatar)
+	agent.MemoryOwners = normalizeActors(agent.MemoryOwners)
 	if err := validAvatar(agent.Avatar); err != nil {
 		return err
 	}

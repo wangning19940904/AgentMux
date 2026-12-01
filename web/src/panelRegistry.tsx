@@ -8,6 +8,7 @@ const AgentsPanel = lazy(() => import("./panels/AgentsPanel").then((module) => (
 
 const STATIC_PANELS: Partial<Record<NavigationTabID, LazyExoticComponent<ComponentType>>> = {
   overview: lazy(() => loadOverviewPanel().then((module) => ({ default: module.OverviewPanel }))),
+  "needs-you": lazy(() => import("./panels/NeedsYouPanel").then((module) => ({ default: module.NeedsYouPanel }))),
   marketplace: lazy(() => import("./panels/MarketplacePanel").then((module) => ({ default: module.MarketplacePanel }))),
   work: lazy(() => import("./panels/WorkPage").then((module) => ({ default: module.WorkPage }))),
   frameworks: lazy(() => loadFrameworksPanel().then((module) => ({ default: module.FrameworksPanel }))),

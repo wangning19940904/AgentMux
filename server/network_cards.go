@@ -476,6 +476,9 @@ func (n networkSubjects) Subject(ctx context.Context, address string) (*network.
 			if agent := n.server.networkAgent(ctx, parsed); agent != nil {
 				subject.A2A = agent.A2A
 			}
+			if parsed.Machine == "" && n.server.superAgents != nil {
+				subject.Persona = n.server.superAgents.PersonaSummary(parsed.ID)
+			}
 		}
 		return subject, nil
 	}

@@ -6,6 +6,7 @@ import { api } from "../api";
 import type { SuperAgentActivity, SuperAgentPlan, SuperAgentTicket } from "../api";
 import { useI18n } from "../i18n";
 import { WorkerFace, workerPersona } from "./agents/avatars";
+import { TicketDiffReview } from "./SuperAgentDiffNotes";
 
 // What a card needs from the page around it: the agent's activity, the
 // action in flight, and how to run one.
@@ -147,6 +148,7 @@ const hasFacts = (ticket: SuperAgentTicket) => Boolean(
 export function TicketCard({ ticket, context, variant = "form" }: { ticket: SuperAgentTicket; context: CardContext; variant?: "form" | "chat" }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const status = <span className={`status-badge status-${ticketStatusClass(ticket.status)}`}>{t(`superAgents.ticket.${ticket.status}`)}</span>;
   if (variant === "form") {
     return (
@@ -160,6 +162,12 @@ export function TicketCard({ ticket, context, variant = "form" }: { ticket: Supe
         {ticket.output && <pre>{ticket.output}</pre>}
         {ticket.error && <div className="error">{ticket.error}</div>}
         {ticket.reply_error && <div className="error">{t("superAgents.replyFailed")}: {ticket.reply_error}</div>}
+        {!ticket.worker.host_id && ticket.status !== "stopped" && (
+          <details className="super-agent-ticket-diff" onToggle={(event) => setReviewing((event.target as HTMLDetailsElement).open)}>
+            <summary>{t("superAgents.diff.review")}</summary>
+            {reviewing && <TicketDiffReview ticketID={ticket.id} />}
+          </details>
+        )}
         <time>{context.time(ticket.updated_at)}</time>
       </article>
     );

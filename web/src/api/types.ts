@@ -1724,6 +1724,9 @@ export interface SuperAgent extends TargetMetadata {
   dispatch?: boolean;
   // Publishes the agent over A2A at its card's address (core.SuperAgent.A2A).
   a2a?: boolean;
+  // People whose turns teach memory without a "from:" tag, in the
+  // triggers' identities. Console requests are always the owner's.
+  memory_owners?: string[];
   // A short report of the day, written by the brain once a day.
   daily_report?: SuperAgentDailyReport;
   // Rules for messages the agent sends without a person asking in that turn.
@@ -2097,6 +2100,34 @@ export interface SuperAgentTicketReview {
   // Why AgentMux did not carry the review out, such as a rework past the limit.
   refused?: string;
   at: string;
+  // A person's review from the Console, with notes on lines of the change.
+  by?: string;
+  notes?: SuperAgentReviewNote[];
+}
+
+// A person's note on one line of a Ticket's change; side "old" numbers a
+// removed line in the old version.
+export interface SuperAgentReviewNote {
+  file: string;
+  line: number;
+  side?: "new" | "old";
+  code?: string;
+  text: string;
+}
+
+// A Ticket's change as the Console shows it.
+export interface SuperAgentTicketDiff {
+  ticket_id: string;
+  base?: string;
+  head?: string;
+  truncated?: boolean;
+  unavailable?: string;
+  files: Array<{
+    path: string;
+    status: "modified" | "added" | "deleted" | "renamed";
+    binary?: boolean;
+    hunks: Array<{ header: string; lines: Array<{ kind: "context" | "add" | "del"; old?: number; new?: number; text: string }> }>;
+  }>;
 }
 
 // A ticket's place in a race. The fields up to comparison are the race's and
@@ -2373,6 +2404,60 @@ export interface MachineWork extends TargetMetadata {
   error?: string;
 }
 
+// An earlier version of one of an agent's memory files, kept outside its home.
+export interface SuperAgentMemoryVersion {
+  id: string;
+  file: string;
+  at: string;
+  cause: string;
+  size: number;
+  content?: string;
+}
+
+// An agent's PERSONA.md. seed: still what AgentMux wrote, not shown to the
+// agent; summary: its first paragraph, the card description's default.
+export interface SuperAgentPersona {
+  text: string;
+  seed: boolean;
+  summary?: string;
+}
+
+// One thing waiting on the signed-in person, from the "Needs you" list.
+export interface NeedsYouItem {
+  kind: "plan" | "questions" | "ask" | "decision" | "paused_thread" | "contact_request";
+  id: string;
+  title: string;
+  detail?: string;
+  waiting: string;
+  where?: string;
+  since: string;
+  action: "approve" | "answer" | "reply" | "extend" | "accept";
+  agent_id?: string;
+  agent_name?: string;
+  ticket_id?: string;
+}
+
+// One question the brain put to people, with options; answer and choice
+// (from 1) once someone answered.
+export interface SuperAgentQuestion {
+  question: string;
+  options?: string[];
+  answer?: string;
+  choice?: number;
+  answered_by?: string;
+  answered_at?: string;
+}
+
+// A post with questions that waits for answers.
+export interface SuperAgentQuestionAsk {
+  id: string;
+  place: string;
+  on_behalf_of: string;
+  text: string;
+  questions: SuperAgentQuestion[];
+  asked_at: string;
+}
+
 export interface SuperAgentActivity {
   tickets: SuperAgentTicket[];
   triggers: SuperAgentTrigger[];
@@ -2388,6 +2473,8 @@ export interface SuperAgentActivity {
   cost_tiers?: Record<string, CostTier>;
   plans?: SuperAgentPlan[];
   trust?: SuperAgentTrust[];
+  // Posts with questions still waiting for answers.
+  questions?: SuperAgentQuestionAsk[];
   sources: Record<string, { last_event_at?: string; last_error?: string; last_error_at?: string; warning?: string }>;
   // Timers still set come first, then those that fired or were cancelled
   // lately. timer_warning says when the daily limit is holding due ones back.

@@ -25,6 +25,9 @@ POST /api/v1/super-agents/workers/ticket-folder/remove
 # and reads helpers for its Ticket on the agent's machine.
 POST /api/v1/super-agents/dispatch/start
 POST /api/v1/super-agents/dispatch/read
+# A worker's questions to its brain (superagent/worker_ask.go), the same way.
+POST /api/v1/super-agents/ask/start
+POST /api/v1/super-agents/ask/read
 
 # Running and steering a worker's invocation.
 POST /api/v1/invocations/stream

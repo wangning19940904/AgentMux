@@ -61,7 +61,7 @@ func (s *Service) InterceptMessage(ctx context.Context, msg *core.Message) (bool
 	if msg.Callback != nil {
 		// A press on a plan's or a daily report's card is the agent's;
 		// every other callback stays with the channel.
-		return s.handlePlanCard(ctx, msg) || s.handleReportCard(ctx, msg), nil
+		return s.handlePlanCard(ctx, msg) || s.handleReportCard(ctx, msg) || s.handleQuestionCard(ctx, msg), nil
 	}
 	if strings.HasPrefix(strings.TrimSpace(msg.Text), "/") {
 		return false, nil

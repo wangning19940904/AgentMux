@@ -235,6 +235,12 @@ type Service struct {
 
 	// dispatch keeps the helpers Tickets' workers started; see dispatch.go.
 	dispatch dispatcher
+	// workerAsks wakes workers waiting on their questions; see worker_ask.go.
+	workerAsks workerAsks
+	// memory tags and keeps the history of the brain's memory; see
+	// memory_guard.go.
+	memory      memoryGuard
+	brainMemory brainMemoryTurns
 
 	// deliveryMu makes each unprompted message under an agent's delivery
 	// rules one step; it is never taken while mu is held. chatActivity is
@@ -283,6 +289,9 @@ type Activity struct {
 	// Delivery is what the agent's delivery rules hold back, dropped and
 	// counted today; nil when they have done nothing.
 	Delivery *DeliveryActivity `json:"delivery,omitempty"`
+	// Questions are the agent's posts with questions still waiting for
+	// answers; see questions.go.
+	Questions []core.SuperAgentQuestionAsk `json:"questions,omitempty"`
 }
 
 func New(options Options) *Service {
@@ -583,7 +592,9 @@ func (s *Service) evaluate(ctx context.Context, trigger core.SuperAgentTrigger, 
 	s.mu.Lock()
 	view.Feedback = s.routerFeedback[trigger.ID]
 	s.mu.Unlock()
+	endMemory := s.beginMemoryTurn(ctx, *agent, trigger)
 	decision, err := s.route(ctx, *agent, trigger, view)
+	endMemory()
 	if err == nil {
 		// Every action is checked before any is carried out, so a mistake
 		// in one never leaves the others half done.
@@ -646,6 +657,11 @@ func (s *Service) routerFailed(ctx context.Context, agent core.SuperAgent, trigg
 		// Nobody wrote the report, so the people it goes to get the facts.
 		s.finishTrigger(ctx, trigger, core.SuperAgentDispositionFailed, "router failed: "+cause.Error()+"; sent the report's facts as they were", "")
 		s.relayDailyFacts(ctx, agent, trigger)
+		return
+	}
+	if trigger.Kind == core.SuperAgentTriggerWorkerAsk {
+		s.finishTrigger(ctx, trigger, core.SuperAgentDispositionFailed, "router failed: "+cause.Error()+"; told the worker there is no answer", trigger.TicketID)
+		s.failWorkerAsk(trigger)
 		return
 	}
 	if trigger.Kind == core.SuperAgentTriggerTimer || trigger.Kind == core.SuperAgentTriggerSupervision || trigger.Kind == core.SuperAgentTriggerPlan || trigger.Kind == core.SuperAgentTriggerReportFeedback {
@@ -826,6 +842,13 @@ func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger 
 				return err
 			}
 			counts.cancel(timer.ID)
+		case actionAnswer:
+			if strings.TrimSpace(action.TicketID) == "" && trigger.Kind == core.SuperAgentTriggerWorkerAsk {
+				continue
+			}
+			if _, err := resolve(action.TicketID); err != nil {
+				return err
+			}
 		case actionReview:
 			if err := s.preflightReview(ctx, agent, trigger, action, reviewed); err != nil {
 				return err
@@ -891,8 +914,14 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 		}
 		return id
 	}
-	var accepted, attached, stopped, posted, reviewed, planned bool
+	var accepted, attached, stopped, posted, reviewed, planned, answered bool
 	var ticketIDs, started, problems, reasons, notices []string
+	if trigger.Kind == core.SuperAgentTriggerWorkerAsk {
+		// The reply is the worker's answer, never sent to the thread.
+		var notes []string
+		decision, notes = s.takeWorkerAnswer(ctx, agent, trigger, decision)
+		reasons, answered = append(reasons, notes...), true
+	}
 	if decision.Reason != "" {
 		reasons = append(reasons, decision.Reason)
 	}
@@ -981,7 +1010,13 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 				sendReply()
 			}
 			var target destination
-			if target, err = s.resolveDestination(ctx, agent, resolve(action.To), refs); err == nil {
+			if target, err = s.resolveDestination(ctx, agent, resolve(action.To), refs); err == nil && len(action.Questions) > 0 {
+				var note string
+				if note, err = s.postQuestions(ctx, agent, trigger, target, action, class); err == nil {
+					reasons = append(reasons, strings.TrimSpace("posted questions to "+strings.TrimSpace(action.To)+" "+note))
+					posted = true
+				}
+			} else if err == nil {
 				var note string
 				if note, err = s.deliver(ctx, agent, target.sourceID, target.reply, action.Text, class); err == nil {
 					if note != "" {
@@ -1072,6 +1107,12 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 					reasons = append(reasons, "race "+strings.TrimSpace(action.RaceID)+" needs a person's decision")
 				}
 			}
+		case actionAnswer:
+			var note string
+			if note, err = s.answerWorkerAsk(ctx, agent, trigger, resolve(action.TicketID), "", action.Text, action.Escalate); err == nil {
+				answered = true
+				reasons = append(reasons, note)
+			}
 		case actionReview:
 			id := strings.TrimSpace(action.TicketID)
 			var outcome reviewOutcome
@@ -1129,7 +1170,7 @@ func (s *Service) apply(ctx context.Context, agent core.SuperAgent, trigger core
 		disposition = core.SuperAgentDispositionFollowUp
 	case stopped:
 		disposition = core.SuperAgentDispositionStopped
-	case reply != "" || posted || reviewed || planned:
+	case reply != "" || posted || reviewed || planned || answered:
 		disposition = core.SuperAgentDispositionAnswered
 	case len(problems) > 0:
 		disposition = core.SuperAgentDispositionFailed
@@ -1433,6 +1474,7 @@ func (s *Service) goTurn(agentID, ticketID string, cancel context.CancelFunc, ru
 			s.mu.Unlock()
 			cancel()
 			s.endHelpers(ticketID)
+			s.endWorkerAsks(ticketID)
 			s.notify()
 		}()
 		run()
@@ -1515,6 +1557,7 @@ func (s *Service) resumeTicket(runCtx, ctx context.Context, agent core.SuperAgen
 		}); err != nil {
 			s.log.Error("recover super agent ticket", "ticket", ticketID, "err", err)
 		}
+		s.reportStop(ctx, agent, *ticket, turn.StartedAt, core.SuperAgentStopLost, "its turn did not survive AgentMux restarting")
 		return
 	}
 	s.finishTurn(runCtx, ctx, agent, *ticket, placement, turn.Delivered, answer, runErr)
@@ -1597,10 +1640,13 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 	}
 	s.mu.Lock()
 	stopped := s.stopping[ticketID]
+	turnStart := s.turnStarts[ticketID]
 	s.mu.Unlock()
 	if stopped {
 		return
 	}
+	// started is the Ticket as its turn left it, for its stop reason.
+	started := ticket
 	var reply string
 	var replyTo = ticket.Reply
 	var saved core.SuperAgentTicket
@@ -1610,6 +1656,7 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 		if current.Status != core.SuperAgentTicketRunning {
 			return nil // Stopped while this turn was finishing.
 		}
+		started = *current
 		current.Turn = nil
 		replyTo = current.Reply
 		now := s.now().UTC()
@@ -1659,6 +1706,9 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 		return
 	}
 	if finished.IsZero() || strings.TrimSpace(reply) == "" {
+		if runErr == nil && !finished.IsZero() {
+			s.reportStop(ctx, agent, saved, turnStart, core.SuperAgentStopFinishedWithoutReport, "")
+		}
 		return
 	}
 	// The router tells people what the turn did and moves dependent work
@@ -1677,6 +1727,13 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 		s.mu.Unlock()
 		if stopped || ctx.Err() != nil {
 			return
+		}
+	}
+	if note := s.turnStopNote(ctx, started, saved, turnStart, answer, runErr); note != "" {
+		if failed {
+			report += "\n" + note
+		} else {
+			review = strings.TrimSpace(review + "\n\n" + note)
 		}
 	}
 	if wakeErr := s.wakeRouter(ctx, agent, saved, replyTo, report, failed, review); wakeErr == nil {
@@ -1829,6 +1886,9 @@ func (s *Service) Activity(ctx context.Context, id string) (*Activity, error) {
 		return nil, err
 	}
 	if activity.Trust, err = s.Trust(ctx, id); err != nil {
+		return nil, err
+	}
+	if activity.Questions, err = s.QuestionAsks(ctx, id); err != nil {
 		return nil, err
 	}
 	if activity.Delivery, err = s.deliveryActivity(ctx, *agent); err != nil {

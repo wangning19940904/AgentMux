@@ -78,6 +78,8 @@ var memberRoutePolicy = map[string][]string{
 	"/api/v1/network/directories":      {http.MethodGet},
 	"/api/v1/network/directory/search": {http.MethodGet},
 	"/api/v1/network/directory/import": {http.MethodPost},
+	// What waits on them: the handler narrows it to what they own.
+	"/api/v1/needs-you": {http.MethodGet},
 }
 
 // memberRouteAllowed reports whether a member may call one route.
