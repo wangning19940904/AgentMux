@@ -72,7 +72,9 @@ func (r *Rooms) turnsFor(roomID, requestID, cause string, woke []core.RoomWake, 
 	turns := make([]core.RoomTurn, 0, len(woke))
 	for _, w := range woke {
 		turns = append(turns, core.RoomTurn{
-			ID: "rmt_" + uuid.NewString(), RoomID: roomID, RequestID: requestID, MemberID: w.Member, Reason: w.Reason,
+			// Version 7 ids grow with time, so turns woken by one post are
+			// delivered in the order they were woken.
+			ID: "rmt_" + uuid.Must(uuid.NewV7()).String(), RoomID: roomID, RequestID: requestID, MemberID: w.Member, Reason: w.Reason,
 			CauseAddress: cause, State: core.RoomTurnPending, CreatedAt: now,
 		})
 	}
