@@ -119,6 +119,7 @@ type Server struct {
 	mux                *http.ServeMux
 	httpSrv            *http.Server
 	netPolicy          networkPolicyState // the Agent Network's controls; see network_policy.go
+	rooms              *mailbox.Rooms     // the Agent Network's rooms; see network_rooms.go
 }
 
 // UsageReporter produces an aggregated usage report for the API. The query's
@@ -328,6 +329,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	if s.mail != nil {
 		go s.mail.Run(ctx)
 	}
+	s.startNetworkRooms(ctx)
 	s.startPhoneCalls(ctx)
 	s.startNetworkDirectorySync(ctx)
 	// Periodic framework checks; with them off (the default) it runs nothing.

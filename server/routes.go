@@ -9,6 +9,7 @@ func (s *Server) routes() {
 	s.registerPhoneCallRoutes()
 	s.registerNetworkPeeringRoutes()
 	s.registerNetworkPolicyRoutes()
+	s.registerNetworkRoomRoutes()
 	s.registerNetworkDirectoryRoutes()
 	s.mux.HandleFunc("GET /api/v1/status", s.handleStatus)
 	s.mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
