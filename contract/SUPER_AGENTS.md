@@ -313,6 +313,28 @@ derives **signals** from records it already has. It calls no model.
   sends nothing. When the router fails on a supervision event after its retries, the
   event is recorded as failed and nothing is sent.
 
+### Stop reasons
+
+When a turn ends without the work moving on as it should, or AgentMux loses it, the host
+tells the brain why with a fixed **stop reason**, whatever the supervision mode. Each rests
+on something AgentMux saw; a worker that only goes quiet is `stalled`, never taken for
+one that exited.
+
+| Reason | When | How the brain hears it |
+| --- | --- | --- |
+| `finished_without_report` | The turn ended without error and without a final message (before, nobody heard of it) | A `supervision` event on the Ticket's thread |
+| `errored` | The turn failed with an error that fits nothing below | A line in the ticket update |
+| `exited` | Its error says the worker's process exited (`exit status`, a fatal signal) | A line in the ticket update |
+| `usage_limit` | Its error is the framework's usage-limit message | A line in the ticket update |
+| `start_unconfirmed` | It failed before the worker showed any sign of starting: no progress since the turn began and no turn named | A line in the ticket update |
+| `needs_input` | Its report says `DECISION NEEDED`, or the brain [told it](#worker-questions) a person must answer | A line in the ticket update |
+| `lost` | AgentMux had it running but its worker no longer has it, as after a restart that it did not survive; the Ticket is queued again | A `supervision` event |
+
+A retried failure is not reported until it fails for good. Each stop is recorded on the
+Ticket (`stops`: `id`, `reason`, `detail`, `at`, `woke_at`) under an id made from the
+Ticket, the turn's start and the reason, which is also the event's dedupe key, so seeing
+the same end again records and sends nothing. At most 20 are kept.
+
 ### Review
 
 After a worker finishes a turn, the brain gives its verdict with a `review`:

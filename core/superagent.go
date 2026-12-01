@@ -520,6 +520,9 @@ type SuperAgentTicket struct {
 	// Signals are what supervision noticed about the Ticket, oldest first.
 	// One without ClearedAt still holds.
 	Signals []SuperAgentTicketSignal `json:"signals,omitempty"`
+	// Stops say why turns ended without the work moving on, oldest first;
+	// see SuperAgentTicketStop.
+	Stops []SuperAgentTicketStop `json:"stops,omitempty"`
 	// Reviews are the brain's verdicts on the Ticket, oldest first, and
 	// ReworkRounds how many times it was sent back to its worker.
 	Reviews      []SuperAgentTicketReview `json:"reviews,omitempty"`

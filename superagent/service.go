@@ -1494,6 +1494,7 @@ func (s *Service) resumeTicket(runCtx, ctx context.Context, agent core.SuperAgen
 		}); err != nil {
 			s.log.Error("recover super agent ticket", "ticket", ticketID, "err", err)
 		}
+		s.reportStop(ctx, agent, *ticket, turn.StartedAt, core.SuperAgentStopLost, "its turn did not survive AgentMux restarting")
 		return
 	}
 	s.finishTurn(runCtx, ctx, agent, *ticket, placement, turn.Delivered, answer, runErr)
@@ -1576,10 +1577,13 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 	}
 	s.mu.Lock()
 	stopped := s.stopping[ticketID]
+	turnStart := s.turnStarts[ticketID]
 	s.mu.Unlock()
 	if stopped {
 		return
 	}
+	// started is the Ticket as its turn left it, for its stop reason.
+	started := ticket
 	var reply string
 	var replyTo = ticket.Reply
 	var saved core.SuperAgentTicket
@@ -1589,6 +1593,7 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 		if current.Status != core.SuperAgentTicketRunning {
 			return nil // Stopped while this turn was finishing.
 		}
+		started = *current
 		current.Turn = nil
 		replyTo = current.Reply
 		now := s.now().UTC()
@@ -1634,6 +1639,9 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 		s.appendTicketLog(ticket, ticketResultFile, answer)
 	}
 	if finished.IsZero() || strings.TrimSpace(reply) == "" {
+		if runErr == nil && !finished.IsZero() {
+			s.reportStop(ctx, agent, saved, turnStart, core.SuperAgentStopFinishedWithoutReport, "")
+		}
 		return
 	}
 	// The router tells people what the turn did and moves dependent work
@@ -1652,6 +1660,13 @@ func (s *Service) finishTurn(runCtx, ctx context.Context, agent core.SuperAgent,
 		s.mu.Unlock()
 		if stopped || ctx.Err() != nil {
 			return
+		}
+	}
+	if note := s.turnStopNote(ctx, started, saved, turnStart, answer, runErr); note != "" {
+		if failed {
+			report += "\n" + note
+		} else {
+			review = strings.TrimSpace(review + "\n\n" + note)
 		}
 	}
 	if wakeErr := s.wakeRouter(ctx, agent, saved, replyTo, report, failed, review); wakeErr == nil {

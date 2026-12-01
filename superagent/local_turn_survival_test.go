@@ -211,8 +211,31 @@ func TestRestartFallsBackWhenTheLocalTurnIsGone(t *testing.T) {
 	keeper.turns = map[string]*heldTurn{}
 	keeper.mu.Unlock()
 
+	// The brain hears the turn was lost, and leaves the requeued Ticket to
+	// start over.
+	var heard string
+	var heardMu sync.Mutex
+	h.router.mu.Lock()
+	h.router.answer = func(req core.InvocationRequest) (string, error) {
+		if strings.Contains(req.Input, `"kind": "supervision"`) {
+			heardMu.Lock()
+			heard = req.Input
+			heardMu.Unlock()
+			return "", nil
+		}
+		return acceptAnswer("local"), nil
+	}
+	h.router.mu.Unlock()
 	restartService(t, h, first, stopFirst, keeper)
 	waitFor(t, "the turn to start over", func() bool { return keeper.started() == 2 })
+	waitFor(t, "the brain to hear the turn was lost", func() bool {
+		heardMu.Lock()
+		defer heardMu.Unlock()
+		return strings.Contains(heard, "Stop reason (from AgentMux's records): lost")
+	})
+	if stops := h.store.allTickets()[0].Stops; len(stops) != 1 || stops[0].Reason != core.SuperAgentStopLost || stops[0].WokeAt.IsZero() {
+		t.Fatalf("stops = %+v", stops)
+	}
 	keeper.answers <- "redone"
 	waitFor(t, "the ticket to finish", func() bool {
 		return h.store.allTickets()[0].Status == core.SuperAgentTicketReady
