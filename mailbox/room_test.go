@@ -301,7 +301,7 @@ func TestRoomStopEndsEveryTurnOfTheRequest(t *testing.T) {
 	if stopped, err := f.rooms.Stop(f.ctx, alice, room, request); err != nil || stopped != 1 {
 		t.Fatalf("stop = %d, %v", stopped, err)
 	}
-	if notice := f.last(room); notice.Kind != core.RoomPostNotice || !strings.Contains(notice.Text, "stopped alice's request") || !strings.Contains(notice.Text, "1 waiting agent turns were canceled") {
+	if notice := f.last(room); notice.Kind != core.RoomPostNotice || !strings.Contains(notice.Text, "stopped alice's request") || !strings.Contains(notice.Text, "Waiting agent turns canceled: 1") {
 		t.Fatalf("notice = %+v", notice)
 	}
 	if got := f.deliver(); len(got) != 0 {
@@ -388,7 +388,7 @@ func TestRoomHourlyBudgetPausesUntilAPersonExtends(t *testing.T) {
 		t.Fatalf("delivered past the budget: %q", whereOf(got))
 	}
 	view, _ := f.rooms.Get(f.ctx, alice, room)
-	if view.PausedAt == nil || !strings.Contains(f.last(room).Text, "used its 2 agent turns for this hour") {
+	if view.PausedAt == nil || !strings.Contains(f.last(room).Text, "used its hourly budget of 2 agent turns") {
 		t.Fatalf("room = %+v, last = %+v", view.Room, f.last(room))
 	}
 	if len(f.pushes("alice")) != 1 || len(f.pushes("bob")) != 1 {

@@ -113,7 +113,7 @@ func (r *Rooms) prepare(ctx context.Context, turnID string) (*roomDelivery, erro
 		if err != nil || !newly {
 			return nil, err
 		}
-		text := fmt.Sprintf("The room paused: it used its %d agent turns for this hour. A person in the room can extend it to go on.", st.room.HourlyTurns)
+		text := fmt.Sprintf("The room paused: it used its hourly budget of %d agent turns. A person in the room can extend it to go on.", st.room.HourlyTurns)
 		return nil, r.noticeAndTell(ctx, st, text)
 	}
 	agent, known, err := r.mail.party(ctx, member.Address)

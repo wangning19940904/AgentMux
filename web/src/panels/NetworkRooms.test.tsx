@@ -126,7 +126,7 @@ describe("Rooms", () => {
     mocked.room.mockResolvedValue(paused);
     mocked.extend.mockResolvedValue(room);
     await openRoom();
-    expect(document.body.textContent).toContain("paused at its 30 agent turns for the hour");
+    expect(document.body.textContent).toContain("used its hourly budget of 30 agent turns and paused");
     await click(button("Extend"));
     expect(mocked.extend).toHaveBeenCalledWith("room_1");
   });

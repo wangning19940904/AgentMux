@@ -166,7 +166,7 @@ function OpenRoom({ roomID, onChanged }: { roomID: string; onChanged: () => void
         <Conversation view={view} posts={posts.data ?? []} act={act} />
         <aside className="rooms-side">
           <Members view={view} act={act} />
-          {view.can.manage && <Settings view={view} act={act} />}
+          {view.can.manage && <Settings key={settingsKey(view)} view={view} act={act} />}
           <Decisions view={view} decisions={decisions.data ?? []} act={act} />
           <Turns view={view} turns={turns.data ?? []} />
         </aside>
@@ -329,6 +329,12 @@ function MemberRow({ view, member, act }: { view: RoomView; member: RoomMember; 
       </div>
     </li>
   );
+}
+
+// settingsKey changes when the room's settings change on the server, so the
+// form starts again from them (adding the first agent makes it the default).
+function settingsKey(view: RoomView): string {
+  return [view.reply_mode, view.default_member ?? "", view.request_turns, view.hourly_turns, view.share_history].join("|");
 }
 
 function Settings({ view, act }: { view: RoomView; act: Act }) {

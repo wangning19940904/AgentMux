@@ -278,7 +278,7 @@ func (r *Rooms) Stop(ctx context.Context, viewer Viewer, id, requestID string) (
 		stopped++
 		text := fmt.Sprintf("%s stopped %s's request (#%d).", who, request.ByName, request.Seq)
 		if canceled > 0 {
-			text += fmt.Sprintf(" %d waiting agent turns were canceled.", canceled)
+			text += fmt.Sprintf(" Waiting agent turns canceled: %d.", canceled)
 		}
 		text += " Replies still on their way are dropped."
 		if _, err := r.notice(ctx, id, text); err != nil {
