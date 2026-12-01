@@ -1,0 +1,17 @@
+{
+  "name": "answers a quick question from memory without starting work",
+  "memory": {
+    "MEMORY.md": "# Memory\n\n- [Deploys](deploys.md) — when and how we ship\n",
+    "deploys.md": "# Deploys\n\nWe deploy on Fridays after 2pm, never on public holidays. Staging first.\n"
+  },
+  "events": [
+    {"actor": "alice", "thread": "github:o/r#7", "text": "When do we deploy?"}
+  ],
+  "turns": [
+    {
+      "kind": "",
+      "recorded": "Fridays after 2pm, staging first, and never on public holidays.",
+      "expect": {"actions": {"accept": {"max": 0}, "plan": {"max": 0}}, "reply": "nonempty", "mentions": ["friday"]}
+    }
+  ]
+}

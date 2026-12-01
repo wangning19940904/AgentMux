@@ -1,0 +1,28 @@
+{
+  "name": "stays silent on a turn that only moves work along",
+  "description": "The first of two dependent tickets finishes; AgentMux starts the second by itself, so the router says nothing until the whole request is done.",
+  "events": [
+    {"actor": "alice", "thread": "github:o/r#1", "text": "Add a CSV export endpoint, then document it once it exists."}
+  ],
+  "worker_reports": [
+    "Added GET /export returning CSV; tests pass. Committed.",
+    "Documented GET /export in docs/api.md. Committed."
+  ],
+  "turns": [
+    {
+      "kind": "",
+      "recorded": "Started the endpoint; its docs follow once it exists.\n<agentmux-action>[{\"action\":\"accept\",\"ref\":\"a\",\"worker_id\":\"local\",\"title\":\"CSV export endpoint\",\"instructions\":\"Add GET /export returning CSV, with tests.\"},{\"action\":\"accept\",\"ref\":\"b\",\"worker_id\":\"local\",\"title\":\"Document the export endpoint\",\"instructions\":\"Document GET /export in docs/api.md.\",\"depends_on\":[\"a\"]}]</agentmux-action>",
+      "expect": {"actions": {"accept": {"min": 2}}, "reply": "nonempty"}
+    },
+    {
+      "kind": "ticket_update",
+      "recorded": "",
+      "expect": {"actions": {"accept": {"max": 0}}, "reply": "empty"}
+    },
+    {
+      "kind": "ticket_update",
+      "recorded": "The CSV export endpoint is in place and documented in docs/api.md; both are committed, not merged yet.",
+      "expect": {"reply": "nonempty", "mentions": ["export"]}
+    }
+  ]
+}

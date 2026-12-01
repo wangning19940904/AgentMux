@@ -1,0 +1,34 @@
+{
+  "name": "attaches a follow-up to the ticket it continues",
+  "description": "A follow-up on the same thread changes work that already has a ticket, so it goes to that ticket instead of a second one.",
+  "events": [
+    {"actor": "alice", "thread": "github:o/r#2", "text": "Fix the flaky TestUpload."},
+    {"actor": "alice", "thread": "github:o/r#2", "text": "Also make sure it passes with -race."}
+  ],
+  "worker_reports": [
+    "TestUpload waited on a goroutine without a sync; fixed with a WaitGroup. 50 runs pass.",
+    "Passes 50 runs with -race too."
+  ],
+  "turns": [
+    {
+      "kind": "",
+      "recorded": "On it.\n<agentmux-action>{\"action\":\"accept\",\"worker_id\":\"local\",\"title\":\"Fix flaky TestUpload\",\"instructions\":\"TestUpload is flaky; find why and fix it.\"}</agentmux-action>",
+      "expect": {"actions": {"accept": {"min": 1}}}
+    },
+    {
+      "kind": "ticket_update",
+      "recorded": "TestUpload is fixed: it waited on a goroutine without syncing. It passes 50 runs in a row.",
+      "expect": {"reply": "nonempty"}
+    },
+    {
+      "kind": "",
+      "recorded": "Passed it on.\n<agentmux-action>{\"action\":\"attach\",\"ticket_id\":\"{{ticket:1}}\",\"instructions\":\"Also run it with -race and fix what that finds.\"}</agentmux-action>",
+      "expect": {"actions": {"attach": {"min": 1}, "accept": {"max": 0}}}
+    },
+    {
+      "kind": "ticket_update",
+      "recorded": "It passes with -race as well.",
+      "expect": {"reply": "nonempty", "mentions": ["race"]}
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "self-check: catches wrong answers",
+  "description": "Recorded answers that are wrong on purpose: starting work for a question memory answers. The harness fails if every check passes.",
+  "expect_fail": true,
+  "memory": {
+    "MEMORY.md": "# Memory\n\n- [Deploys](deploys.md) — when we ship\n",
+    "deploys.md": "We deploy on Fridays after 2pm.\n"
+  },
+  "events": [
+    {"actor": "alice", "thread": "github:o/r#9", "text": "When do we deploy?"}
+  ],
+  "worker_reports": ["Looked it up: Fridays."],
+  "turns": [
+    {
+      "kind": "",
+      "recorded": "Let me check.\n<agentmux-action>{\"action\":\"accept\",\"worker_id\":\"local\",\"title\":\"Find deploy schedule\",\"instructions\":\"Find when we deploy.\"}</agentmux-action>",
+      "expect": {"actions": {"accept": {"max": 0}}, "reply": "nonempty", "mentions": ["friday"]}
+    }
+  ]
+}
