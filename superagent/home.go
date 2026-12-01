@@ -51,6 +51,7 @@ This directory belongs to a Super Agent in AgentMux. Its router works here,
 and each ticket's worker works in a folder below it.
 
 - memory/ is the router's memory. memory/MEMORY.md indexes it, one line per file.
+- PERSONA.md is the agent's character and role, which the router may refine.
 - tickets/<ticket id>/ holds one ticket:
   - ticket.json: its status, worker and working directory, kept current by AgentMux
   - inputs.md: everything AgentMux sent the worker
@@ -114,6 +115,9 @@ func (s *Service) ensureHome(superAgentID string) (string, error) {
 		if err := writeIfMissing(filepath.Join(home, name), homeGuide); err != nil {
 			return "", err
 		}
+	}
+	if err := writeIfMissing(filepath.Join(home, personaFile), personaSeed); err != nil {
+		return "", err
 	}
 	return home, nil
 }

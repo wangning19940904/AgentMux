@@ -62,6 +62,8 @@ var publicRouteManifest = []PublicRouteSpec{
 	{http.MethodPost, "/api/v1/super-agents/plans/approve", RouteBeta},
 	{http.MethodPost, "/api/v1/super-agents/plans/decline", RouteBeta},
 	{http.MethodGet, "/api/v1/needs-you", RouteBeta},
+	{http.MethodGet, "/api/v1/super-agents/persona", RouteBeta},
+	{http.MethodPut, "/api/v1/super-agents/persona", RouteBeta},
 	{http.MethodGet, "/api/v1/super-agents/questions", RouteBeta},
 	{http.MethodPost, "/api/v1/super-agents/questions/answer", RouteBeta},
 	{http.MethodGet, "/api/v1/super-agents/trust", RouteBeta},

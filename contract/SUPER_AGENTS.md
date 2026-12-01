@@ -99,6 +99,18 @@ When no available worker can do the work, the router tells the sender. An action
   log. A JSON-only answer in the form routers used before is still read as an action.
 - **Memory** is files in `memory/`, indexed by `memory/MEMORY.md`, which the router
   keeps. A read-only router can read it but not change it.
+- **Persona.** `PERSONA.md` in the agent's home is its standing character and role. AgentMux
+  seeds it when it is missing and never overwrites it; the router may edit it, and a
+  person reads and edits it on the agent's page in the Console
+  (`GET`, `PUT /api/v1/super-agents/persona`, at most 6,000 characters). Once someone
+  wrote it, the router and the chat brain are shown it with every event, after the
+  charter and the operator's routing rules, under a note that it ranks below them and
+  below AgentMux's checks; the seed itself is not shown. Its first paragraph (past
+  headings, at most 300 characters) is the default `description` of the agent's network
+  card when neither the agent nor the card's owner wrote one, on creating the card or
+  saving it with an empty description; the owner's text always wins, and the card keeps
+  its visibility (new cards start private), so nothing is published by writing a persona.
+  An agent on another machine of the fleet does not lend its persona to a card.
 
 ## Follow-ups
 
@@ -1372,6 +1384,7 @@ These routes are for Console administrators and are closed to member accounts.
 | `POST /api/v1/super-agents/plans/decline` | Beta. `{agent_id, plan_id, note}`: decline a pending plan and tell the brain |
 | `GET`, `DELETE /api/v1/super-agents/trust?agent_id=[&requester=]` | Beta. List remembered approvals, or revoke a requester's |
 | `POST /api/v1/super-agents/dispatch/start`, `/read` | A Ticket's worker starts and reads [helpers](#helpers). Not for the Console: the Ticket's token is the credential. |
+| `GET`, `PUT /api/v1/super-agents/persona?agent_id=` | Beta. The agent's `PERSONA.md` (`text`, `seed`, `summary`); see [The router's turn](#the-routers-turn) |
 | `GET /api/v1/needs-you` | Beta. Everything waiting on the signed-in person ([Needs you](#needs-you)); members may call it |
 | `GET /api/v1/super-agents/questions?agent_id=`, `POST /api/v1/super-agents/questions/answer` | Beta. Posts with [questions](#questions-with-options) waiting for answers, and answering them |
 | `POST /api/v1/super-agents/ask/start`, `/read` | A Ticket's worker asks its brain a [question](#worker-questions) and reads the answer. Not for the Console: the Ticket's token is the credential. |

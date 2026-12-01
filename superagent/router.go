@@ -125,7 +125,9 @@ func (e decisionError) Unwrap() error { return e.err }
 
 // routerContext is what the router is shown besides the event.
 type routerContext struct {
-	Memory  string
+	Memory string
+	// Persona is the agent's PERSONA.md; see persona.go.
+	Persona string
 	Tickets []ticketView
 	Places  []placeView
 	Asks    []askView
@@ -576,6 +578,9 @@ func writeRouterContext(prompt *strings.Builder, agent core.SuperAgent, statuses
 	ticketsJSON, _ := json.MarshalIndent(tickets, "", "  ")
 	if extra := strings.TrimSpace(agent.RouterPrompt); extra != "" {
 		prompt.WriteString("\nOPERATOR'S ROUTING RULES:\n" + extra + "\n")
+	}
+	if persona := strings.TrimSpace(view.Persona); persona != "" {
+		prompt.WriteString("\n" + personaNote + "\n" + persona + "\n")
 	}
 	memory := strings.TrimSpace(view.Memory)
 	if memory == "" {

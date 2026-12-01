@@ -1072,6 +1072,62 @@ paths:
                     description: What could not be read; the rest of the list is still given
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/super-agents/persona:
+    get:
+      tags: [agent-plans]
+      operationId: getAgentPersona
+      summary: An agent's PERSONA.md
+      description: >
+        The agent's standing character and role, kept in its home and shown
+        to its router and chat brain with every event, below AgentMux's rules
+        and the operator's. AgentMux seeds it when missing and never
+        overwrites it; the agent may edit it itself. `seed` says it is still
+        the seed, which is not shown to the agent. `summary`, its first
+        paragraph, is offered as the agent's network card description when
+        the owner wrote none.
+      x-stability: beta
+      parameters:
+        - name: agent_id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The persona
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentPersona" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [agent-plans]
+      operationId: saveAgentPersona
+      summary: Replace an agent's PERSONA.md
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id, text]
+              properties:
+                agent_id: { type: string }
+                text: { type: string, maxLength: 6000 }
+      responses:
+        "200":
+          description: The persona as saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentPersona" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/super-agents/questions:
     get:
       tags: [agent-plans]
@@ -1612,6 +1668,14 @@ components:
         created_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
         running: { type: integer, description: "How many of the Ticket's helpers run now" }
+
+    AgentPersona:
+      type: object
+      required: [text, seed]
+      properties:
+        text: { type: string }
+        seed: { type: boolean, description: "Still the text AgentMux seeded" }
+        summary: { type: string, description: "The first paragraph, at most 300 characters" }
 
     NeedsYouItem:
       type: object

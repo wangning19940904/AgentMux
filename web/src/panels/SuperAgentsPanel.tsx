@@ -15,6 +15,7 @@ import { WorkerFace, workerPersona } from "./agents/avatars";
 import { confirmAction } from "../components/ConfirmDialog";
 import { PlanCard, TicketCard, timerStatusClass, triggerStatusClass } from "./superAgentCards";
 import { QuestionCard } from "./SuperAgentQuestions";
+import { PersonaEditor } from "./SuperAgentPersona";
 import type { CardContext } from "./superAgentCards";
 import { timerTitle } from "./workModel";
 import { SuperAgentChat } from "./SuperAgentChat";
@@ -260,6 +261,11 @@ export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandl
                     setRequest("");
                   })}><Play size={14} /> {t("superAgents.send")}</button>
                 </div>
+
+                <details className="super-agent-persona-section">
+                  <summary>{t("superAgents.persona")}</summary>
+                  <PersonaEditor agentID={selected.id} />
+                </details>
 
                 {(activity.data?.plans ?? []).length > 0 && (
                   <>

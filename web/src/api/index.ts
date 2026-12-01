@@ -42,6 +42,7 @@ import type {
   SuperAgentPlan,
   SuperAgentQuestionAsk,
   NeedsYouItem,
+  SuperAgentPersona,
   SuperAgentReport,
   SuperAgentRouter,
   SuperAgentPromptPart,
@@ -1155,6 +1156,11 @@ export const api = {
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/approve", { agent_id: agentID, plan_id: planID, remember }),
   declineSuperAgentPlan: (agentID: string, planID: string, note = "") =>
     postChecked<SuperAgentPlan>("/api/v1/super-agents/plans/decline", { agent_id: agentID, plan_id: planID, note }),
+  // An agent's PERSONA.md: its standing character and role.
+  superAgentPersona: (agentID: string) =>
+    getChecked<SuperAgentPersona>(`/api/v1/super-agents/persona?agent_id=${encodeURIComponent(agentID)}`),
+  saveSuperAgentPersona: (agentID: string, text: string) =>
+    putChecked<SuperAgentPersona>("/api/v1/super-agents/persona", { agent_id: agentID, text }),
   // Everything waiting on the signed-in person, oldest first.
   needsYou: () => getChecked<{ items: NeedsYouItem[]; problems?: string[] }>("/api/v1/needs-you"),
   // Answer questions of a post: each by index, with an option (choice, from 1) or text.

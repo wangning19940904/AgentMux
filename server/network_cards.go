@@ -457,6 +457,9 @@ func (n networkSubjects) Subject(ctx context.Context, address string) (*network.
 		}
 		if party.Kind == core.MailPartyAgent {
 			subject.Capabilities, subject.Avatar = n.server.networkCapabilities(ctx, parsed)
+			if parsed.Machine == "" && n.server.superAgents != nil {
+				subject.Persona = n.server.superAgents.PersonaSummary(parsed.ID)
+			}
 		}
 		return subject, nil
 	}

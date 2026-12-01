@@ -152,7 +152,7 @@ type activity struct {
 
 // routerView assembles everything the router is shown with an event.
 func (s *Service) routerView(ctx context.Context, agent core.SuperAgent, trigger core.SuperAgentTrigger, tickets []core.SuperAgentTicket) routerContext {
-	view := routerContext{Memory: s.memoryIndex(agent.ID), Machines: s.machineStatuses(ctx, agent), Statuses: s.workerStatuses(ctx, agent)}
+	view := routerContext{Memory: s.memoryIndex(agent.ID), Persona: s.personaShown(agent.ID), Machines: s.machineStatuses(ctx, agent), Statuses: s.workerStatuses(ctx, agent)}
 	view.Health = s.rosterHealth(ctx, agent, view.Statuses)
 	view.Workspaces = s.workspaceViews(ctx, agent)
 	view.Tiers = s.rosterTiers(ctx, agent, view.Statuses)

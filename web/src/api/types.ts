@@ -2343,6 +2343,14 @@ export interface MachineWork extends TargetMetadata {
   error?: string;
 }
 
+// An agent's PERSONA.md. seed: still what AgentMux wrote, not shown to the
+// agent; summary: its first paragraph, the card description's default.
+export interface SuperAgentPersona {
+  text: string;
+  seed: boolean;
+  summary?: string;
+}
+
 // One thing waiting on the signed-in person, from the "Needs you" list.
 export interface NeedsYouItem {
   kind: "plan" | "questions" | "ask" | "decision" | "paused_thread" | "contact_request";
