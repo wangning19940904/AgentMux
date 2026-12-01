@@ -1919,6 +1919,9 @@ export interface SuperAgentTicket {
   // Tickets it waits for, and the one whose last commit its worktree starts from.
   depends_on?: string[];
   base_ticket?: string;
+  // Set on each attempt of a race: several tickets at the same work, of
+  // which the brain keeps one.
+  race?: SuperAgentTicketRace;
   created_at?: string;
   started_at?: string;
   finished_at?: string;
@@ -1956,6 +1959,8 @@ export interface SuperAgentPlanItem {
   done_when?: string[];
   depends_on?: string[];
   machine_policy?: string;
+  // Set when the item is a race; worker_id is then empty.
+  attempts?: { worker_id: string; approach?: string }[];
   tier: CostTier;
   where: string;
   placed_worker_id?: string;
@@ -2092,6 +2097,29 @@ export interface SuperAgentTicketReview {
   // Why AgentMux did not carry the review out, such as a rework past the limit.
   refused?: string;
   at: string;
+}
+
+// A ticket's place in a race. The fields up to comparison are the race's and
+// the same on every attempt; outcome, reason and archive are the attempt's.
+export interface SuperAgentTicketRace {
+  id: string;
+  title: string;
+  attempt: number;
+  of: number;
+  approach?: string;
+  attempts: string[];
+  base_commit?: string;
+  deadline: string;
+  state: "racing" | "judging" | "needs_user" | "decided";
+  judging_at?: string;
+  judged_because?: "all_finished" | "deadline";
+  winner?: string;
+  decided_at?: string;
+  comparison?: SuperAgentAutoReview;
+  outcome?: "won" | "lost";
+  reason?: string;
+  // Where a losing attempt's unpushed work was saved.
+  archive?: string;
 }
 
 export interface SuperAgentAutoReview {

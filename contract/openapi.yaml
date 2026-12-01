@@ -2004,9 +2004,20 @@ components:
         depends_on: { type: array, items: { type: string } }
         base_ticket: { type: string }
         machine_policy: { type: string, enum: [fixed, flexible] }
+        attempts:
+          type: array
+          description: "Set when the item is a race: one Ticket per attempt, judged together; worker_id is then empty"
+          items: { $ref: "#/components/schemas/AgentRaceAttempt" }
         tier: { $ref: "#/components/schemas/CostTier" }
         where: { type: string, description: "The machine placement would run it on when it was proposed" }
         placed_worker_id: { type: string, description: "Set when placement would use another roster entry" }
+
+    AgentRaceAttempt:
+      type: object
+      required: [worker_id]
+      properties:
+        worker_id: { type: string }
+        approach: { type: string, description: "How this attempt should go about the work, when the brain gave each attempt its own" }
 
     AgentTrust:
       type: object

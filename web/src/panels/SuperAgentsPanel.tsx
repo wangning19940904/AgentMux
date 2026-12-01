@@ -13,7 +13,7 @@ import { SuperAgentDrawer } from "./agents/SuperAgentForm";
 import { isOnAnotherMachine } from "./agents/agentUtils";
 import { WorkerFace, workerPersona } from "./agents/avatars";
 import { confirmAction } from "../components/ConfirmDialog";
-import { PlanCard, TicketCard, timerStatusClass, triggerStatusClass } from "./superAgentCards";
+import { groupRaces, PlanCard, RaceCard, TicketCard, timerStatusClass, triggerStatusClass } from "./superAgentCards";
 import type { CardContext } from "./superAgentCards";
 import { timerTitle } from "./workModel";
 import { SuperAgentChat } from "./SuperAgentChat";
@@ -291,7 +291,9 @@ export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandl
                 <h4>{t("superAgents.tickets")}</h4>
                 <div className="orchestration-task-list">
                   {(activity.data?.tickets ?? []).length === 0 && <p className="muted">{t("superAgents.noTickets")}</p>}
-                  {(activity.data?.tickets ?? []).map((ticket) => <TicketCard key={ticket.id} ticket={ticket} context={cardContext} />)}
+                  {groupRaces(activity.data?.tickets ?? []).map((item) => "race" in item
+                    ? <RaceCard key={item.race} attempts={item.attempts} context={cardContext} />
+                    : <TicketCard key={item.ticket.id} ticket={item.ticket} context={cardContext} />)}
                 </div>
 
                 {(activity.data?.workspace_claims ?? []).length > 0 && (

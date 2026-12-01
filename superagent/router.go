@@ -83,6 +83,13 @@ type routerAction struct {
 	// Tickets are a plan's proposed Tickets, each with an accept's fields.
 	Tickets []routerAction `json:"tickets,omitempty"`
 
+	// Attempts make a race (or a plan item) several Tickets at the same
+	// work. RaceID names the race a pick judges, and Why says, by attempt,
+	// why each other one lost; see race.go.
+	Attempts []core.SuperAgentRaceAttempt `json:"attempts,omitempty"`
+	RaceID   string                       `json:"race_id,omitempty"`
+	Why      map[string]string            `json:"why,omitempty"`
+
 	// Summary, Tasks, Lessons, NeedsAttention and Other are the parts of a
 	// report, the answer to a daily report event; see reports.go.
 	Summary        string                           `json:"summary,omitempty"`
@@ -98,6 +105,12 @@ type routerAction struct {
 	// planItems and planTier are what preflight found for a plan.
 	planItems []core.SuperAgentPlanItem
 	planTier  string
+	// race is the race an accept makes an attempt of, and raceAttempts
+	// where preflight decided a race's attempts run.
+	race         *core.SuperAgentTicketRace
+	raceAttempts []placement
+	// ticketID is the id an accept gives its Ticket instead of a new one.
+	ticketID string
 }
 
 // routerDecision is the router's reply to this event's thread and the
@@ -398,9 +411,17 @@ func validateDecision(decision routerDecision) error {
 			if err := checkReport(action); err != nil {
 				return err
 			}
+		case actionRace:
+			if err := checkRaceShape(action); err != nil {
+				return err
+			}
+		case actionPick:
+			if err := checkPick(action); err != nil {
+				return err
+			}
 		case actionNotify:
 		default:
-			return fmt.Errorf("unknown action %q; use accept, attach, stop, link, post, follow_up, cancel_timer, review, plan, report or notify", action.Action)
+			return fmt.Errorf("unknown action %q; use accept, attach, stop, link, post, follow_up, cancel_timer, review, plan, race, pick, report or notify", action.Action)
 		}
 	}
 	return nil

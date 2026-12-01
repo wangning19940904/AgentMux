@@ -93,8 +93,9 @@ When no available worker can do the work, the router tells the sender. An action
   and withdraw a wake-up; see [Follow-ups](#follow-ups). An `accept` may say where it
   may run (`machine_policy`, see [Placement](#placement)), and `plan` proposes several
   Tickets for the requester's approval; see
-  [Plans](#plans-cost-tiers-and-remembered-approvals). `reason` goes to the audit
-  log. A JSON-only answer in the form routers used before is still read as an action.
+  [Plans](#plans-cost-tiers-and-remembered-approvals). `race` starts several attempts
+  at the same work and `pick` keeps the best one; see [Races](#races). `reason` goes
+  to the audit log. A JSON-only answer in the form routers used before is still read as an action.
 - **Memory** is files in `memory/`, indexed by `memory/MEMORY.md`, which the router
   keeps. A read-only router can read it but not change it.
 
@@ -381,6 +382,97 @@ installed on the agent's machine and offer the read-only `plan` approval mode.
 - **Not yet:** remote workers, whose files are on another machine, and workers that share
   a directory with other Tickets are not reviewed. A review takes at most 30 minutes.
 
+### Races
+
+For work a check can judge, such as a bug with a failing test or a real choice
+between two designs, the brain can ask for 2 to 4 attempts at once and keep the best.
+The design is in
+[docs/architecture/ticket-racing.md](../docs/architecture/ticket-racing.md).
+
+```
+<agentmux-action>
+{"action":"race","ref":"r","title":"Fix rounding","instructions":"…",
+ "done_when":["`go test ./pricing/...` passes"],"expect_minutes":30,
+ "attempts":[{"worker_id":"auto:codex","approach":"Fix it in Round(), keep the API."},
+             {"worker_id":"auto:claudecode","approach":"Switch pricing to decimal."}]}
+</agentmux-action>
+```
+
+- **Attempts.** Each attempt is a Ticket made as an `accept` would make it, by its own
+  worker in its own worktree, with the race's `title` (as "<title> (attempt i of N)"),
+  `instructions`, `done_when`, `expect_minutes`, `depends_on` and `base_ticket`. Its
+  first input adds its attempt number and `approach`, and tells it to commit on its
+  branch and not to push or open a pull request. Every local attempt starts from one
+  commit, pinned when the race opens: the base Ticket's latest, or else the `HEAD` of
+  the repository the attempts' worktrees are cut from.
+- **The record.** Each attempt carries `race` (`id` `rce_…`, `title`, `attempt`, `of`,
+  `approach`, `attempts`, `base_commit`, `deadline`, `state`, `judging_at`,
+  `judged_because`, `winner`, `decided_at`, `comparison`, `outcome`, `reason`,
+  `archive`), in the Tickets the Console reads and in `ticket.json`. `state` is
+  `racing`, `judging`, `needs_user` or `decided` on every attempt; `outcome` is `won`
+  or `lost` once decided. OPEN TICKETS shows each attempt's place under `race`.
+- **One wake-up.** An attempt that finishes a turn wakes no one and gets no
+  [independent review](#independent-review). The race is put to the brain once, in one
+  ticket update on its thread, when every attempt is ready, failed or stopped, or when
+  its `deadline` (when it opened plus twice `expect_minutes`, 30 when not given) passes
+  with at least one ready. An attempt still running then keeps running.
+- **The evidence.** For each ready attempt: its folder and branch, its commits and
+  `git diff --stat` against the base commit, and its report (cut at 3,000 characters);
+  for the others, why they failed or stopped. Commands the criteria name in backticks
+  are listed. With a `review_runtime`, a fresh reviewer in `plan` mode first sees every
+  local candidate's diff side by side, each in a detached copy as an independent review
+  makes it, with the criteria but none of the reports; it runs the commands in each copy
+  and ranks the candidates. Its findings go with the update and onto the race as
+  `comparison`. Without one, the brain runs the commands itself in each `work/`.
+- **Remote attempts.** An attempt on another machine has no diff here: the update says
+  its files are on that machine, the reviewer is told only that another attempt exists,
+  and the brain judges it from its report or `attach`es to ask its worker for more. Its
+  worktree is cut from that machine's checkout, not from the pinned commit.
+- **The pick.**
+
+  ```
+  <agentmux-action>
+  {"action":"pick","race_id":"rce_…","verdict":"accepted","ticket_id":"tkt_…",
+   "checks":[{"criterion":"`go test ./pricing/...` passes","met":true,"evidence":"ok in 4s"}],
+   "why":{"tkt_…":"Changes the public API."}}
+  </agentmux-action>
+  ```
+
+| Verdict | What the host does |
+| --- | --- |
+| `accepted` | `ticket_id`, a ready attempt, wins; every check must be met, as for a review. |
+| `rework` | None passes; `ticket_id` is the closest. It wins and goes back to its worker with the gaps, as a review's rework (and its two rounds). |
+| `needs_user` | None passes and a person decides; needs a `note`. Nothing is closed: the race waits in `needs_user`, the thread is told, and a later `pick` decides it. |
+
+- **Closing.** The winner gets the race's title, its review is recorded, and it carries
+  on as an ordinary Ticket: its next turn is reviewed as usual. Queued Tickets that
+  named the race id in `depends_on` or `base_ticket` are pointed at the winner and told
+  so; a race id named after the pick means its winner. Every other attempt is stopped,
+  if it is not already, with "lost race rce_… to tkt_…: <why>", and keeps `outcome`
+  `lost` with the reason. Once its turn has ended, a local loser's `work/` is archived
+  and removed as a ticket folder is: commits on no remote go into a bundle and
+  uncommitted changes into a patch, in `<state>/ticket-folders/<agent>/archive/<ticket>.race.tar.gz`
+  (`race.archive`), and the worktree is removed through its repository, whose branch
+  stays. `result.md` says so. A remote loser's worktree stays on its machine.
+- **Later turns.** An attempt that finishes after the race was put to the brain, a
+  straggler or one the brain asked something with `attach`, sends a short update of its
+  own; the race is not judged again.
+
+| The host refuses a race… | |
+| --- | --- |
+| with fewer than 2 or more than 4 `attempts` | |
+| without `done_when` | there is nothing to judge by |
+| with two attempts of the same worker and the same approach | |
+| with more attempts than the agent's `max_concurrency` | they would not run in parallel |
+| with an attempt whose worker shares its directory with other Tickets, or whose isolation cannot be told | a race needs each attempt in its own worktree or folder; a remote directory that is not a git repository refuses the race when it opens, before any Ticket exists |
+| with `machine_policy` `flexible`, or `worker_id` outside `attempts` | |
+| whose `base_ticket` or `depends_on` names an attempt of an undecided race, or a losing one | no race inside a race: name the race id |
+| that needs approval | a race's tier is its dearest attempt's, one step up; propose it as a plan item with `attempts` |
+
+A `review` of an attempt of an undecided race is refused, and so is a `pick` of a race
+still racing, already decided, on another thread, naming a winner that is not a ready
+attempt, or leaving a ready loser without `why`.
+
 ## Placement
 
 Where a new Ticket runs takes each machine's [framework health](../docs/architecture/framework-health.md)
@@ -487,7 +579,8 @@ shows the tier on each roster entry (`cost_tiers` in the activity response).
 - A plan proposes up to 8 Tickets without starting any. Each has an accept's fields
   (`worker_id`, `title`, `instructions`, `done_when`, `expect_minutes`, `depends_on`,
   `base_ticket`, `machine_policy`, `ref`); refs are the plan's own and work in its
-  `depends_on`. Each is checked as an accept would be, including
+  `depends_on`. An item with `attempts` instead of `worker_id` is a [race](#races): each
+  attempt counts toward the 8, its tier is the race's, and approving the plan opens it. Each is checked as an accept would be, including
   [placement](#placement) and [workspace claims](#workspace-claims), and the host
   records its tier and where it would run now (`where`, and `placed_worker_id` when
   flexible placement would use another entry). The plan's `tier` is its highest.
@@ -1233,7 +1326,7 @@ These routes are for Console administrators and are closed to member accounts.
 | Method and path | Purpose |
 | --- | --- |
 | `GET`, `POST`, `DELETE /api/v1/super-agents` | List, save and delete every agent; secrets are write-only. The list includes each agent's channel sources. Saving an agent whose brain is its own renames and enables or disables the brain with it, and needs no workers; saving with channel sources sent back stores none. Deleting it deletes its own brain. |
-| `GET /api/v1/super-agents/activity?id=` | Tickets, events, worker reachability, trigger health, `timers`: the follow-ups still set, then those that fired or were cancelled in the last 72 hours, `cost_tiers`, `plans` and `trust` (see [Plans](#plans-cost-tiers-and-remembered-approvals)), `runtime_health`: each roster framework's health per machine (`host_id`, `runtime`, `state`, `reason`, `resets_at`), and `workspace_claims`: the directories Tickets hold now on the agent's machines (`ticket_id`, `title`, `agent_id`, `host_id`, `machine`, `dir`, `since`) |
+| `GET /api/v1/super-agents/activity?id=` | Tickets (an attempt of a [race](#races) with its `race`), events, worker reachability, trigger health, `timers`: the follow-ups still set, then those that fired or were cancelled in the last 72 hours, `cost_tiers`, `plans` and `trust` (see [Plans](#plans-cost-tiers-and-remembered-approvals)), `runtime_health`: each roster framework's health per machine (`host_id`, `runtime`, `state`, `reason`, `resets_at`), and `workspace_claims`: the directories Tickets hold now on the agent's machines (`ticket_id`, `title`, `agent_id`, `host_id`, `machine`, `dir`, `since`) |
 | `GET /api/v1/super-agents/prompts` | The built-in prompt parts with their default text |
 | `GET`, `POST`, `DELETE /api/v1/super-agents/routers` | List router agents with the frameworks that can route and the MCP servers they may use; create or update one; delete an unused one |
 | `POST /api/v1/super-agents/setup` | Propose a configuration from an instruction; stores nothing |

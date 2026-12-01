@@ -157,6 +157,12 @@ func cloneTicket(ticket core.SuperAgentTicket) core.SuperAgentTicket {
 	ticket.Placement = clonePointer(ticket.Placement)
 	ticket.Workspace = clonePointer(ticket.Workspace)
 	ticket.Turn = clonePointer(ticket.Turn)
+	if ticket.Race != nil {
+		race := *ticket.Race
+		race.Attempts = slices.Clone(race.Attempts)
+		race.Comparison = clonePointer(race.Comparison)
+		ticket.Race = &race
+	}
 	return ticket
 }
 
