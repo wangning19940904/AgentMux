@@ -29,6 +29,10 @@ export function timerStatusClass(status: string) {
   return { active: "queued", done: "succeeded", cancelled: "cancelled" }[status] ?? status;
 }
 
+export function raceStatusClass(state: string) {
+  return { racing: "running", judging: "queued", needs_user: "failed", decided: "succeeded" }[state] ?? state;
+}
+
 export function triggerStatusClass(disposition: string) {
   return { pending: "queued", accepted: "succeeded", follow_up: "succeeded", answered: "succeeded", batched: "succeeded", observed: "running", failed: "failed" }[disposition] ?? "cancelled";
 }
@@ -72,6 +76,12 @@ function TicketFacts({ ticket, context }: { ticket: SuperAgentTicket; context: C
     : t(`superAgents.review.${review.verdict}`);
   return (
     <>
+      {ticket.race && (
+        <small className="super-agent-ticket-race">
+          {t("superAgents.race.inRace", { attempt: ticket.race.attempt, of: ticket.race.of })}
+          {ticket.race.outcome ? ` · ${t(`superAgents.race.outcome.${ticket.race.outcome}`)}${ticket.race.reason ? `: ${ticket.race.reason}` : ""}` : ` · ${t(`superAgents.race.state.${ticket.race.state}`)}`}
+        </small>
+      )}
       {ticket.workspace?.held_since && ["queued", "running"].includes(ticket.status) && (
         <small className="super-agent-ticket-holds">{t("superAgents.ticketHolds", { dir: ticket.workspace.dir ?? "", machine: ticket.workspace.host_id ? (machineName(activity, ticket.workspace.host_id) ?? ticket.workspace.host_id) : t("superAgents.thisMachine") })}</small>
       )}
@@ -127,7 +137,7 @@ function TicketFacts({ ticket, context }: { ticket: SuperAgentTicket; context: C
 }
 
 const hasFacts = (ticket: SuperAgentTicket) => Boolean(
-  (ticket.workspace?.held_since && ["queued", "running"].includes(ticket.status)) || ticket.placement || (ticket.done_when ?? []).length
+  ticket.race || (ticket.workspace?.held_since && ["queued", "running"].includes(ticket.status)) || ticket.placement || (ticket.done_when ?? []).length
   || (ticket.signals ?? []).some((signal) => !signal.cleared_at) || ticket.reviews?.length || ticket.auto_review || (ticket.helpers ?? []).length,
 );
 
@@ -187,6 +197,90 @@ export function TicketCard({ ticket, context, variant = "form" }: { ticket: Supe
   );
 }
 
+// A Tickets list keeps a race's attempts together, where its first attempt
+// would be listed.
+export type TicketListItem = { ticket: SuperAgentTicket } | { race: string; attempts: SuperAgentTicket[] };
+
+export function groupRaces(tickets: SuperAgentTicket[]): TicketListItem[] {
+  const out: TicketListItem[] = [];
+  const races = new Map<string, SuperAgentTicket[]>();
+  for (const ticket of tickets) {
+    const id = ticket.race?.id;
+    if (!id) {
+      out.push({ ticket });
+      continue;
+    }
+    const known = races.get(id);
+    if (known) {
+      known.push(ticket);
+      continue;
+    }
+    const attempts = [ticket];
+    races.set(id, attempts);
+    out.push({ race: id, attempts });
+  }
+  for (const attempts of races.values()) attempts.sort((a, b) => (a.race?.attempt ?? 0) - (b.race?.attempt ?? 0));
+  return out;
+}
+
+// RaceCard is one race: its attempts, their state and which one won. The
+// winner keeps its review and the other facts of an ordinary ticket.
+export function RaceCard({ attempts, context }: { attempts: SuperAgentTicket[]; context: CardContext }) {
+  const { t } = useI18n();
+  const race = attempts.find((ticket) => ticket.race)?.race;
+  if (!race) return null;
+  const comparison = race.comparison;
+  return (
+    <article className={`super-agent-race race-${race.state}`}>
+      <header>
+        <strong>{t("superAgents.race.title", { title: race.title })}</strong>
+        <span className={`status-badge status-${raceStatusClass(race.state)}`}>{t(`superAgents.race.state.${race.state}`)}</span>
+      </header>
+      <small className="muted">{t("superAgents.race.summary", { count: race.of, deadline: context.time(race.deadline) })}</small>
+      <ol className="super-agent-race-attempts">
+        {attempts.map((ticket) => {
+          const place = ticket.race;
+          return (
+            <li key={ticket.id} className={place?.outcome ? `race-${place.outcome}` : undefined}>
+              <div className="control-row">
+                <strong>{t("superAgents.race.attempt", { attempt: place?.attempt ?? 0, of: place?.of ?? attempts.length })}</strong>
+                <span className={`status-badge status-${ticketStatusClass(ticket.status)}`}>{t(`superAgents.ticket.${ticket.status}`)}</span>
+                {place?.outcome && <span className={`status-badge status-${place.outcome === "won" ? "succeeded" : "cancelled"}`}>{t(`superAgents.race.outcome.${place.outcome}`)}</span>}
+                <TicketActions ticket={ticket} context={context} />
+              </div>
+              <small className="super-agent-ticket-worker"><WorkerFace worker={ticket.worker} className="avatar-mini" iconSize={11} />{ticketWhere(ticket, context, t)}</small>
+              {place?.approach && <small>{t("superAgents.race.approach")}: {place.approach}</small>}
+              {place?.reason && <small className="muted">{place.reason}</small>}
+              {place?.archive && <small className="muted">{t("superAgents.race.archived", { archive: place.archive })}</small>}
+              {place?.outcome === "won" && <TicketFacts ticket={{ ...ticket, race: undefined, done_when: undefined }} context={context} />}
+              {(ticket.output || ticket.error) && (
+                <details>
+                  <summary><small>{t("superAgents.race.report")}</small></summary>
+                  {ticket.output && <pre>{ticket.output}</pre>}
+                  {ticket.error && <div className="error">{ticket.error}</div>}
+                </details>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {(attempts[0]?.done_when ?? []).length > 0 && (
+        <div className="super-agent-ticket-criteria">
+          <small>{t("superAgents.ticketDoneWhen")}</small>
+          <ul>{(attempts[0]?.done_when ?? []).map((criterion) => <li key={criterion}>{criterion}</li>)}</ul>
+        </div>
+      )}
+      {comparison && (
+        <details className="super-agent-ticket-auto-review">
+          <summary><small>{comparison.error ? t("superAgents.race.comparisonFailed", { runtime: comparison.runtime }) : t("superAgents.race.comparison", { runtime: comparison.runtime })}</small></summary>
+          <pre>{comparison.error || comparison.findings}</pre>
+        </details>
+      )}
+      <time>{context.time(race.decided_at || race.judging_at || attempts[0]?.updated_at)}</time>
+    </article>
+  );
+}
+
 export function PlanCard({ plan, context, declineNote, onDeclineNote, variant = "form" }: {
   plan: SuperAgentPlan;
   context: CardContext;
@@ -213,7 +307,12 @@ export function PlanCard({ plan, context, declineNote, onDeclineNote, variant = 
           <li key={item.ref || index}>
             <strong>{item.title}</strong>{" "}
             <small>
-              {[t("superAgents.plan.item", { worker: item.placed_worker_id || item.worker_id, where: item.where }), t(`superAgents.costTier.${item.tier}`),
+              {[t("superAgents.plan.item", {
+                worker: (item.attempts ?? []).length > 0
+                  ? t("superAgents.plan.race", { count: (item.attempts ?? []).length, workers: (item.attempts ?? []).map((attempt) => attempt.worker_id).join(", ") })
+                  : item.placed_worker_id || item.worker_id,
+                where: item.where,
+              }), t(`superAgents.costTier.${item.tier}`),
                 (item.depends_on ?? []).length > 0 ? t("superAgents.plan.after", { refs: (item.depends_on ?? []).join(", ") }) : ""].filter(Boolean).join(" · ")}
             </small>
             {item.instructions && <div className="muted">{item.instructions}</div>}
