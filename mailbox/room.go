@@ -150,6 +150,9 @@ type RoomView struct {
 	// Me is the viewer's own member id, when they are a member.
 	Me  string          `json:"me,omitempty"`
 	Can RoomPermissions `json:"can"`
+	// Owned are the members the viewer answers for: themself and their
+	// agents. Only they set an agent's grant.
+	Owned []string `json:"owned"`
 	// Candidates are agents the viewer owns that are not members, and, for
 	// the room's manager, people of this hub who are not members.
 	Candidates []core.MailParty `json:"candidates,omitempty"`
@@ -281,7 +284,12 @@ func (r *Rooms) Get(ctx context.Context, viewer Viewer, id string) (RoomView, er
 }
 
 func (r *Rooms) view(ctx context.Context, viewer Viewer, st roomState, candidates bool) (RoomView, error) {
-	view := RoomView{Room: st.room, Members: st.members, Can: RoomPermissions{Manage: st.manager(viewer)}}
+	view := RoomView{Room: st.room, Members: st.members, Can: RoomPermissions{Manage: st.manager(viewer)}, Owned: []string{}}
+	for _, m := range st.members {
+		if m.State != core.RoomMemberLeft && r.owns(ctx, viewer, m) {
+			view.Owned = append(view.Owned, m.ID)
+		}
+	}
 	if me, ok := st.person(viewer); ok {
 		view.Me, view.Can.Post = me.ID, me.State == core.RoomMemberActive
 	}
