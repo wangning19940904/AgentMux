@@ -419,6 +419,9 @@ func (s *Store) migrateSQLite() error {
 	if err := s.migrateNetworkDirectorySQLite(); err != nil {
 		return err
 	}
+	if err := s.migrateNetworkRoomsSQLite(); err != nil {
+		return err
+	}
 	if _, err := s.writer.Exec(sqliteCoreSchema); err != nil {
 		return err
 	}
