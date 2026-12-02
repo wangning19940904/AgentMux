@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wangning19940904/AgentMux/checkpoint"
 	"github.com/wangning19940904/AgentMux/config"
 	"github.com/wangning19940904/AgentMux/contract"
 	"github.com/wangning19940904/AgentMux/core"
@@ -89,6 +90,7 @@ type Server struct {
 	node            *nodeLink
 	hubHA           *hubStandby
 	superAgents     *superagent.Service
+	checkpoints     *checkpoint.Service // checkpoints.go
 	frameworkHealth *health.Service
 	turnScheduler   *core.TurnScheduler
 	mail            *mailbox.Service
