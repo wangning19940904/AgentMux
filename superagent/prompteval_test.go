@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -184,7 +185,6 @@ func TestPromptEval(t *testing.T) {
 func runEvalSample(t *testing.T, c evalCase, sample int, settings evalSettings) evalSampleRow {
 	row := evalSampleRow{Case: c.ID, Area: c.Area, Kind: c.Kind, Sample: sample, CostKnown: settings.command != ""}
 	started := time.Now()
-	defer func() { row.Seconds = time.Since(started).Seconds() }()
 
 	var h *harness
 	var brain *brainHarness
@@ -335,6 +335,7 @@ func runEvalSample(t *testing.T, c evalCase, sample int, settings evalSettings) 
 	if row.Error != "" {
 		row.Passed = false
 	}
+	row.Seconds = time.Since(started).Seconds()
 	return row
 }
 
@@ -482,6 +483,11 @@ func askEvalModel(command, dir, prompt string) (evalModelOutput, error) {
 	defer cancel()
 	run := exec.CommandContext(ctx, "sh", "-c", command)
 	run.Dir = dir
+	// TestMain points HOME at a scratch directory; the model command needs
+	// the user's own, where its login lives.
+	if account, err := user.Current(); err == nil && account.HomeDir != "" {
+		run.Env = append(os.Environ(), "HOME="+account.HomeDir)
+	}
 	run.Stdin = strings.NewReader(prompt)
 	var stderr bytes.Buffer
 	run.Stderr = &stderr

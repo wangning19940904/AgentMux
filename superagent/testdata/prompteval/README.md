@@ -47,7 +47,7 @@ PROMPT_EVAL_BASELINE=/tmp/prompt-eval/main/results.jsonl \
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `PROMPT_EVAL_CMD` | none: recorded answers | The model command. It runs with `sh -c` in the agent's home (as the brain does, so it can read `memory/` and `tickets/`), gets the prompt on standard input and prints the answer. Plain text is the answer. A JSON report from `claude -p --output-format json` gives the answer, the cost and the model ids. `codex exec -` works too, without a cost. |
+| `PROMPT_EVAL_CMD` | none: recorded answers | The model command. It runs with `sh -c` in the agent's home (as the brain does, so it can read `memory/` and `tickets/`), gets the prompt on standard input and prints the answer. Plain text is the answer. A JSON report from `claude -p --output-format json` gives the answer, the cost and the model ids. `codex exec -s read-only --skip-git-repo-check --ephemeral --color never -` works too, without a cost. The command gets your own `HOME`, where its login lives, though the test package points `HOME` elsewhere. |
 | `PROMPT_EVAL_OUT` | required for a live run | Directory for `results.jsonl` (one row per sample: checks, answers, cost, time, models), `summary.md` (for a person) and `prompts/` (every prompt the brain got). |
 | `PROMPT_EVAL_CASES` | every case | Comma-separated case ids, globs over ids (`avoids-*`) or areas (`area:placement`). |
 | `PROMPT_EVAL_SAMPLES` | 3 live, 1 recorded | Samples per case. |
@@ -136,6 +136,9 @@ whatever the model reads with its tools. The full suite is 23 live cases with
 26 graded turns, so 78 calls at the default 3 samples. `summary.md` records
 what a run cost when the command reports it (`claude -p --output-format
 json`); `codex exec` reports none.
+
+Measured on 2026-12-02: 5 cases at 2 samples through codex (10 calls) took
+48 seconds of wall time, samples running in parallel; codex reports no cost.
 
 Run only the cases a change touches until they pass, then one full run on the
 text before and after the change, on the same model. The recorded replay is
