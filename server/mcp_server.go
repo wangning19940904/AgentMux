@@ -19,7 +19,7 @@ func (s *Server) registerMCPServer() {
 		once    sync.Once
 		handler http.Handler
 	)
-	s.mux.HandleFunc(mcpserver.Path, func(w http.ResponseWriter, r *http.Request) {
+	serve := func(w http.ResponseWriter, r *http.Request) {
 		// The Super Agent runtime is attached after the routes are.
 		if !s.requireSuperAgents(w) {
 			return
@@ -39,5 +39,10 @@ func (s *Server) registerMCPServer() {
 			return
 		}
 		handler.ServeHTTP(w, r)
-	})
+	}
+	// POST carries the calls; GET and DELETE are answered too, with 405, as
+	// MCP asks of a server that opens no stream and keeps no session.
+	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+		s.mux.HandleFunc(method+" "+mcpserver.Path, serve)
+	}
 }

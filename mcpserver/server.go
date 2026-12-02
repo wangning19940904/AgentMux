@@ -20,6 +20,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/wangning19940904/AgentMux/core"
 )
 
 // Path is where the daemon serves the MCP endpoint, on its loopback
@@ -313,4 +315,15 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// BuiltIn is the server as an MCP registry entry, for the managed MCP
+// configs of the agents AgentMux runs: addr is this machine's API on the
+// loopback address. The bearer token comes from TokenEnv in the agent's
+// environment.
+func BuiltIn(addr string) core.MCPServer {
+	return core.MCPServer{
+		Name: ServerName, Transport: "http", URL: "http://" + addr + Path,
+		BearerTokenEnv: TokenEnv, Enabled: true,
+	}
 }

@@ -226,6 +226,16 @@ func renderMCPConfig(runtimeID string, definitions []core.MCPServer) ([]byte, er
 			if runtimeID == "claudecode" {
 				entry["type"] = strings.ToLower(strings.TrimSpace(definition.Transport))
 			}
+			// The token stays in the agent's environment, never in the file.
+			// An unset variable leaves the server unauthenticated, which
+			// fails that server only.
+			if variable := strings.TrimSpace(definition.BearerTokenEnv); variable != "" {
+				if runtimeID == "claudecode" {
+					entry["headers"] = map[string]string{"Authorization": "Bearer ${" + variable + ":-}"}
+				} else {
+					entry["bearer_token_env_var"] = variable
+				}
+			}
 		default:
 			return nil, fmt.Errorf("mcp server %q has unsupported transport %q", name, definition.Transport)
 		}

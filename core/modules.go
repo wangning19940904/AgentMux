@@ -122,7 +122,10 @@ type MCPServer struct {
 	Args      []string          `json:"args,omitempty"`
 	URL       string            `json:"url,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`
-	Enabled   bool              `json:"enabled"`
+	// BearerTokenEnv, on an http server, names the environment variable
+	// the agent CLI reads its bearer token from.
+	BearerTokenEnv string `json:"bearer_token_env,omitempty"`
+	Enabled        bool   `json:"enabled"`
 }
 
 // MCPRegistry registers, orchestrates and distributes MCP server configs.

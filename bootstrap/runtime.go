@@ -16,7 +16,9 @@ import (
 	"github.com/wangning19940904/AgentMux/framework"
 	"github.com/wangning19940904/AgentMux/guard"
 	"github.com/wangning19940904/AgentMux/historysearch"
+	"github.com/wangning19940904/AgentMux/link"
 	"github.com/wangning19940904/AgentMux/mcp"
+	"github.com/wangning19940904/AgentMux/mcpserver"
 	"github.com/wangning19940904/AgentMux/memory"
 	"github.com/wangning19940904/AgentMux/server"
 	"github.com/wangning19940904/AgentMux/skills"
@@ -122,6 +124,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		return cliNotes(ctx, st, ids)
 	})
 	mcpRegistry := mcp.New(st)
+	mcpRegistry.AddBuiltIn(mcpserver.BuiltIn(link.LoopbackAddr(cfg.Server.Addr)))
 	connect.SetMCPRegistry(mcpRegistry)
 	reporter := func(ctx context.Context, query usage.ReportQuery) (any, error) {
 		return usageEngine.ReportQuery(ctx, query)
