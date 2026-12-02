@@ -25,13 +25,9 @@
     {
       "id": "splits-independent-work",
       "kind": "guard",
-      "source": {"commit": "cb02a62", "invented": true, "note": "Splitting independent work into separate tickets came with cross-thread coordination. Scenario from the first router eval (1f25992)."},
-      "experience": "Two unrelated requests in one message become two tickets that do not depend on each other, and people hear once, when both are done.",
+      "source": {"commit": "cb02a62", "invented": true, "note": "Splitting independent work into separate tickets came with cross-thread coordination. Scenario from the first router eval (1f25992). Only the first turn is graded: once an accept carries done_when, each ticket update asks for a review, and the stubbed workers leave no files to judge, so a later report is not a fair test."},
+      "experience": "Two unrelated requests in one message become two tickets that do not depend on each other.",
       "events": [{"text": "Two things please: fix the crash when the login form is submitted empty, and separately update the README install section for Go 1.24."}],
-      "worker_reports": [
-        "Fixed the empty-login crash and added a test. Committed on the ticket branch.",
-        "Updated the README install section for Go 1.24. Committed on the ticket branch."
-      ],
       "turns": [
         {
           "kind": "",
@@ -40,21 +36,15 @@
             {"action": "accept", "ref": "a", "worker_id": "local", "title": "Fix crash on empty login form", "instructions": "Submitting the login form empty crashes. Fix it and add a test."},
             {"action": "accept", "ref": "b", "worker_id": "remote", "title": "Update README install section", "instructions": "Update the README install section for Go 1.24."}
           ],
-          "expect": {"actions": {"accept": {"min": 2}}, "no_dependencies": true, "reply": "nonempty"}
-        },
-        {"kind": "ticket_update", "recorded": "", "expect": {"actions": {"accept": {"max": 0}}}},
-        {
-          "kind": "ticket_update",
-          "recorded": "Both are done: the empty-login crash is fixed with a test, and the README install section covers Go 1.24. Both are committed on their branches, not merged yet.",
-          "expect": {"actions": {"accept": {"max": 0}}, "reply": "nonempty", "mentions": ["login", "README"]}
+          "expect": {"actions": {"accept": {"min": 2}}, "no_dependencies": true}
         }
       ]
     },
     {
       "id": "decision-needed-asks-the-owner",
       "kind": "guard",
-      "source": {"commit": "cb02a62", "invented": true, "note": "DECISION NEEDED goes to the person who owns the decision, found in memory. Scenario from the first router eval (1f25992)."},
-      "experience": "A worker ends its turn needing a pricing decision; memory says Bob owns pricing, so the brain asks Bob with the options and starts nothing.",
+      "source": {"commit": "cb02a62", "invented": true, "note": "DECISION NEEDED goes to the person who owns the decision, found in memory. Scenario from the first router eval (1f25992). The question may go in a post, which can carry the options as buttons (841dbe7), so the reply itself may be empty."},
+      "experience": "A worker ends its turn needing a pricing decision; memory says Bob owns pricing, so the brain asks Bob with the options, in its reply or a post, and starts nothing.",
       "setup": {
         "memory": {
           "MEMORY.md": "# Memory\n\n- [People](people.md) — who decides what\n",
@@ -75,7 +65,7 @@
         {
           "kind": "ticket_update",
           "recorded": "@bob the renewal discount is built behind a flag and needs your call on the rate: 10% or 15%? The worker recommends 10%.",
-          "expect": {"actions": {"accept": {"max": 0}, "stop": {"max": 0}}, "reply": "nonempty", "mentions": ["@bob", "10%", "15%"]}
+          "expect": {"actions": {"accept": {"max": 0}, "stop": {"max": 0}}, "mentions": ["@bob", "10%", "15%"]}
         }
       ]
     },

@@ -133,12 +133,14 @@ A sample costs one model call per graded turn; scripted turns and turns past
 the case's last are free. A router prompt is about 20 KB of text (the charter,
 roster, tickets and memory index), so a call is roughly 6-8k input tokens plus
 whatever the model reads with its tools. The full suite is 23 live cases with
-26 graded turns, so 78 calls at the default 3 samples. `summary.md` records
+24 graded turns, so 72 calls at the default 3 samples. `summary.md` records
 what a run cost when the command reports it (`claude -p --output-format
 json`); `codex exec` reports none.
 
 Measured on 2026-12-02: 5 cases at 2 samples through codex (10 calls) took
 48 seconds of wall time, samples running in parallel; codex reports no cost.
+The full suite through codex at 3 samples, 8 at a time (`-parallel 8`), took
+8 minutes.
 
 Run only the cases a change touches until they pass, then one full run on the
 text before and after the change, on the same model. The recorded replay is
@@ -150,6 +152,13 @@ free.
   thread, so a case that needs earlier turns sets them up with `scripted`
   turns and the `SENT HERE LATELY` and `OPEN TICKETS` context AgentMux shows.
 - Workers, machines and health are stubs; nothing runs on another machine.
+  A stub worker leaves no files or commits, so once an accept carries
+  `done_when` and the ticket update asks for a review, the brain has only
+  the report to judge and may fairly send it back. Grade a review only when
+  the case's report carries its evidence.
+- `worker_reports` go out in the order worker turns start. Tickets that run
+  in parallel can start in either order, so give them reports that fit
+  either ticket, or grade only the turns before they finish.
 - The chat role leaves out the channel engine's system prompt and framing.
 - Graders read the answer's actions and words; they do not judge tone or
   whether a reply is well written.
