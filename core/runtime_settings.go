@@ -477,6 +477,10 @@ func ApprovalModeValuesForRuntime(runtimeID string) []string {
 		// Headless agy cannot ask for a review: a tool that needs one is
 		// denied and the turn carries on. Each mode selects agy's own mode.
 		return []string{ApprovalModeManual, ApprovalModeAutoEdit, ApprovalModeAuto, ApprovalModePlan, ApprovalModeYolo}
+	case "acp":
+		// ACP agents are not told the mode: AgentMux applies it when it
+		// answers their permission requests, which cannot produce plan mode.
+		return []string{ApprovalModeManual, ApprovalModeAutoEdit, ApprovalModeAuto, ApprovalModeYolo}
 	case "kimi":
 		// Kimi's current --prompt transport always uses its non-interactive auto
 		// policy and rejects --yolo/--plan alongside --prompt.
