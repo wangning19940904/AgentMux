@@ -155,6 +155,8 @@ func (s *fakeAppServer) handle(conn *fakeConn, method string, params map[string]
 		return map[string]any{"data": []any{map[string]any{"model": "fake-model"}}}
 	case "thread/start":
 		id := fmt.Sprintf("thr_%d", len(s.threads)+1)
+		config, _ := json.Marshal(params["config"])
+		appendLine(filepath.Join(s.dir, "thread-configs"), id+" "+string(config))
 		s.threads[id] = &fakeThread{id: id, subscribers: map[*fakeConn]bool{conn: true}}
 		return map[string]any{"thread": map[string]any{"id": id}}
 	case "thread/resume":

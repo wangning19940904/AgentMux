@@ -9,6 +9,7 @@
 | `contract_golden_test.go` | 防漂移测试：Go 结构体改动必须同步更新 golden |
 | `CONTRACT.md` | 本文档：版本策略、稳定性分级、接入路径 |
 | `HOST_INTEGRATION.md` | 宿主应用的 BFF、SDK 与产品接入规范 |
+| `MCP_SERVER.md` | AgentMux 自带的 MCP 服务器：Ticket 的 worker 以 Ticket token 在本机回环地址调用的类型化工具 |
 
 官方 SDK 以本契约为准生成/校验：
 

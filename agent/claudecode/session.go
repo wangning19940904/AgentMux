@@ -78,6 +78,9 @@ func (s *session) Send(ctx context.Context, text string) (<-chan *core.Event, er
 		runner.WithTraceparent(runner.BuildEnv(s.agent.env, "CLAUDECODE"), core.ObservationTraceparent(ctx)),
 		core.ObservationChildTelemetryFromContext(ctx),
 	)
+	// A Ticket turn's MCP token, read by the managed .mcp.json; last, so it
+	// wins over the Agent's own environment.
+	cmd.Env = append(cmd.Env, core.TurnMCPEnv(ctx)...)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
