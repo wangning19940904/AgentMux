@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wangning19940904/AgentMux/core"
+	"github.com/wangning19940904/AgentMux/workspace"
 )
 
 const (
@@ -134,6 +135,9 @@ type Options struct {
 	// or "" when unknown. Workspace claims use it so one computer reached
 	// several ways counts once; nil keys claims by host id.
 	MachineUIDs func(hostID string) string
+	// WorktreeCommands approves the teardown a repository's agentmux.json
+	// runs before a Ticket's worktree is removed; nil runs none.
+	WorktreeCommands workspace.CommandApprovals
 }
 
 // Service owns intake, routing and execution for every Super Agent.
@@ -227,11 +231,16 @@ type Service struct {
 	scopes      FeishuScopeChecker
 	slackScopes SlackScopeChecker
 	mailbox     Mailbox
+	// ticketTokens holds each Ticket's dispatch token by Ticket id, in memory
+	// only (ticket_mcp.go).
+	ticketTokens sync.Map
 	// healthRecords and placement decide where new Tickets run; see
 	// placement.go.
 	healthRecords LocalHealth
 	placement     placementCache
 	machineUIDs   func(hostID string) string
+	// worktreeCommands: see Options.WorktreeCommands.
+	worktreeCommands workspace.CommandApprovals
 
 	// dispatch keeps the helpers Tickets' workers started; see dispatch.go.
 	dispatch dispatcher
@@ -316,7 +325,7 @@ func New(options Options) *Service {
 		mail:  options.Mail, github: options.GitHub, docs: options.Docs, documents: map[string][]documentRef{}, channelHasAgent: options.ChannelHasAgent,
 		runtimeAvailable: options.RuntimeAvailable, detectTools: options.DetectTools, mcp: options.MCP, state: options.StateDir,
 		directory: options.Directory, scopes: options.Scopes, slackScopes: options.SlackScopes, healthRecords: options.Health,
-		machineUIDs:  options.MachineUIDs,
+		machineUIDs: options.MachineUIDs, worktreeCommands: options.WorktreeCommands,
 		chatActivity: map[string]time.Time{}, heldAgents: map[string]bool{},
 	}
 }
@@ -1611,7 +1620,7 @@ func (s *Service) runTicket(runCtx, ctx context.Context, agent core.SuperAgent, 
 	}
 	s.appendTicketLog(ticket, ticketInputsFile, input)
 	startedAt := s.now().UTC()
-	answer, runErr := s.workers.Run(runCtx, ticket.Worker, ticket.ConversationID, input, RunOptions{
+	answer, runErr := s.workers.Run(s.withTicketMCP(runCtx, ticket), ticket.Worker, ticket.ConversationID, input, RunOptions{
 		Dir: placement.ConversationDir, BaseRef: s.baseCommit(ctx, ticket), Progress: s.progressRecorder(ticket),
 		Detach: ctx,
 		Started: func(turn core.SuperAgentTicketTurn) {
@@ -1784,6 +1793,7 @@ func (s *Service) stopTicket(ctx context.Context, id, reason string) error {
 	now := s.now().UTC()
 	ticket.Status = core.SuperAgentTicketStopped
 	ticket.StopReason = reason
+	s.ticketTokens.Delete(id)
 	ticket.Turn = nil
 	ticket.Inputs = nil
 	ticket.FinishedAt, ticket.UpdatedAt = now, now

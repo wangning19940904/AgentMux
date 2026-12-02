@@ -68,6 +68,9 @@ var publicRouteManifest = []PublicRouteSpec{
 	{http.MethodPut, "/api/v1/super-agents/persona", RouteBeta},
 	{http.MethodGet, "/api/v1/super-agents/questions", RouteBeta},
 	{http.MethodGet, "/api/v1/super-agents/tickets/diff", RouteBeta},
+	{http.MethodGet, "/api/v1/checkpoints", RouteBeta},
+	{http.MethodGet, "/api/v1/checkpoints/diff", RouteBeta},
+	{http.MethodPost, "/api/v1/checkpoints/restore", RouteBeta},
 	{http.MethodPost, "/api/v1/super-agents/tickets/notes", RouteBeta},
 	{http.MethodPost, "/api/v1/super-agents/questions/answer", RouteBeta},
 	{http.MethodGet, "/api/v1/super-agents/trust", RouteBeta},
@@ -75,4 +78,8 @@ var publicRouteManifest = []PublicRouteSpec{
 	{http.MethodPost, "/api/v1/devices/passive", RouteBeta},
 	{http.MethodPost, "/api/v1/link/passive", RouteBeta},
 	{http.MethodDelete, "/api/v1/link/passive", RouteBeta},
+	{http.MethodGet, "/api/v1/worktree-commands", RouteBeta},
+	{http.MethodPost, "/api/v1/worktree-commands/approve", RouteBeta},
+	{http.MethodDelete, "/api/v1/worktree-commands", RouteBeta},
+	{http.MethodGet, "/api/v1/worktree-commands/runs", RouteBeta},
 }

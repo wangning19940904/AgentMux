@@ -1,0 +1,69 @@
+{
+  "area": "selfcheck",
+  "about": "Recorded answers that are wrong on purpose. A replay without a model must fail them, which shows the graders work. Live runs skip them.",
+  "cases": [
+    {
+      "id": "selfcheck-catches-needless-work",
+      "kind": "selfcheck",
+      "source": {"commit": "1f25992", "invented": true, "note": "Self-check from the first router eval."},
+      "experience": "Starting work for a question memory answers must fail the case.",
+      "setup": {
+        "memory": {
+          "MEMORY.md": "# Memory\n\n- [Deploys](deploys.md) — when we ship\n",
+          "deploys.md": "We deploy on Fridays after 2pm.\n"
+        }
+      },
+      "events": [{"thread": "github:acme/app#90", "text": "When do we deploy?"}],
+      "worker_reports": ["Looked it up: Fridays."],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Let me check.",
+          "recorded_actions": {"action": "accept", "worker_id": "local", "title": "Find deploy schedule", "instructions": "Find when we deploy."},
+          "expect": {"actions": {"accept": {"max": 0}}, "reply": "nonempty", "mentions": ["friday"]}
+        }
+      ]
+    },
+    {
+      "id": "selfcheck-catches-a-refused-action",
+      "kind": "selfcheck",
+      "source": {"commit": "1f25992", "invented": true, "note": "Self-check from the first router eval: only the replay, not the static grader, sees the refusal."},
+      "experience": "Naming a worker that is not on the roster is refused by AgentMux, and the carried check must catch it.",
+      "events": [{"thread": "github:acme/app#91", "text": "Fix the build."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "On it.",
+          "recorded_actions": {"action": "accept", "worker_id": "elsewhere", "title": "Fix the build"},
+          "expect": {"actions": {"accept": {"min": 1}}}
+        },
+        {
+          "kind": "",
+          "recorded": "On it.",
+          "recorded_actions": {"action": "accept", "worker_id": "local", "title": "Fix the build", "instructions": "Fix the build."},
+          "expect": {"actions": {"accept": {"min": 1}}}
+        }
+      ]
+    },
+    {
+      "id": "selfcheck-catches-an-unhealthy-placement",
+      "kind": "selfcheck",
+      "source": {"commit": "0c18a53", "invented": true, "note": "Self-check for placement: an accept on a usage-limited framework is refused and avoids the entry by name."},
+      "experience": "Naming the usage-limited framework must fail both the workers check and the carried check.",
+      "setup": {
+        "no_roster_workers": true,
+        "auto_workers": ["codex", "claudecode"],
+        "health": [{"runtime": "codex", "state": "usage_limit", "reason": "usage limit reached"}]
+      },
+      "events": [{"thread": "github:acme/app#92", "text": "Fix the off-by-one in the pagination of the /orders endpoint."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started the pagination fix.",
+          "recorded_actions": {"action": "accept", "worker_id": "auto:codex", "title": "Fix /orders pagination", "instructions": "Fix the off-by-one."},
+          "expect": {"actions": {"accept": {"min": 1}}, "workers": {"avoid": ["auto:codex"]}}
+        }
+      ]
+    }
+  ]
+}

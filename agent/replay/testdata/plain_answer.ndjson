@@ -1,0 +1,14 @@
+{"replay":"header","version":1,"scenario":"plain_answer","description":"A short streamed answer with a reasoning summary and token usage. Two turns, so a follow-up message gets a different answer."}
+{"replay":"turn","prompt":"What does this repository do?"}
+{"after_ms":120,"type":"model_request","status":"started"}
+{"after_ms":300,"type":"thinking","item_id":"reasoning-1","text":"Looking at the README and the top-level packages."}
+{"after_ms":250,"type":"output","item_id":"msg-1","delta":"This repository"}
+{"after_ms":80,"type":"output","item_id":"msg-1","delta":" is a small web service"}
+{"after_ms":80,"type":"output","item_id":"msg-1","delta":" for `acme/app`. It serves a JSON API"}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":" from `cmd/server`, keeps its data in `store/`"}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":" and has unit tests next to each package."}
+{"after_ms":60,"type":"final","item_id":"msg-1","final":true,"status":"completed","duration_ms":1100,"text":"This repository is a small web service for `acme/app`. It serves a JSON API from `cmd/server`, keeps its data in `store/` and has unit tests next to each package.","usage":{"model":"replay-model","input_tokens":1840,"output_tokens":52,"cache_read_tokens":1200,"total_tokens":1892,"duration_ms":1100}}
+{"replay":"turn","prompt":"Thanks!"}
+{"after_ms":150,"type":"output","item_id":"msg-2","delta":"You're welcome."}
+{"after_ms":80,"type":"output","item_id":"msg-2","delta":" Ask again any time."}
+{"after_ms":40,"type":"final","item_id":"msg-2","final":true,"status":"completed","duration_ms":270,"text":"You're welcome. Ask again any time.","usage":{"model":"replay-model","input_tokens":1910,"output_tokens":9,"cache_read_tokens":1840,"total_tokens":1919,"duration_ms":270}}

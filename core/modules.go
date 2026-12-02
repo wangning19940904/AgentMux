@@ -90,7 +90,13 @@ type WorkspaceInitOptions struct {
 	RuntimeDefaults   RuntimeSettings `json:"runtime_defaults,omitempty"`
 	// AccountProfile is AccountProfile of the Agent's env: which sign-in of
 	// RuntimeID its turns spend. Never serialized.
-	AccountProfile  string `json:"-"`
+	AccountProfile string `json:"-"`
+	// DeferSetup starts a new worktree's project setup in the background
+	// instead of before InitializeWorkspace returns. A caller that prepares
+	// the work directory under a lock sets it, and calls
+	// WaitWorkspaceSetup with the returned work directory after releasing the
+	// lock and before the turn. Never serialized.
+	DeferSetup      bool   `json:"-"`
 	PrivateChatMode string `json:"private_chat_mode,omitempty"`
 	GroupChatMode   string `json:"group_chat_mode,omitempty"`
 }
@@ -108,6 +114,15 @@ type WorkspaceInitResult struct {
 	AgentID        string   `json:"agent_id,omitempty"`
 }
 
+// WorkspaceSetupWaiter is implemented by initializers that can run a new
+// worktree's setup in the background (WorkspaceInitOptions.DeferSetup).
+type WorkspaceSetupWaiter interface {
+	// WaitWorkspaceSetup returns once no setup is running for workDir, as
+	// InitializeWorkspace returned it, or when ctx ends. The setup itself
+	// goes on when ctx ends; its failure is not an error here.
+	WaitWorkspaceSetup(ctx context.Context, workDir string) error
+}
+
 // WorkspaceInitializer prepares a work directory for one agent run.
 type WorkspaceInitializer interface {
 	InitializeWorkspace(ctx context.Context, opts WorkspaceInitOptions) (*WorkspaceInitResult, error)
@@ -122,7 +137,10 @@ type MCPServer struct {
 	Args      []string          `json:"args,omitempty"`
 	URL       string            `json:"url,omitempty"`
 	Env       map[string]string `json:"env,omitempty"`
-	Enabled   bool              `json:"enabled"`
+	// BearerTokenEnv, on an http server, names the environment variable
+	// the agent CLI reads its bearer token from.
+	BearerTokenEnv string `json:"bearer_token_env,omitempty"`
+	Enabled        bool   `json:"enabled"`
 }
 
 // MCPRegistry registers, orchestrates and distributes MCP server configs.

@@ -418,6 +418,11 @@ change") and send notes on its lines back to the worker in one batch.
   cut at 400 KB and 200 files, as files, hunks and lines with their old and new numbers.
   **Not covered:** a worker on another machine (its directory is not here; the answer
   says so under `unavailable`) and a directory that is not a git repository.
+- **Per turn** (`GET /api/v1/checkpoints?ticket_id=`, `/checkpoints/diff?ticket_id=&number=`)
+  the worker's directory is snapshotted after every turn as a hidden git ref, so each
+  turn's change can be read on its own, and a worktree-mode worker's files can be put
+  back with `POST /api/v1/checkpoints/restore` (files only, never while it runs). See
+  [turn checkpoints](../docs/architecture/turn-checkpoints.md).
 - **Notes** (`POST /api/v1/super-agents/tickets/notes`
   `{id, summary, notes: [{file, line, side, text}]}`, at most 50) name a line by its
   number in the new version, or in the old one with `side` `old` for a removed line.
@@ -1583,6 +1588,7 @@ These routes are for Console administrators and are closed to member accounts.
 | `GET`, `DELETE /api/v1/super-agents/trust?agent_id=[&requester=]` | Beta. List remembered approvals, or revoke a requester's |
 | `POST /api/v1/super-agents/dispatch/start`, `/read` | A Ticket's worker starts and reads [helpers](#helpers). Not for the Console: the Ticket's token is the credential. |
 | `GET /api/v1/super-agents/tickets/diff?id=`, `POST /api/v1/super-agents/tickets/notes` | Beta. A Ticket's change, and a person's [notes on its lines](#review-notes-from-a-person) sent to its worker |
+| `GET /api/v1/checkpoints`, `GET /api/v1/checkpoints/diff`, `POST /api/v1/checkpoints/restore` | Beta. A conversation's (or a Ticket worker's, by `ticket_id`) per-turn [checkpoints](../docs/architecture/turn-checkpoints.md), what one changed, and restoring its files |
 | `GET /api/v1/super-agents/memory/history?agent_id=&file=[&version=]`, `POST /api/v1/super-agents/memory/restore` | Beta. Earlier versions of a memory file or `PERSONA.md`, and restoring one; see [The router's turn](#the-routers-turn) |
 | `GET`, `PUT /api/v1/super-agents/persona?agent_id=` | Beta. The agent's `PERSONA.md` (`text`, `seed`, `summary`); see [The router's turn](#the-routers-turn) |
 | `GET /api/v1/needs-you` | Beta. Everything waiting on the signed-in person ([Needs you](#needs-you)); members may call it |

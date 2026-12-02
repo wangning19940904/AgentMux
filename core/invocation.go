@@ -285,6 +285,7 @@ func (e *Engine) invokeRuntime(ctx context.Context, runtime *projectRuntime, req
 		return result, err
 	}
 	result.SessionID = sessionObservationID(sess)
+	defer e.holdConversation(conversation)()
 	e.trackInvocationSession(targetKey, conversationKey, sess)
 	defer e.trackInvocationSession(targetKey, conversationKey, nil)
 	data["agent_id"] = runtime.workspace.AgentID

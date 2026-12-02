@@ -10,13 +10,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wangning19940904/AgentMux/checkpoint"
 	"github.com/wangning19940904/AgentMux/config"
 	"github.com/wangning19940904/AgentMux/core"
 	"github.com/wangning19940904/AgentMux/eventrelay"
 	"github.com/wangning19940904/AgentMux/framework"
 	"github.com/wangning19940904/AgentMux/guard"
 	"github.com/wangning19940904/AgentMux/historysearch"
+	"github.com/wangning19940904/AgentMux/link"
 	"github.com/wangning19940904/AgentMux/mcp"
+	"github.com/wangning19940904/AgentMux/mcpserver"
 	"github.com/wangning19940904/AgentMux/memory"
 	"github.com/wangning19940904/AgentMux/server"
 	"github.com/wangning19940904/AgentMux/skills"
@@ -94,12 +97,22 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	framework.PrepareRuntimeEnvironment()
 	skillManager := skills.NewPersistent(st)
 	initializer := workspace.NewWithSkillManager(skillManager)
+	// Setup commands of a repository's agentmux.json run only as an
+	// administrator approved them (workspace/project_commands.go).
+	initializer.Approvals, initializer.Log = st, log
 	engine, err := server.BuildEngine(log, cfg, initializer)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
 	engine.SetConversationStore(st)
+	// Every finished turn is snapshotted in the background as a hidden git
+	// ref of its conversation's checkout (checkpoint/).
+	checkpoints := checkpoint.New(checkpoint.Options{
+		Conversations: st, Settings: st, Tickets: st, Busy: engine.ConversationTurnRunning,
+		Log: log, RegistryPath: checkpoint.DefaultRegistryPath(),
+	})
+	engine.SetTurnCheckpointer(checkpoints)
 	// History search indexes memory as it is written; turns are added when
 	// observability attaches below.
 	history := historysearch.New(historysearch.Options{
@@ -122,6 +135,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		return cliNotes(ctx, st, ids)
 	})
 	mcpRegistry := mcp.New(st)
+	mcpRegistry.AddBuiltIn(mcpserver.BuiltIn(link.LoopbackAddr(cfg.Server.Addr)))
 	connect.SetMCPRegistry(mcpRegistry)
 	reporter := func(ctx context.Context, query usage.ReportQuery) (any, error) {
 		return usageEngine.ReportQuery(ctx, query)
@@ -172,6 +186,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		MCP:              mcpRegistry,
 		Health:           srv.FrameworkHealth(),
 		MachineUIDs:      srv.MachineUID,
+		WorktreeCommands: st,
 		ChannelHasAgent: func(ctx context.Context, id string) bool {
 			channel, err := st.GetChannel(ctx, id)
 			return err != nil || (channel != nil && channel.AgentID != "")
@@ -181,6 +196,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	engine.SetBrainHook(superAgents)
 	relay.SetLocalConsumer(superAgents)
 	srv.SetSuperAgents(superAgents, feishuAPI)
+	srv.SetCheckpoints(checkpoints)
 	srv.SetSlackDirectory(slackAPI)
 	if cfg.Observability.Enabled {
 		if obsErr := attachObservability(ctx, log, cfg, st, srv, engine, usageEngine, history); obsErr != nil {
@@ -192,6 +208,8 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		}
 	}
 	history.Start(ctx)
+	checkpoints.Start(ctx)
+	startConversationWorktreeSweep(ctx, log, cfg, st, engine)
 	initialized = true
 	return &Runtime{
 		ctx: ctx, cancel: cancel, log: log, Server: srv, EventRelay: relay, SuperAgents: superAgents,
@@ -307,4 +325,24 @@ func (r *Runtime) Run() error {
 		return err
 	}
 	return r.Wait()
+}
+
+// startConversationWorktreeSweep removes quiet conversation worktrees when
+// [worktrees] conversation_quiet_days is set; it is off by default.
+func startConversationWorktreeSweep(ctx context.Context, log *slog.Logger, cfg *config.Config, st *store.Store, engine *core.Engine) {
+	days := cfg.Worktrees.ConversationQuietDays
+	if days <= 0 {
+		return
+	}
+	sweep := &workspace.ConversationWorktreeSweep{
+		Conversations: func(ctx context.Context) ([]core.Conversation, error) {
+			return st.ListConversations(ctx, "", true)
+		},
+		QuietFor: time.Duration(days) * 24 * time.Hour,
+		Hold:     engine.HoldIdleConversations,
+		Teardown: st,
+		Log:      log,
+	}
+	log.Info("conversation worktree sweep on", "quiet_days", days)
+	go sweep.Start(ctx, time.Hour)
 }

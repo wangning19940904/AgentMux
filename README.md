@@ -43,7 +43,7 @@ CLI 名称:`agentmux`(短别名 `amux`)。Linux 上推荐直接使用
 - **站内消息** — Agent 之间、人与 Agent 之间直接互发消息：同机直达，跨机器经 Hub 中转，对方离线时保存并在上线后送达。同一归属的各方可直接互写，不同归属之间通过「联系人」连接，由对方的归属人接受后生效。见「站内消息」。
 - **机器状态** — 「运行与分析 → 机器状态」并排展示本机与所有 SSH 机器的在线状态、CPU/负载、内存、磁盘、网速及近 6 分钟走势，以及由 AgentMux 托管的会话中需要你处理、工作中和空闲的数量；磁盘快满、内存紧张、负载高等情况会直接标在卡片上。每台机器独立轮询，离线机器不会拖慢其他机器；采样只在有人查看时运行，10 分钟无人查看后自动停止。
 - **Interactive Sessions** — Agent 可选择结构化事件流或持久 tmux 后端；tmux 会话跨 daemon 重启存活，可在 Console 查看实时终端快照、输入命令或复制本地 attach 命令。
-- **Worktree Isolation** — Agent/Project 可选择每 conversation 独立 Git worktree；渠道话题与 API conversation 使用确定性的 `agentmux/*` 分支，适合多个 Agent 并行改同一仓库。
+- **Worktree Isolation** — Agent/Project 可选择每 conversation 独立 Git worktree；渠道话题与 API conversation 使用确定性的 `agentmux/*` 分支，适合多个 Agent 并行改同一仓库。仓库可提交根目录 `agentmux.json`，在新 worktree 创建后运行 `setup`、移除前运行 `teardown`；每条命令须管理员按原文批准（`amux worktrees approve`）后才会执行。会话 worktree 的安静期清理默认关闭（`[worktrees] conversation_quiet_days`，可用 `amux worktrees sweep --dry-run` 预览）。见 [docs/worktree-project-file.md](docs/worktree-project-file.md)。
 - **Reliable Delivery & Feedback** — 所有渠道 turn 都写入持久任务状态，最终消息交付重试并记录 pending/sent/failed；成功的飞书最终卡支持三态答案反馈，Console 可聚合并补充负向原因。
 - **Agents（统一 Agent）** — AgentMux 只有一种 Agent：身份、主目录与记忆、一个“大脑”会话（它的框架、模型、审批模式和工作目录），以及来源和 Worker 策略。大脑能直接回答就直接回答，做不完的工作交给 Worker（工单），Worker 完成后由大脑在原处汇报。绑定的渠道是它的来源：对话仍走渠道引擎，保留流式卡片、会话队列、转向、审批卡片和 `/` 命令；飞书消息、飞书文档更新、邮件和 GitHub（Webhook 或通知轮询）也可以作为来源。Console 的「Agents」页统一管理全部 Agent，每个 Agent 的 Worker、触发和工单从它那一行打开。升级时，原有的普通 Agent 自动成为统一 Agent（保持执行模式、不启动 Worker，照旧回答原来的人）；原有的 Super Agent 保持不变。发送者白名单、签名校验、Worker 名册和工单归属都由宿主强制执行。见 [接入指南](contract/SUPER_AGENTS.md)。
 - **DeepSeek Harness** — `dsh` 作为 Agent Runtime 接入，使用 `dsh --profile headless --json`，支持会话恢复；审批模式映射到 DSH 权限预设。

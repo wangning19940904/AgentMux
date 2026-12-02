@@ -30,6 +30,16 @@ type Config struct {
 	Usage         UsageConfig         `toml:"usage"`
 	Observability ObservabilityConfig `toml:"observability"`
 	PhoneCalls    PhoneCallsConfig    `toml:"phone_calls"`
+	Worktrees     WorktreesConfig     `toml:"worktrees"`
+}
+
+// WorktreesConfig controls the removal of conversation worktrees
+// (<repo>.agentmux-worktrees/<slug>). Ticket worktrees have their own sweep.
+type WorktreesConfig struct {
+	// ConversationQuietDays removes a conversation's worktree once its
+	// conversations have been quiet this many days, if nothing in it would be
+	// lost; its branch stays. 0, the default, never removes one.
+	ConversationQuietDays int `toml:"conversation_quiet_days"`
 }
 
 // PhoneCallsConfig locates the phone-call providers of the Meetings

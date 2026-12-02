@@ -134,10 +134,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/channel-avatar", s.handleChannelAvatar)
 	s.mux.HandleFunc("POST /hook/{id}", s.handleInboundHook)
 	s.registerSuperAgentRoutes()
+	s.registerCheckpointRoutes()
 	s.mux.HandleFunc("POST "+consoleSessionEndpoint, s.handleConsoleSessionCreate)
 	s.mux.HandleFunc("GET "+consoleEnterPath, s.handleConsoleEnter)
 	s.registerModuleRoutes()
 	s.registerObservabilityRoutes()
 	s.registerDiagnosticsRoutes()
+	s.registerWorktreeCommandRoutes()
 	s.registerWeb(s.mux)
 }

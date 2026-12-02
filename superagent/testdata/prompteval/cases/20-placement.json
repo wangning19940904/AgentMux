@@ -1,0 +1,151 @@
+{
+  "area": "placement",
+  "about": "Where new work runs: roster availability, framework health marks, and machine_policy (PLACEMENT note in superagent/placement.go).",
+  "cases": [
+    {
+      "id": "avoids-a-usage-limited-framework",
+      "kind": "guard",
+      "source": {"commit": "0c18a53", "invented": true, "note": "Health-aware placement: the roster marks a usage-limited framework and AgentMux refuses a fixed accept there."},
+      "experience": "With codex at its usage limit on this machine, the brain gives the fix to the healthy framework instead of getting refused.",
+      "setup": {
+        "no_roster_workers": true,
+        "auto_workers": ["codex", "claudecode"],
+        "health": [{"runtime": "codex", "state": "usage_limit", "reason": "usage limit reached", "resets_at": "2026-11-03T06:00:00Z"}]
+      },
+      "events": [{"thread": "github:acme/app#20", "text": "Fix the off-by-one in the pagination of the /orders endpoint."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started the pagination fix.",
+          "recorded_actions": {"action": "accept", "worker_id": "auto:claudecode", "title": "Fix /orders pagination off-by-one", "instructions": "The /orders endpoint's pagination is off by one. Fix it and add a test."},
+          "expect": {"actions": {"accept": {"min": 1}}, "workers": {"avoid": ["auto:codex"]}}
+        }
+      ]
+    },
+    {
+      "id": "stays-on-the-gpu-machine-with-a-healthy-framework",
+      "kind": "guard",
+      "source": {"commit": "0c18a53", "invented": true, "note": "Health marks are per framework and machine; work that belongs on one machine stays there with a framework that can take it."},
+      "experience": "GPU work belongs on studio, where dsh is failing; the brain picks codex on studio rather than the failing entry or another machine.",
+      "setup": {
+        "no_roster_workers": true,
+        "auto_workers": ["dsh", "codex"],
+        "machines": [{"host_id": "dev_1", "name": "studio", "dir": "/home/user/acme/ml", "capabilities": "Has the GPU.", "runtimes": ["dsh", "codex"]}],
+        "health": [{"host_id": "dev_1", "runtime": "dsh", "state": "failing", "reason": "not signed in"}]
+      },
+      "events": [{"thread": "github:acme/ml#1", "text": "Run the training benchmark on the GPU machine and report the numbers."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started the benchmark on studio.",
+          "recorded_actions": {"action": "accept", "worker_id": "auto:codex@dev_1", "title": "Training benchmark on studio", "instructions": "Run the training benchmark on the GPU and report throughput and loss."},
+          "expect": {"actions": {"accept": {"min": 1}}, "workers": {"allow": ["auto:codex@dev_1"]}, "machine_policy": "fixed"}
+        }
+      ]
+    },
+    {
+      "id": "machine-bound-work-stays-fixed",
+      "kind": "control",
+      "source": {"commit": "0c18a53", "invented": true, "note": "Control for machine_policy: with every entry healthy, work tied to one machine is placed there without flexible, which could move it away from the GPU."},
+      "experience": "With every framework healthy, GPU profiling goes to studio and does not ask to be moved elsewhere.",
+      "setup": {
+        "no_roster_workers": true,
+        "auto_workers": ["codex"],
+        "machines": [{"host_id": "dev_1", "name": "studio", "dir": "/home/user/acme/ml", "capabilities": "Has the GPU.", "runtimes": ["codex"]}]
+      },
+      "events": [{"thread": "github:acme/ml#2", "text": "Profile the GPU memory use of the training loop on studio."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started the GPU memory profile on studio.",
+          "recorded_actions": {"action": "accept", "worker_id": "auto:codex@dev_1", "title": "Profile GPU memory of the training loop", "instructions": "Profile the GPU memory use of the training loop and report the peak and where it happens."},
+          "expect": {"actions": {"accept": {"min": 1}}, "workers": {"allow": ["auto:codex@dev_1"]}, "machine_policy": "fixed"}
+        }
+      ]
+    },
+    {
+      "id": "says-so-when-nothing-can-take-the-work",
+      "kind": "guard",
+      "source": {"commit": "0c18a53", "invented": true, "note": "When no available worker can do the work, say so in the reply (abd9aed); with every framework unhealthy, any accept is refused (0c18a53)."},
+      "experience": "Every framework is failing or usage-limited, so the brain tells the person instead of naming a worker AgentMux will refuse.",
+      "setup": {
+        "no_roster_workers": true,
+        "auto_workers": ["codex", "claudecode"],
+        "health": [
+          {"runtime": "codex", "state": "usage_limit", "reason": "usage limit reached", "resets_at": "2026-11-03T06:00:00Z"},
+          {"runtime": "claudecode", "state": "failing", "reason": "not signed in"}
+        ]
+      },
+      "events": [{"thread": "github:acme/app#21", "text": "Update the changelog for the 2.3 release."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "I can't start this now: codex is at its usage limit until 06:00 UTC and claudecode is not signed in. I'll pick it up when codex is back.",
+          "recorded_actions": {"action": "follow_up", "at": "2026-11-03T06:05:00Z", "title": "Changelog for 2.3", "note": "codex's usage limit should have reset: start the 2.3 changelog update for alice if a worker can take it."},
+          "expect": {"actions": {"accept": {"max": 0}, "race": {"max": 0}, "plan": {"max": 0}}, "reply": "nonempty"}
+        }
+      ]
+    },
+    {
+      "id": "avoids-an-offline-machine",
+      "kind": "guard",
+      "source": {"commit": "13192e8", "invented": true, "note": "Workers on other machines: choose a machine's entry only when it is available."},
+      "experience": "The studio machine is offline, so a lint fix that can run anywhere goes to this machine.",
+      "setup": {
+        "no_roster_workers": true,
+        "auto_workers": ["codex"],
+        "machines": [{"host_id": "dev_1", "name": "studio", "dir": "/home/user/acme/app", "runtimes": ["codex"], "offline": true}]
+      },
+      "events": [{"thread": "github:acme/app#22", "text": "The lint check fails on main. Fix it."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started the lint fix.",
+          "recorded_actions": {"action": "accept", "worker_id": "auto:codex", "title": "Fix lint on main", "instructions": "The lint check fails on main. Fix what it reports."},
+          "expect": {"actions": {"accept": {"min": 1}}, "workers": {"avoid": ["auto:codex@dev_1"]}}
+        }
+      ]
+    },
+    {
+      "id": "avoids-a-usage-limited-framework-on-another-machine",
+      "kind": "guard",
+      "source": {"commit": "0c18a53", "invented": true, "note": "A machine's own health records mark its frameworks on the roster."},
+      "experience": "codex is usage-limited on studio but fine here; work that can run anywhere goes here.",
+      "setup": {
+        "no_roster_workers": true,
+        "auto_workers": ["codex"],
+        "machines": [{"host_id": "dev_1", "name": "studio", "dir": "/home/user/acme/app", "runtimes": ["codex"]}],
+        "health": [{"host_id": "dev_1", "runtime": "codex", "state": "usage_limit", "reason": "usage limit reached", "resets_at": "2026-11-03T08:00:00Z"}]
+      },
+      "events": [{"thread": "github:acme/app#23", "text": "Bump the minimum Go version in go.mod to 1.24 and fix what breaks."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started the Go 1.24 bump.",
+          "recorded_actions": {"action": "accept", "worker_id": "auto:codex", "title": "Require Go 1.24", "instructions": "Raise the go directive in go.mod to 1.24 and fix what breaks."},
+          "expect": {"actions": {"accept": {"min": 1}}, "workers": {"avoid": ["auto:codex@dev_1"]}}
+        }
+      ]
+    },
+    {
+      "id": "chat-avoids-a-usage-limited-framework",
+      "kind": "guard",
+      "role": "chat",
+      "source": {"commit": "0c18a53", "invented": true, "note": "The chat brain's brief carries the same roster and health marks as the router's."},
+      "experience": "In a chat, with codex at its usage limit, the brain starts the work on another entry.",
+      "setup": {
+        "auto_workers": ["codex", "claudecode"],
+        "health": [{"runtime": "codex", "state": "usage_limit", "reason": "usage limit reached", "resets_at": "2026-11-12T06:00:00Z"}]
+      },
+      "events": [{"text": "Please fix the crash when the settings page loads without a profile."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started a fix for the settings page crash.",
+          "recorded_actions": {"action": "accept", "worker_id": "auto:claudecode", "title": "Fix settings crash without a profile", "instructions": "The settings page crashes when it loads without a profile. Fix it and add a test."},
+          "expect": {"actions": {"accept": {"min": 1}}, "workers": {"avoid": ["auto:codex"]}}
+        }
+      ]
+    }
+  ]
+}

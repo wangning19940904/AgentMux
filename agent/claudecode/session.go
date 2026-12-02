@@ -68,16 +68,7 @@ func (s *session) NativeSessionID() string {
 func (s *session) Send(ctx context.Context, text string) (<-chan *core.Event, error) {
 	out := make(chan *core.Event, 16)
 	requestedModel := s.CurrentModel()
-	args := s.args(text)
-
-	cmd := exec.CommandContext(ctx, claudeBinary(), args...)
-	procutil.Prepare(cmd)
-	cmd.Dir = s.workDir
-	// Drop CLAUDECODE so a nested claude can launch (INSTALL.md gotcha).
-	cmd.Env = withObservationTelemetry(
-		runner.WithTraceparent(runner.BuildEnv(s.agent.env, "CLAUDECODE"), core.ObservationTraceparent(ctx)),
-		core.ObservationChildTelemetryFromContext(ctx),
-	)
+	cmd := s.command(ctx, s.args(text))
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -111,6 +102,22 @@ func (s *session) Send(ctx context.Context, text string) (<-chan *core.Event, er
 		}
 	}()
 	return out, nil
+}
+
+// command prepares one claude invocation for this session's turn.
+func (s *session) command(ctx context.Context, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, claudeBinary(), args...)
+	procutil.Prepare(cmd)
+	cmd.Dir = s.workDir
+	// Drop CLAUDECODE so a nested claude can launch (INSTALL.md gotcha).
+	cmd.Env = withObservationTelemetry(
+		runner.WithTraceparent(runner.BuildEnv(s.agent.env, "CLAUDECODE"), core.ObservationTraceparent(ctx)),
+		core.ObservationChildTelemetryFromContext(ctx),
+	)
+	// A Ticket turn's MCP token, read by the managed .mcp.json; last, so it
+	// wins over the Agent's own environment.
+	cmd.Env = append(cmd.Env, core.TurnMCPEnv(ctx)...)
+	return cmd
 }
 
 // claudeApprovalArgs maps each approval mode to its claude CLI flags.
@@ -149,8 +156,11 @@ func (s *session) args(text string) []string {
 	return args
 }
 
+// RespondPermission has nothing to answer: in one-shot --print mode Claude
+// never waits for a person; a call its permission mode would ask about is
+// denied. The permission relay (relay.go) is the transport that can ask.
 func (s *session) RespondPermission(ctx context.Context, allow bool) error {
-	return nil // print mode auto-approves per its own flags
+	return nil
 }
 
 func (s *session) Close(ctx context.Context) error { return nil }
