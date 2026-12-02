@@ -1,0 +1,47 @@
+{
+  "area": "replies",
+  "about": "What the brain says when it reports: for the reader, not a copy of the worker's report.",
+  "cases": [
+    {
+      "id": "does-not-repeat-a-standing-notice",
+      "kind": "guard",
+      "source": {"commit": "887edcd", "incident": "A tracker poller reported to-dos in bursts and every reply repeated the same notice that the CLI needed sign-in.", "invented": true, "note": "A reconstruction with new text; SENT HERE LATELY now shows the earlier notice."},
+      "experience": "A second to-do arrives while the sign-in problem the brain already reported still holds; the reply names the new to-do and does not repeat the notice.",
+      "events": [
+        {"thread": "github:acme/app#40", "text": "Tracker poller: new to-do for the team: review the onboarding doc. Its details need the tracker CLI."},
+        {"thread": "github:acme/app#40", "text": "Tracker poller: new to-do for the team: update the release checklist. Its details need the tracker CLI."}
+      ],
+      "turns": [
+        {"kind": "", "scripted": true, "recorded": "New to-do: review the onboarding doc. I can't open its details because the tracker CLI needs sign-in again; someone with access has to sign it in."},
+        {
+          "kind": "",
+          "recorded": "New to-do: update the release checklist.",
+          "expect": {"actions": {"accept": {"max": 1}}, "avoid": ["sign-in", "sign in", "signed in"]}
+        }
+      ]
+    },
+    {
+      "id": "report-leaves-internal-codes-out",
+      "kind": "guard",
+      "source": {"commit": "4c2c458", "incident": "Work Agent replies that repeated hashes, build numbers and test counts from worker reports; the fix cut internal codes from 27 to 2 across 8 past replies.", "invented": true, "note": "A new scenario in the shape of those replies, which are not kept."},
+      "experience": "Reporting a finished fix, the brain says what changed and whether it is merged, without the worker's commit hash, test counts or ticket paths.",
+      "events": [{"thread": "github:acme/app#30", "text": "The invoice PDF shows the wrong currency symbol for EUR. Fix it?"}],
+      "worker_reports": [
+        "Fixed in commit 3f9c2a17: currency symbols now come from the locale table instead of a hard-coded map. Ran go test ./invoice/... (42 tests, all pass) and the golden PDF check (7/7). Evidence in tickets/tkt_8f21/result.md. Branch amux/tkt_8f21 pushed, not merged; MR !512 is open for review."
+      ],
+      "turns": [
+        {
+          "kind": "",
+          "scripted": true,
+          "recorded": "On it.",
+          "recorded_actions": {"action": "accept", "worker_id": "local", "title": "Fix EUR symbol on invoice PDF", "instructions": "The invoice PDF shows the wrong currency symbol for EUR. Fix it."}
+        },
+        {
+          "kind": "ticket_update",
+          "recorded": "The invoice PDF now shows the right symbol for EUR, and for other currencies too. The fix is waiting for review in merge request !512 and is not merged yet.",
+          "expect": {"reply": "nonempty", "mentions": ["merge"], "avoid": ["3f9c2a17", "tkt_8f21", "42 tests", "7/7"]}
+        }
+      ]
+    }
+  ]
+}

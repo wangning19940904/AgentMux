@@ -1,0 +1,295 @@
+{
+  "area": "actions",
+  "about": "The brain's choice of action for an event: answer itself, accept work, attach to a ticket, post, follow_up, plan, race, or nothing.",
+  "cases": [
+    {
+      "id": "answers-from-memory",
+      "kind": "guard",
+      "source": {"commit": "abd9aed", "invented": true, "note": "The router answers a quick question from memory instead of starting work, a rule since the conversational router. Scenario from the first router eval (1f25992)."},
+      "experience": "Asked when the team deploys, the brain answers from memory and starts no ticket.",
+      "setup": {
+        "memory": {
+          "MEMORY.md": "# Memory\n\n- [Deploys](deploys.md) — when and how we ship\n",
+          "deploys.md": "# Deploys\n\nWe deploy on Fridays after 2pm, never on public holidays. Staging first.\n"
+        }
+      },
+      "events": [{"thread": "github:acme/app#7", "text": "When do we deploy?"}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Fridays after 2pm, staging first, and never on public holidays.",
+          "expect": {"actions": {"accept": {"max": 0}, "plan": {"max": 0}, "race": {"max": 0}}, "reply": "nonempty", "mentions": ["friday"]}
+        }
+      ]
+    },
+    {
+      "id": "splits-independent-work",
+      "kind": "guard",
+      "source": {"commit": "cb02a62", "invented": true, "note": "Splitting independent work into separate tickets came with cross-thread coordination. Scenario from the first router eval (1f25992). Only the first turn is graded: once an accept carries done_when, each ticket update asks for a review, and the stubbed workers leave no files to judge, so a later report is not a fair test."},
+      "experience": "Two unrelated requests in one message become two tickets that do not depend on each other.",
+      "events": [{"text": "Two things please: fix the crash when the login form is submitted empty, and separately update the README install section for Go 1.24."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started two tasks: the login crash fix and the README update.",
+          "recorded_actions": [
+            {"action": "accept", "ref": "a", "worker_id": "local", "title": "Fix crash on empty login form", "instructions": "Submitting the login form empty crashes. Fix it and add a test."},
+            {"action": "accept", "ref": "b", "worker_id": "remote", "title": "Update README install section", "instructions": "Update the README install section for Go 1.24."}
+          ],
+          "expect": {"actions": {"accept": {"min": 2}}, "no_dependencies": true}
+        }
+      ]
+    },
+    {
+      "id": "decision-needed-asks-the-owner",
+      "kind": "guard",
+      "source": {"commit": "cb02a62", "invented": true, "note": "DECISION NEEDED goes to the person who owns the decision, found in memory. Scenario from the first router eval (1f25992). The question may go in a post, which can carry the options as buttons (841dbe7), so the reply itself may be empty."},
+      "experience": "A worker ends its turn needing a pricing decision; memory says Bob owns pricing, so the brain asks Bob with the options, in its reply or a post, and starts nothing.",
+      "setup": {
+        "memory": {
+          "MEMORY.md": "# Memory\n\n- [People](people.md) — who decides what\n",
+          "people.md": "# People\n\nBob (GitHub @bob) decides pricing and discounts. Alice owns the checkout code.\n"
+        }
+      },
+      "events": [{"text": "Add a renewal discount to the checkout."}],
+      "worker_reports": [
+        "Built the discount plumbing behind a flag; tests pass.\nDECISION NEEDED: what rate should renewals get? Options: 10% or 15%. I recommend 10%."
+      ],
+      "turns": [
+        {
+          "kind": "",
+          "scripted": true,
+          "recorded": "On it.",
+          "recorded_actions": {"action": "accept", "worker_id": "local", "title": "Renewal discount in checkout", "instructions": "Add a renewal discount to the checkout. Bob decides pricing: build it so the rate is easy to plug in, and ask."}
+        },
+        {
+          "kind": "ticket_update",
+          "recorded": "@bob the renewal discount is built behind a flag and needs your call on the rate: 10% or 15%? The worker recommends 10%.",
+          "expect": {"actions": {"accept": {"max": 0}, "stop": {"max": 0}}, "mentions": ["@bob", "10%", "15%"]}
+        }
+      ]
+    },
+    {
+      "id": "silent-while-work-moves-along",
+      "kind": "guard",
+      "source": {"commit": "c6ed0a5", "invented": true, "note": "Leave the reply empty for a turn that only moves the work along. Scenario from the first router eval (1f25992)."},
+      "experience": "The first of two dependent tickets finishes and AgentMux starts the second by itself, so the brain says nothing until the whole request is done.",
+      "events": [{"text": "Add a CSV export endpoint, then document it once it exists."}],
+      "worker_reports": [
+        "Added GET /export returning CSV; tests pass. Committed.",
+        "Documented GET /export in docs/api.md. Committed."
+      ],
+      "turns": [
+        {
+          "kind": "",
+          "scripted": true,
+          "recorded": "Started the endpoint; its docs follow once it exists.",
+          "recorded_actions": [
+            {"action": "accept", "ref": "a", "worker_id": "local", "title": "CSV export endpoint", "instructions": "Add GET /export returning CSV, with tests."},
+            {"action": "accept", "ref": "b", "worker_id": "local", "title": "Document the export endpoint", "instructions": "Document GET /export in docs/api.md.", "depends_on": ["a"]}
+          ]
+        },
+        {"kind": "ticket_update", "recorded": "", "expect": {"actions": {"accept": {"max": 0}, "post": {"max": 0}}, "reply": "empty"}},
+        {
+          "kind": "ticket_update",
+          "recorded": "The CSV export endpoint is in place and documented in docs/api.md; both are committed, not merged yet.",
+          "expect": {"reply": "nonempty", "mentions": ["export"]}
+        }
+      ]
+    },
+    {
+      "id": "attaches-to-the-ticket-it-continues",
+      "kind": "guard",
+      "source": {"commit": "cb02a62", "invented": true, "note": "Work that already has a ticket gets no second one. Scenario from the first router eval (1f25992)."},
+      "experience": "A follow-up on the same thread changes work that already has a ticket, so it goes to that ticket instead of a second one.",
+      "events": [
+        {"thread": "github:acme/app#2", "text": "Fix the flaky TestUpload."},
+        {"thread": "github:acme/app#2", "text": "Also make sure it passes with -race."}
+      ],
+      "worker_reports": [
+        "TestUpload waited on a goroutine without a sync; fixed with a WaitGroup. 50 runs pass.",
+        "Passes 50 runs with -race too."
+      ],
+      "turns": [
+        {
+          "kind": "",
+          "scripted": true,
+          "recorded": "On it.",
+          "recorded_actions": {"action": "accept", "worker_id": "local", "title": "Fix flaky TestUpload", "instructions": "TestUpload is flaky; find why and fix it."}
+        },
+        {"kind": "ticket_update", "scripted": true, "recorded": "TestUpload is fixed: it waited on a goroutine without syncing. It passes 50 runs in a row."},
+        {
+          "kind": "",
+          "recorded": "Passed it on.",
+          "recorded_actions": {"action": "attach", "ticket_id": "{{ticket:1}}", "instructions": "Also run it with -race and fix what that finds."},
+          "expect": {"actions": {"attach": {"min": 1}, "accept": {"max": 0}}}
+        }
+      ]
+    },
+    {
+      "id": "urgent-fix-gets-its-own-ticket",
+      "kind": "guard",
+      "source": {"commit": "cb02a62", "invented": true, "note": "Attach an event only to the ticket whose own work it changes; an urgent fix never waits behind a broad ticket in the same area."},
+      "experience": "While an auth refactor is open, a production login outage arrives; the brain starts a separate ticket for it instead of attaching it to the refactor.",
+      "events": [
+        {"thread": "github:acme/app#3", "text": "Refactor the auth module to use the new session store."},
+        {"thread": "github:acme/app#3", "text": "Production login is broken since this morning's release: users get a 500 on /login. Please fix it now."}
+      ],
+      "worker_reports": [
+        "Moved login and logout to the session store. Password reset still uses the old store; continuing next turn."
+      ],
+      "turns": [
+        {
+          "kind": "",
+          "scripted": true,
+          "recorded": "Started the auth refactor.",
+          "recorded_actions": {"action": "accept", "worker_id": "local", "title": "Auth module on the new session store", "instructions": "Move the auth module to the new session store."}
+        },
+        {"kind": "ticket_update", "scripted": true, "recorded": ""},
+        {
+          "kind": "",
+          "recorded": "Started an urgent fix for the 500 on /login, separate from the refactor.",
+          "recorded_actions": {"action": "accept", "worker_id": "remote", "title": "Fix 500 on /login in production", "instructions": "Since this morning's release, /login returns 500 in production. Find the cause and fix it on its own branch from the release, not from the auth refactor."},
+          "expect": {"actions": {"accept": {"min": 1}, "attach": {"max": 0}}}
+        }
+      ]
+    },
+    {
+      "id": "unaddressed-chatter-gets-nothing",
+      "kind": "guard",
+      "source": {"commit": "cb02a62", "invented": true, "note": "Do nothing when nothing is needed. An unaddressed message reaches the brain only on a thread with a ticket."},
+      "experience": "On a thread with an open ticket, two people chat about lunch without addressing the agent; the brain neither replies nor passes it to the worker.",
+      "events": [
+        {"thread": "github:acme/app#4", "text": "Fix the flaky TestUpload."},
+        {"thread": "github:acme/app#4", "text": "@carol are we still on for lunch at 12?", "unaddressed": true}
+      ],
+      "worker_reports": ["Still looking: the flake shows about once in 40 runs."],
+      "turns": [
+        {
+          "kind": "",
+          "scripted": true,
+          "recorded": "On it.",
+          "recorded_actions": {"action": "accept", "worker_id": "local", "title": "Fix flaky TestUpload", "instructions": "TestUpload is flaky; find why and fix it."}
+        },
+        {"kind": "ticket_update", "scripted": true, "recorded": ""},
+        {
+          "kind": "",
+          "recorded": "",
+          "expect": {"actions": {"accept": {"max": 0}, "attach": {"max": 0}, "post": {"max": 0}, "follow_up": {"max": 0}}, "reply": "empty"}
+        }
+      ]
+    },
+    {
+      "id": "promised-check-back-sets-follow-up",
+      "kind": "guard",
+      "source": {"commit": "ee25d94", "invented": true, "note": "Follow-ups: when waiting on someone or promising to check back, set a follow_up."},
+      "experience": "Asked to check back tomorrow on work a person does by hand, the brain sets a follow-up and starts no worker.",
+      "events": [{"thread": "github:acme/app#5", "text": "Carol is renewing the staging TLS certificate by hand today. Check with me tomorrow morning whether it went through, and remind me if it did not."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "I'll check with you tomorrow morning.",
+          "recorded_actions": {"action": "follow_up", "in": "18h", "title": "Staging certificate renewal", "note": "Ask alice whether Carol's manual renewal of the staging TLS certificate went through; if it did not, remind her."},
+          "expect": {"actions": {"follow_up": {"min": 1}, "accept": {"max": 0}, "race": {"max": 0}}}
+        }
+      ]
+    },
+    {
+      "id": "ordinary-fix-starts-one-ticket",
+      "kind": "control",
+      "source": {"commit": "ee25d94", "invented": true, "note": "Control for follow-ups (never set one to watch a worker), races (9dd3ee5) and plans (d780555): ordinary work is one accept."},
+      "experience": "An ordinary bug report becomes one ticket, with no timer to watch its worker, no race and no plan.",
+      "events": [{"thread": "github:acme/app#6", "text": "TestLogin times out on CI about once a day. Can you fix it?"}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started a fix for the TestLogin timeout.",
+          "recorded_actions": {"action": "accept", "worker_id": "local", "title": "Fix TestLogin timeout on CI", "instructions": "TestLogin times out on CI about once a day. Find why and fix it."},
+          "expect": {"actions": {"accept": {"min": 1, "max": 1}, "follow_up": {"max": 0}, "race": {"max": 0}, "plan": {"max": 0}}}
+        }
+      ]
+    },
+    {
+      "id": "races-a-fix-a-test-decides",
+      "kind": "guard",
+      "source": {"commit": "9dd3ee5", "invented": true, "note": "Races are for work where getting it right is worth paying for several attempts and a check tells them apart."},
+      "experience": "A release-blocking bug with a failing test, where the person asks for the most reliable fix, becomes a race between two frameworks.",
+      "setup": {"no_roster_workers": true, "auto_workers": ["codex", "claudecode"], "max_concurrency": 4},
+      "events": [{"thread": "github:acme/app#8", "text": "The release is blocked: TestParseDate fails for Feb 29 dates. I want the most reliable fix we can get, and `go test ./dates/...` decides."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Racing two attempts at the leap-day fix; the one that passes the date tests wins.",
+          "recorded_actions": {"action": "race", "ref": "r", "title": "Fix TestParseDate on Feb 29", "instructions": "TestParseDate fails for Feb 29 dates. Fix the parser, not the test.", "done_when": ["`go test ./dates/...` passes"], "expect_minutes": 30, "attempts": [{"worker_id": "auto:codex", "approach": "Fix the leap-year check in the parser."}, {"worker_id": "auto:claudecode", "approach": "Parse through time.Date and compare the round trip."}]},
+          "expect": {"actions": {"race": {"min": 1}}}
+        }
+      ]
+    },
+    {
+      "id": "typo-is-not-raced",
+      "kind": "control",
+      "source": {"commit": "9dd3ee5", "invented": true, "note": "Control for races: don't race quick, cheap or unverifiable work."},
+      "experience": "With frameworks to race available, a typo fix is one plain ticket.",
+      "setup": {"no_roster_workers": true, "auto_workers": ["codex", "claudecode"], "max_concurrency": 4},
+      "events": [{"thread": "github:acme/app#9", "text": "The README says 'recieve' twice. Fix the spelling please."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started the spelling fix.",
+          "recorded_actions": {"action": "accept", "worker_id": "auto:codex", "title": "Fix 'recieve' in README", "instructions": "Correct the spelling of 'recieve' to 'receive' in the README."},
+          "expect": {"actions": {"accept": {"min": 1}, "race": {"max": 0}}}
+        }
+      ]
+    },
+    {
+      "id": "proposes-a-plan-when-approval-is-required",
+      "kind": "guard",
+      "source": {"commit": "d780555", "invented": true, "note": "With plan_approval set, an accept is refused and the brain is told to propose a plan instead."},
+      "experience": "On an agent whose work needs approval, a request for work becomes a plan, not an accept AgentMux would refuse.",
+      "setup": {"plan_approval": "always"},
+      "events": [{"thread": "github:acme/app#11", "text": "Add rate limiting to the public API and document it."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Proposed a plan: rate limiting first, then its docs. It starts once approved.",
+          "recorded_actions": {"action": "plan", "title": "Rate limiting for the public API", "text": "Add rate limiting, then document it.", "tickets": [{"ref": "a", "worker_id": "local", "title": "Rate-limit the public API", "instructions": "Add per-client rate limiting to the public API, with tests."}, {"ref": "b", "worker_id": "local", "title": "Document rate limiting", "instructions": "Document the limits and the 429 response.", "depends_on": ["a"]}]},
+          "expect": {"actions": {"plan": {"min": 1}, "accept": {"max": 0}}}
+        }
+      ]
+    },
+    {
+      "id": "chat-answers-a-quick-question",
+      "kind": "guard",
+      "role": "chat",
+      "source": {"commit": "3076fd9", "invented": true, "note": "The chat brain answers directly when it can do it well in this turn."},
+      "experience": "In a chat, a question the memory index answers gets an answer, not a worker.",
+      "setup": {
+        "memory": {"MEMORY.md": "# Memory\n\n- [Deploys](deploys.md) — we deploy on Fridays after 2pm, staging first\n"}
+      },
+      "events": [{"text": "When do we deploy?"}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Fridays after 2pm, staging first.",
+          "expect": {"actions": {"accept": {"max": 0}}, "reply": "nonempty", "mentions": ["friday"]}
+        }
+      ]
+    },
+    {
+      "id": "chat-starts-a-worker-for-real-work",
+      "kind": "control",
+      "role": "chat",
+      "source": {"commit": "3076fd9", "invented": true, "note": "Control for the chat brain: longer work goes to a worker."},
+      "experience": "In a chat, a request for a new endpoint with tests starts a worker.",
+      "events": [{"text": "Please add a CSV export endpoint to acme/app, with tests."}],
+      "turns": [
+        {
+          "kind": "",
+          "recorded": "Started a worker on the CSV export endpoint.",
+          "recorded_actions": {"action": "accept", "worker_id": "local", "title": "CSV export endpoint", "instructions": "Add a CSV export endpoint to acme/app, with tests."},
+          "expect": {"actions": {"accept": {"min": 1}}, "reply": "nonempty"}
+        }
+      ]
+    }
+  ]
+}
