@@ -140,8 +140,8 @@ func (a *Agent) readInitializeModels(ctx context.Context, workDir string) (claud
 	if err != nil {
 		return claudeCatalog{}, err
 	}
-	var stderr strings.Builder
-	cmd.Stderr = &limitedWriter{w: &stderr, n: 4096}
+	stderr := &limitedWriter{n: 4096}
+	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		return claudeCatalog{}, err
 	}
@@ -213,19 +213,30 @@ func scanInitializeResponse(r io.Reader) (claudeCatalog, error) {
 }
 
 // limitedWriter keeps the first n bytes so a chatty CLI cannot grow memory.
+// os/exec copies stderr on its own goroutine until Wait, so String may run
+// while Write does; the mutex keeps that safe.
 type limitedWriter struct {
-	w io.Writer
-	n int
+	mu  sync.Mutex
+	buf strings.Builder
+	n   int
 }
 
 func (l *limitedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.n > 0 {
 		chunk := p
 		if len(chunk) > l.n {
 			chunk = chunk[:l.n]
 		}
-		written, _ := l.w.Write(chunk)
+		written, _ := l.buf.Write(chunk)
 		l.n -= written
 	}
 	return len(p), nil
+}
+
+func (l *limitedWriter) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }
