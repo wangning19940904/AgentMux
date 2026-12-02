@@ -43,6 +43,11 @@ func TestReplayScannerListsAndReadsTranscripts(t *testing.T) {
 		ReplayRecord{Type: ReplayRecordMessage, Timestamp: start.Add(2 * time.Second), Message: msg(Message{Role: "tool", ToolCallID: "t1:call", ToolOutput: "ok", ToolStatus: "completed"})},
 		ReplayRecord{Type: ReplayRecordMessage, Timestamp: start.Add(3 * time.Second), Message: msg(Message{Role: "assistant", Content: "All tests pass."})},
 	)
+	// LastActiveAt starts from the file's mtime, so pin it below the records'
+	// times; otherwise the result depends on when the test runs.
+	if err := os.Chtimes(path, start, start); err != nil {
+		t.Fatal(err)
+	}
 
 	svc := New()
 	items, err := svc.List(context.Background(), ReplayProvider, "")
