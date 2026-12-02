@@ -1,0 +1,7 @@
+{"replay":"header","version":1,"scenario":"error","description":"Starts answering, then the agent process fails mid-turn."}
+{"replay":"turn","prompt":"Refactor the store package."}
+{"after_ms":200,"type":"thinking","item_id":"reasoning-1","text":"Reading the store package first."}
+{"after_ms":250,"type":"tool_use","item_id":"call-ls","tool_call_id":"call-ls","tool_name":"Bash","tool_input":"ls store","status":"in_progress"}
+{"after_ms":150,"type":"tool_use","item_id":"call-ls","tool_call_id":"call-ls","tool_name":"Bash","status":"completed","tool_result":"limit.go\nlimit_test.go\nstore.go"}
+{"after_ms":200,"type":"output","item_id":"msg-1","delta":"The store package has three files. I'll start with"}
+{"after_ms":400,"type":"error","error":"agent process exited unexpectedly: stream disconnected before completion"}
