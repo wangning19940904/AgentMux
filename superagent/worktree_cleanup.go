@@ -15,6 +15,7 @@ import (
 // removed, as long as nothing in it would be lost: it is on a branch and has
 // no uncommitted work. The branch stays in the repository, and a later turn
 // checks it out in work/ again. A worktree with uncommitted work is kept.
+// The repository's agentmux.json teardown runs first when it is approved.
 const (
 	worktreeSweepInterval = time.Hour
 	// quietWorktreeAge is how long a ready or failed Ticket keeps its
@@ -57,7 +58,7 @@ func (s *Service) sweepTicketWorktrees(ctx context.Context) {
 		if work == "" {
 			continue
 		}
-		removal, err := workspace.RemoveCleanWorktree(ctx, work, now)
+		removal, err := workspace.RemoveCleanWorktreeWith(ctx, work, now, workspace.RemovalOptions{Teardown: s.worktreeCommands})
 		switch {
 		case removal.Removed:
 			removed++
@@ -65,6 +66,10 @@ func (s *Service) sweepTicketWorktrees(ctx context.Context) {
 				"repository", removal.Note.Repository, "branch", removal.Note.Branch)
 			if err != nil {
 				s.log.Warn("record a removed worktree", "ticket", ticket.ID, "err", err)
+			}
+			if teardown := removal.Note.Teardown; teardown != nil && teardown.Status != workspace.CommandsOK {
+				s.log.Warn("a finished ticket's worktree teardown", "ticket", ticket.ID, "dir", work,
+					"status", teardown.Status, "note", teardown.Note)
 			}
 		case err != nil:
 			if ctx.Err() == nil {

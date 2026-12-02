@@ -25,6 +25,9 @@ type RemovedWorktree struct {
 	Branch     string    `json:"branch"`
 	Commit     string    `json:"commit"`
 	RemovedAt  time.Time `json:"removed_at"`
+	// Teardown is what the project file's teardown commands did, when it
+	// has any.
+	Teardown *ProjectCommandRecord `json:"teardown,omitempty"`
 }
 
 // WorktreeRemoval is what RemoveCleanWorktree did. Kept says why the worktree
@@ -33,6 +36,16 @@ type WorktreeRemoval struct {
 	Removed bool
 	Kept    string
 	Note    RemovedWorktree
+}
+
+// RemovalOptions are what RemoveCleanWorktreeWith does besides removing.
+type RemovalOptions struct {
+	// Teardown, when set, runs the teardown commands of the repository's
+	// project file, as approved there, before the worktree goes. The file is
+	// read from the repository's base checkout. A teardown that is not
+	// approved does not run, and one that fails does not keep the worktree:
+	// the note records either.
+	Teardown CommandApprovals
 }
 
 // RemoveCleanWorktree removes the linked git worktree at path when nothing in
@@ -44,69 +57,47 @@ type WorktreeRemoval struct {
 //
 // Callers make sure no turn is running in the worktree.
 func RemoveCleanWorktree(ctx context.Context, path string, now time.Time) (WorktreeRemoval, error) {
+	return RemoveCleanWorktreeWith(ctx, path, now, RemovalOptions{})
+}
+
+// RemoveCleanWorktreeWith is RemoveCleanWorktree with the project file's
+// teardown.
+func RemoveCleanWorktreeWith(ctx context.Context, path string, now time.Time, opts RemovalOptions) (WorktreeRemoval, error) {
 	path = filepath.Clean(path)
-	kept := func(format string, args ...any) (WorktreeRemoval, error) {
-		return WorktreeRemoval{Kept: fmt.Sprintf(format, args...)}, nil
+	state, kept, err := inspectWorktree(ctx, path)
+	if err != nil || kept != "" {
+		return WorktreeRemoval{Kept: kept}, err
 	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return kept("there is no directory")
-	}
-	if err != nil {
-		return WorktreeRemoval{}, err
-	}
-	if !info.IsDir() {
-		return kept("it is a link or a file, not a directory of its own")
-	}
-	if !isGitWorktree(ctx, path) {
-		return kept("it is not the top of a git worktree")
-	}
-	common, err := gitCommonDir(ctx, path)
-	if err != nil {
-		return WorktreeRemoval{}, err
-	}
-	own, err := gitOutput(ctx, path, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return WorktreeRemoval{}, fmt.Errorf("find the worktree's git directory: %s", own)
-	}
-	if samePath(own, common) {
-		return kept("it is a repository of its own, not a worktree of another")
-	}
-	branch, err := gitOutput(ctx, path, "symbolic-ref", "--short", "-q", "HEAD")
-	if err != nil || branch == "" {
-		return kept("it is not on a branch, so its commits would have no name")
-	}
-	commit, err := gitOutput(ctx, path, "rev-parse", "HEAD")
-	if err != nil {
-		return kept("its branch has no commit")
-	}
-	status, err := exec.CommandContext(ctx, "git", "-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=all").Output()
-	if err != nil {
-		return WorktreeRemoval{}, fmt.Errorf("read the worktree's status: %w", err)
-	}
-	managedSkills := managedSkillTargets(path)
-	var scaffolding []string
-	for _, entry := range strings.Split(string(status), "\x00") {
-		if entry == "" {
-			continue
+	var teardown *ProjectCommandRecord
+	if opts.Teardown != nil {
+		if checkout := baseCheckoutOf(ctx, path, state.common); checkout != "" {
+			record, found := projectCommandRun{
+				kind: ProjectTeardown, repository: state.common, checkout: checkout,
+				worktree: path, branch: state.branch, approvals: opts.Teardown,
+			}.run(ctx)
+			if found {
+				teardown = &record
+				// The teardown may have left files of its own; look again.
+				if state, kept, err = inspectWorktree(ctx, path); err != nil || kept != "" {
+					if kept != "" {
+						kept = "after its teardown, " + kept
+					}
+					return WorktreeRemoval{Kept: kept}, err
+				}
+			}
 		}
-		rel, untracked := strings.CutPrefix(entry, "?? ")
-		if !untracked || !isScaffolding(path, rel, managedSkills) {
-			return kept("it has work that is not committed")
-		}
-		scaffolding = append(scaffolding, rel)
 	}
 	// git removes a worktree only when it is clean, so what AgentMux wrote
 	// goes first. If git still refuses, the next turn writes it again.
-	for _, rel := range scaffolding {
+	for _, rel := range state.scaffolding {
 		if err := os.Remove(filepath.Join(path, rel)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return WorktreeRemoval{}, err
 		}
 	}
-	if output, err := gitOutput(ctx, common, "worktree", "remove", path); err != nil {
-		return kept("git would not remove it: %s", output)
+	if output, err := gitOutput(ctx, state.common, "worktree", "remove", path); err != nil {
+		return WorktreeRemoval{Kept: "git would not remove it: " + output}, nil
 	}
-	note := RemovedWorktree{Repository: common, Branch: branch, Commit: commit, RemovedAt: now.UTC()}
+	note := RemovedWorktree{Repository: state.common, Branch: state.branch, Commit: state.commit, RemovedAt: now.UTC(), Teardown: teardown}
 	removal := WorktreeRemoval{Removed: true, Note: note}
 	data, err := json.MarshalIndent(note, "", "  ")
 	if err == nil {
@@ -116,6 +107,72 @@ func RemoveCleanWorktree(ctx context.Context, path string, now time.Time) (Workt
 		return removal, fmt.Errorf("record the removed worktree: %w", err)
 	}
 	return removal, nil
+}
+
+// cleanWorktree is a worktree inspectWorktree found removable.
+type cleanWorktree struct {
+	common, branch, commit string
+	// scaffolding are the untracked files InitializeWorkspace wrote.
+	scaffolding []string
+}
+
+// CheckCleanWorktree says why RemoveCleanWorktree would keep the worktree at
+// path, or "" when it would remove it. It changes nothing.
+func CheckCleanWorktree(ctx context.Context, path string) (kept string, err error) {
+	_, kept, err = inspectWorktree(ctx, filepath.Clean(path))
+	return kept, err
+}
+
+// inspectWorktree decides whether the worktree at path can go without losing
+// anything, and says why not when it cannot.
+func inspectWorktree(ctx context.Context, path string) (cleanWorktree, string, error) {
+	var state cleanWorktree
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return state, "there is no directory", nil
+	}
+	if err != nil {
+		return state, "", err
+	}
+	if !info.IsDir() {
+		return state, "it is a link or a file, not a directory of its own", nil
+	}
+	if !isGitWorktree(ctx, path) {
+		return state, "it is not the top of a git worktree", nil
+	}
+	if state.common, err = gitCommonDir(ctx, path); err != nil {
+		return state, "", err
+	}
+	own, err := gitOutput(ctx, path, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return state, "", fmt.Errorf("find the worktree's git directory: %s", own)
+	}
+	if samePath(own, state.common) {
+		return state, "it is a repository of its own, not a worktree of another", nil
+	}
+	state.branch, err = gitOutput(ctx, path, "symbolic-ref", "--short", "-q", "HEAD")
+	if err != nil || state.branch == "" {
+		return state, "it is not on a branch, so its commits would have no name", nil
+	}
+	if state.commit, err = gitOutput(ctx, path, "rev-parse", "HEAD"); err != nil {
+		return state, "its branch has no commit", nil
+	}
+	status, err := exec.CommandContext(ctx, "git", "-C", path, "status", "--porcelain=v1", "-z", "--untracked-files=all").Output()
+	if err != nil {
+		return state, "", fmt.Errorf("read the worktree's status: %w", err)
+	}
+	managedSkills := managedSkillTargets(path)
+	for _, entry := range strings.Split(string(status), "\x00") {
+		if entry == "" {
+			continue
+		}
+		rel, untracked := strings.CutPrefix(entry, "?? ")
+		if !untracked || !isScaffolding(path, rel, managedSkills) {
+			return state, "it has work that is not committed", nil
+		}
+		state.scaffolding = append(state.scaffolding, rel)
+	}
+	return state, "", nil
 }
 
 // ReadRemovedWorktree returns the note RemoveCleanWorktree left for path.

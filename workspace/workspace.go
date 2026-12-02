@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +30,11 @@ const initVersion = 1
 type Initializer struct {
 	SkillRoots []string
 	Skills     core.SkillManager
+	// Approvals says which project file commands an administrator approved.
+	// Without it no setup command runs.
+	Approvals CommandApprovals
+	// Log, when set, receives what the project file's setup did.
+	Log        *slog.Logger
 	worktreeMu sync.Mutex
 }
 
@@ -93,14 +99,15 @@ func (i *Initializer) InitializeWorkspace(ctx context.Context, opts core.Workspa
 			}
 			res.Warnings = append(res.Warnings, "worktree mode is enabled; a dedicated worktree will be created when the first conversation starts")
 		} else {
-			created := false
-			workDir, res.WorktreeBranch, created, err = i.ensureConversationWorktree(ctx, baseWorkDir, opts)
+			worktree, err := i.ensureConversationWorktree(ctx, baseWorkDir, opts)
 			if err != nil {
 				return nil, err
 			}
+			workDir, res.WorktreeBranch = worktree.workDir, worktree.branch
 			res.WorkDir = workDir
-			if created {
+			if worktree.created {
 				res.Created = append(res.Created, workDir)
+				i.runSetup(ctx, worktree, res)
 			}
 		}
 	}
@@ -367,6 +374,20 @@ func normalizeWorkspaceMode(raw string) string {
 
 var worktreeSlugUnsafe = regexp.MustCompile(`[^a-z0-9]+`)
 
+// conversationWorktreeRootSuffix names the directory beside a repository
+// that holds its conversation worktrees: <repo>.agentmux-worktrees/<slug>.
+const conversationWorktreeRootSuffix = ".agentmux-worktrees"
+
+// conversationWorktree is the worktree ensureConversationWorktree found or
+// made for a conversation.
+type conversationWorktree struct {
+	workDir  string // where the agent works: top, or the same subdirectory of it as the base work dir
+	top      string // the top of the worktree
+	checkout string // the base checkout it was made from
+	branch   string
+	created  bool // made now, or brought back after it was removed
+}
+
 // ensureConversationWorktree returns a deterministic git worktree for one
 // durable conversation. The lock prevents duplicate branch/path creation by
 // concurrent first messages in this process; git itself remains the final
@@ -375,13 +396,13 @@ func (i *Initializer) ensureConversationWorktree(
 	ctx context.Context,
 	baseWorkDir string,
 	opts core.WorkspaceInitOptions,
-) (workDir, branch string, created bool, err error) {
+) (result conversationWorktree, err error) {
 	i.worktreeMu.Lock()
 	defer i.worktreeMu.Unlock()
 
 	repoRoot, err := gitRepositoryRoot(ctx, baseWorkDir)
 	if err != nil {
-		return "", "", false, fmt.Errorf("worktree workspace: %w", err)
+		return conversationWorktree{}, fmt.Errorf("worktree workspace: %w", err)
 	}
 	containedBase := baseWorkDir
 	// macOS exposes /var as a symlink to /private/var while git reports the
@@ -392,16 +413,16 @@ func (i *Initializer) ensureConversationWorktree(
 	}
 	rel, err := filepath.Rel(repoRoot, containedBase)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", "", false, fmt.Errorf("worktree workspace: working directory %q is outside repository %q", baseWorkDir, repoRoot)
+		return conversationWorktree{}, fmt.Errorf("worktree workspace: working directory %q is outside repository %q", baseWorkDir, repoRoot)
 	}
 
 	slug := conversationWorktreeSlug(opts)
-	branch = "agentmux/" + slug
-	worktreeRoot := repoRoot + ".agentmux-worktrees"
+	branch := "agentmux/" + slug
+	worktreeRoot := repoRoot + conversationWorktreeRootSuffix
 	worktreePath := filepath.Join(worktreeRoot, slug)
 	if custom := strings.TrimSpace(opts.WorktreePath); custom != "" {
 		if !filepath.IsAbs(custom) {
-			return "", "", false, fmt.Errorf("worktree workspace: worktree path %q is not absolute", custom)
+			return conversationWorktree{}, fmt.Errorf("worktree workspace: worktree path %q is not absolute", custom)
 		}
 		worktreePath = filepath.Clean(custom)
 		worktreeRoot = filepath.Dir(worktreePath)
@@ -410,21 +431,22 @@ func (i *Initializer) ensureConversationWorktree(
 	if rel != "." {
 		resolvedWorkDir = filepath.Join(worktreePath, rel)
 	}
+	result = conversationWorktree{workDir: resolvedWorkDir, top: worktreePath, checkout: repoRoot, branch: branch}
 
 	if info, statErr := os.Stat(worktreePath); statErr == nil {
 		if !info.IsDir() || !isGitWorktree(ctx, worktreePath) {
-			return "", "", false, fmt.Errorf("worktree workspace target %q exists but is not a git worktree", worktreePath)
+			return conversationWorktree{}, fmt.Errorf("worktree workspace target %q exists but is not a git worktree", worktreePath)
 		}
 		if err := ensurePlainDir(resolvedWorkDir); err != nil {
-			return "", "", false, err
+			return conversationWorktree{}, err
 		}
-		return resolvedWorkDir, branch, false, nil
+		return result, nil
 	} else if !os.IsNotExist(statErr) {
-		return "", "", false, statErr
+		return conversationWorktree{}, statErr
 	}
 
 	if err := os.MkdirAll(worktreeRoot, 0o755); err != nil {
-		return "", "", false, fmt.Errorf("create worktree root: %w", err)
+		return conversationWorktree{}, fmt.Errorf("create worktree root: %w", err)
 	}
 	// A worktree removed after its work finished comes back on the branch it
 	// was on, which may not be the one it started on.
@@ -435,19 +457,20 @@ func (i *Initializer) ensureConversationWorktree(
 	}()
 	if restored, ok := restoreRemovedWorktree(ctx, repoRoot, worktreePath); ok {
 		if err := ensurePlainDir(resolvedWorkDir); err != nil {
-			return "", "", false, err
+			return conversationWorktree{}, err
 		}
-		return resolvedWorkDir, restored, true, nil
+		result.branch, result.created = restored, true
+		return result, nil
 	}
 	baseRef := strings.TrimSpace(opts.WorktreeBaseRef)
 	if baseRef == "" {
 		baseRef = "HEAD"
 	}
 	if strings.HasPrefix(baseRef, "-") || len(baseRef) > 255 || strings.IndexFunc(baseRef, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
-		return "", "", false, fmt.Errorf("worktree base ref %q is invalid", baseRef)
+		return conversationWorktree{}, fmt.Errorf("worktree base ref %q is invalid", baseRef)
 	}
 	if output, verifyErr := gitOutput(ctx, repoRoot, "rev-parse", "--verify", baseRef+"^{commit}"); verifyErr != nil {
-		return "", "", false, fmt.Errorf("worktree base ref %q is invalid: %s", baseRef, output)
+		return conversationWorktree{}, fmt.Errorf("worktree base ref %q is invalid: %s", baseRef, output)
 	}
 
 	args := []string{"worktree", "add"}
@@ -460,13 +483,14 @@ func (i *Initializer) ensureConversationWorktree(
 		// Another daemon may have won the exact same deterministic creation.
 		// Re-probe the path before surfacing the git error.
 		if !isGitWorktree(ctx, worktreePath) {
-			return "", "", false, fmt.Errorf("create conversation worktree: %s", output)
+			return conversationWorktree{}, fmt.Errorf("create conversation worktree: %s", output)
 		}
 	}
 	if err := ensurePlainDir(resolvedWorkDir); err != nil {
-		return "", "", false, err
+		return conversationWorktree{}, err
 	}
-	return resolvedWorkDir, branch, true, nil
+	result.created = true
+	return result, nil
 }
 
 func conversationWorktreeSlug(opts core.WorkspaceInitOptions) string {

@@ -75,4 +75,8 @@ var publicRouteManifest = []PublicRouteSpec{
 	{http.MethodPost, "/api/v1/devices/passive", RouteBeta},
 	{http.MethodPost, "/api/v1/link/passive", RouteBeta},
 	{http.MethodDelete, "/api/v1/link/passive", RouteBeta},
+	{http.MethodGet, "/api/v1/worktree-commands", RouteBeta},
+	{http.MethodPost, "/api/v1/worktree-commands/approve", RouteBeta},
+	{http.MethodDelete, "/api/v1/worktree-commands", RouteBeta},
+	{http.MethodGet, "/api/v1/worktree-commands/runs", RouteBeta},
 }

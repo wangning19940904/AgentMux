@@ -47,6 +47,7 @@ func rootCmd() *cobra.Command {
 	root.AddCommand(askCmd())
 	root.AddCommand(historyCmd())
 	root.AddCommand(accountsCmd())
+	root.AddCommand(worktreesCmd())
 	root.AddCommand(joinCmd())
 	root.AddCommand(leaveCmd())
 	root.AddCommand(machineUIDCmd())

@@ -45,6 +45,8 @@ tags:
     description: A Ticket's worker starting and reading helpers, and asking its brain questions (beta)
   - name: link
     description: Passive hub link, where the hub dials a node that listens (beta)
+  - name: worktrees
+    description: Approvals of the setup and teardown commands a repository's agentmux.json runs in its worktrees (beta)
 
 paths:
   /api/v1/event-sources:
@@ -1727,6 +1729,142 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /api/v1/worktree-commands:
+    get:
+      tags: [worktrees]
+      operationId: listWorktreeCommandApprovals
+      summary: List approved worktree commands, and a checkout's agentmux.json
+      description: >
+        Lists the approvals of agentmux.json commands. With `repository` (a
+        path inside a checkout) it lists that repository's approvals and the
+        commands of the checkout's agentmux.json, each with whether it is
+        approved as written now. Administrators only.
+      x-stability: beta
+      parameters:
+        - name: repository
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Approvals
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approvals]
+                properties:
+                  approvals:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorktreeCommandApproval" }
+                  project_file: { $ref: "#/components/schemas/WorktreeProjectFile" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      tags: [worktrees]
+      operationId: revokeWorktreeCommandApproval
+      summary: Forget an approved worktree command
+      x-stability: beta
+      parameters:
+        - name: repository
+          in: query
+          required: true
+          schema: { type: string }
+        - name: sha256
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/OK"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/worktree-commands/approve:
+    post:
+      tags: [worktrees]
+      operationId: approveWorktreeCommands
+      summary: Approve exact agentmux.json commands for a repository
+      description: >
+        Records an approval of each command's exact text for the repository
+        `repository` is in. A command of the repository's agentmux.json runs
+        in its worktrees (as this daemon's OS user) only while its text is
+        approved; any change to the text needs a new approval. Only this
+        endpoint and the CLI record approvals. Administrators only.
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repository, commands]
+              properties:
+                repository: { type: string, description: "A path inside the repository's checkout" }
+                commands:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          description: The approvals recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approvals]
+                properties:
+                  approvals:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorktreeCommandApproval" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/worktree-commands/runs:
+    get:
+      tags: [worktrees]
+      operationId: getWorktreeCommandRuns
+      summary: What a worktree's setup and teardown commands did
+      description: >
+        The record of the setup that ran when the worktree was created, and,
+        once the worktree was removed, the restore note with its teardown
+        record. Output is the end of what each command wrote. Administrators
+        only.
+      x-stability: beta
+      parameters:
+        - name: worktree
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The records found
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [worktree]
+                properties:
+                  worktree: { type: string }
+                  setup: { $ref: "#/components/schemas/WorktreeCommandRecord" }
+                  removed:
+                    type: object
+                    properties:
+                      repository: { type: string }
+                      branch: { type: string }
+                      commit: { type: string }
+                      removed_at: { type: string, format: date-time }
+                      teardown: { $ref: "#/components/schemas/WorktreeCommandRecord" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
 components:
   parameters:
     TurnClassHeader:
@@ -2551,3 +2689,59 @@ components:
         tier: { $ref: "#/components/schemas/CostTier" }
         approved_by: { type: string }
         at: { type: string, format: date-time }
+
+    WorktreeCommandApproval:
+      type: object
+      required: [repository, sha256, command, approved_by, approved_at]
+      properties:
+        repository: { type: string, description: "The repository's shared git directory" }
+        sha256: { type: string, description: "SHA-256 of the exact command text" }
+        command: { type: string }
+        approved_by: { type: string }
+        approved_at: { type: string, format: date-time }
+
+    WorktreeProjectFile:
+      type: object
+      required: [checkout, repository, found, commands]
+      properties:
+        checkout: { type: string }
+        repository: { type: string }
+        found: { type: boolean }
+        error: { type: string, description: "Why agentmux.json cannot be read" }
+        commands:
+          type: array
+          items:
+            type: object
+            required: [kind, command, sha256, approved]
+            properties:
+              kind: { type: string, enum: [setup, teardown] }
+              command: { type: string }
+              sha256: { type: string }
+              approved: { type: boolean }
+
+    WorktreeCommandRecord:
+      type: object
+      required: [kind, repository, project_file, worktree, status, started_at, finished_at]
+      properties:
+        kind: { type: string, enum: [setup, teardown] }
+        repository: { type: string }
+        project_file: { type: string }
+        worktree: { type: string }
+        status: { type: string, enum: [ok, not_approved, failed, timed_out, invalid_file] }
+        note: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        steps:
+          type: array
+          items:
+            type: object
+            required: [command, sha256, approved, status]
+            properties:
+              command: { type: string }
+              sha256: { type: string }
+              approved: { type: boolean }
+              status: { type: string, enum: [ok, not_approved, failed, timed_out, not_run] }
+              exit_code: { type: integer }
+              output: { type: string }
+              error: { type: string }
+              duration_ms: { type: integer }

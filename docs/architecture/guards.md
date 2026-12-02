@@ -141,6 +141,22 @@ of these files from another `server/` file on its way out, or fixes a bug in
 place where the fix cannot wait for the move. Say which in the PR. Otherwise
 the ceilings only go down.
 
+## Worktree command approvals
+
+`worktree_approvals_test.go`, no list.
+
+An approval of a repository's `agentmux.json` command lets a file in that
+repository run a command as the daemon's OS user
+([worktree-project-file.md](../worktree-project-file.md)). Only an
+administrator may record one, so only `cmd/amux` (the CLI) and `server` (the
+administrator API) may call `ApproveWorktreeCommand`; `store` defines it. A
+call from any other production package fails the test. Everything else reads
+approvals through `workspace.CommandApprovals`, which has no write.
+
+**When widening it is legitimate.** Never for a package an agent reaches: the
+MCP server, tools, the super agent, chat commands. A new administrator-only
+surface (a desktop settings page backed by `server`) needs no change.
+
 ## Merging work from parallel branches
 
 The lists are where parallel work meets. Two branches that each add an uplink
