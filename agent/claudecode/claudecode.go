@@ -46,6 +46,7 @@ func init() {
 			a.env = env
 		}
 		a.healthCheck, _ = cfg[core.AgentConfigHealthCheck].(bool)
+		a.permissionRelay = permissionRelayRequested(cfg, a.env)
 		return a, nil
 	})
 }
@@ -62,6 +63,9 @@ type Agent struct {
 	env                       map[string]string
 	// healthCheck runs a throwaway turn: no tools, one turn, no transcript.
 	healthCheck bool
+	// permissionRelay asks AgentMux before tool calls Claude would prompt
+	// for, when the installed claude supports it (relay_version.go).
+	permissionRelay bool
 }
 
 // Name returns the registered name.
@@ -69,14 +73,21 @@ func (a *Agent) Name() string { return "claudecode" }
 
 // StartSession spawns a new Claude Code session in workDir.
 func (a *Agent) StartSession(ctx context.Context, workDir string) (core.AgentSession, error) {
-	return newSession(a.withModelCatalog(ctx, workDir), workDir)
+	return a.StartSessionResume(ctx, workDir, "")
 }
 
 // StartSessionResume spawns a session that resumes the given claude-native
 // session id, restoring prior context. Empty resumeID behaves like
 // StartSession. Implements core.ResumableAgent.
 func (a *Agent) StartSessionResume(ctx context.Context, workDir, resumeID string) (core.AgentSession, error) {
-	return newSessionResume(a.withModelCatalog(ctx, workDir), workDir, resumeID)
+	s, err := newSessionResume(a.withModelCatalog(ctx, workDir), workDir, resumeID)
+	if err != nil {
+		return nil, err
+	}
+	if a.permissionRelay && !a.healthCheck && a.relaySupported(ctx).ok {
+		return newRelaySession(s), nil
+	}
+	return s, nil
 }
 
 // sessionCatalogTimeout bounds how long starting a session waits for the

@@ -51,7 +51,7 @@ func (e *Engine) resolveGuardInteraction(ctx context.Context, session AgentSessi
 		return false
 	}
 	var resolveErr error
-	if interactive, ok := session.(InteractiveAgentSession); ok {
+	if interactive, ok := session.(InteractionResolver); ok {
 		value := "decline"
 		if allow {
 			value = "accept"

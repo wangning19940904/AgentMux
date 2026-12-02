@@ -32,7 +32,7 @@ echo '{"type":"result","subtype":"success","result":"ok","session_id":"s1"}'
 	return envFile
 }
 
-func runTurn(t *testing.T, ctx context.Context, envFile string) string {
+func runMCPEnvTurn(t *testing.T, ctx context.Context, envFile string) string {
 	t.Helper()
 	_ = os.Remove(envFile)
 	agent, err := core.CreateAgent("claudecode", map[string]any{
@@ -72,10 +72,10 @@ func TestTicketTurnGivesClaudeItsMCPToken(t *testing.T) {
 	server := core.MCPServer{Name: "agentmux", Transport: "http", URL: "http://127.0.0.1:1/mcp", BearerTokenEnv: "AGENTMUX_MCP_TOKEN", Enabled: true}
 	ticket := core.WithTurnMCPServers(context.Background(), core.TurnMCPServer{Server: server, Token: "amd1..tkt_1.secret"})
 
-	if got := runTurn(t, ticket, envFile); got != "amd1..tkt_1.secret|yes" {
+	if got := runMCPEnvTurn(t, ticket, envFile); got != "amd1..tkt_1.secret|yes" {
 		t.Fatalf("Ticket turn environment = %q", got)
 	}
-	if got := runTurn(t, context.Background(), envFile); got != "agent-own|yes" || strings.Contains(got, "tkt_1") {
+	if got := runMCPEnvTurn(t, context.Background(), envFile); got != "agent-own|yes" || strings.Contains(got, "tkt_1") {
 		t.Fatalf("another turn's environment = %q", got)
 	}
 }
