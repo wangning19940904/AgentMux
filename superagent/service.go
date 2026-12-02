@@ -227,6 +227,9 @@ type Service struct {
 	scopes      FeishuScopeChecker
 	slackScopes SlackScopeChecker
 	mailbox     Mailbox
+	// ticketTokens holds each Ticket's dispatch token by Ticket id, in memory
+	// only (ticket_mcp.go).
+	ticketTokens sync.Map
 	// healthRecords and placement decide where new Tickets run; see
 	// placement.go.
 	healthRecords LocalHealth
@@ -1611,7 +1614,7 @@ func (s *Service) runTicket(runCtx, ctx context.Context, agent core.SuperAgent, 
 	}
 	s.appendTicketLog(ticket, ticketInputsFile, input)
 	startedAt := s.now().UTC()
-	answer, runErr := s.workers.Run(runCtx, ticket.Worker, ticket.ConversationID, input, RunOptions{
+	answer, runErr := s.workers.Run(s.withTicketMCP(runCtx, ticket), ticket.Worker, ticket.ConversationID, input, RunOptions{
 		Dir: placement.ConversationDir, BaseRef: s.baseCommit(ctx, ticket), Progress: s.progressRecorder(ticket),
 		Detach: ctx,
 		Started: func(turn core.SuperAgentTicketTurn) {
@@ -1784,6 +1787,7 @@ func (s *Service) stopTicket(ctx context.Context, id, reason string) error {
 	now := s.now().UTC()
 	ticket.Status = core.SuperAgentTicketStopped
 	ticket.StopReason = reason
+	s.ticketTokens.Delete(id)
 	ticket.Turn = nil
 	ticket.Inputs = nil
 	ticket.FinishedAt, ticket.UpdatedAt = now, now

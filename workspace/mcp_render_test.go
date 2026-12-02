@@ -9,8 +9,9 @@ import (
 	"github.com/wangning19940904/AgentMux/core"
 )
 
-// An http server whose token is in the agent's environment is rendered so
-// that each CLI reads the variable; the file never holds a token.
+// An http server whose token a turn holds is rendered so that Claude Code
+// reads the variable and Codex names no token at all (its thread config
+// carries the header); the file never holds a token.
 func TestMCPConfigReadsTheBearerTokenFromTheEnvironment(t *testing.T) {
 	definition := core.MCPServer{
 		Name: "agentmux", Transport: "http", URL: "http://127.0.0.1:8765/mcp/v1/agentmux",
@@ -45,7 +46,7 @@ func TestMCPConfigReadsTheBearerTokenFromTheEnvironment(t *testing.T) {
 	if _, err := toml.Decode(string(data), &codex); err != nil {
 		t.Fatal(err)
 	}
-	if got := codex.MCPServers["agentmux"]; got["url"] != definition.URL || got["bearer_token_env_var"] != "AGENTMUX_MCP_TOKEN" || len(got) != 2 {
+	if got := codex.MCPServers["agentmux"]; got["url"] != definition.URL || len(got) != 1 {
 		t.Fatalf("codex entry = %v", got)
 	}
 

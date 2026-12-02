@@ -228,6 +228,7 @@ func (s *Service) offerDispatch(agent core.SuperAgent, ticket *core.SuperAgentTi
 	}
 	token := strings.Join([]string{dispatchTokenPrefix, home, ticket.ID, base64.RawURLEncoding.EncodeToString(secret)}, ".")
 	ticket.DispatchKey = dispatchKey(token)
+	s.ticketTokens.Store(ticket.ID, token)
 	if asks {
 		ticket.Inputs[0] += "\n\n" + workerAskBrief(*ticket, host, token)
 	}

@@ -131,25 +131,38 @@ The daemon registers the server as a built-in entry of the MCP registry, named
 
 It is listed with the stored servers and cannot be stored over or deleted. Like
 any MCP server, an Agent gets it only when its `mcp_servers` names it; nothing
-selects it by default. The managed config AgentMux writes then reads the token
-from the agent's environment and never holds it:
+selects it by default. Auto workers select no MCP servers, so they do not get
+it either: their Agents are generated, and selecting a server would make
+AgentMux write a managed `.mcp.json` into a project that may hold its own,
+which fails workspace setup. A roster worker opts in through its Agent.
 
-- Claude Code (`.mcp.json`): `"type": "http"` with
-  `"headers": {"Authorization": "Bearer ${AGENTMUX_MCP_TOKEN:-}"}`.
-- Codex (`.codex/config.toml`): `url` with
-  `bearer_token_env_var = "AGENTMUX_MCP_TOKEN"`.
+### The Ticket's token reaches the worker
 
-When the variable is unset or the daemon does not answer, only that MCP server
-fails to start; the turn runs without it.
+The daemon keeps each Ticket's token in memory from the moment it makes it
+(the store keeps only its hash). Each turn of that Ticket on an Agent of this
+machine that selects `agentmux` carries the token to the agent's MCP client;
+no file ever holds it:
 
-**Phase 1 does not yet put the Ticket's token into the worker's environment.**
-Claude Code starts a process per turn and needs a per-turn environment
-variable from its adapter; Codex shares one app-server across conversations
-and needs a per-thread header instead. Until those land, a worker reaches the
-tools only when its environment already has `AGENTMUX_MCP_TOKEN`; the worker
-CLIs remain the way workers act.
+- Claude Code (one process per turn): the process gets `AGENTMUX_MCP_TOKEN`
+  in its environment, overriding any value in the Agent's own environment.
+  The managed `.mcp.json` has `"type": "http"` with
+  `"headers": {"Authorization": "Bearer ${AGENTMUX_MCP_TOKEN:-}"}`, which
+  Claude Code loads in `--print` mode without asking (seen with 2.1.330).
+- Codex (one app-server shared by every thread of a configuration): the
+  Ticket's thread is started with configuration overrides
+  `mcp_servers.agentmux.url` and
+  `mcp_servers.agentmux.http_headers = {Authorization = "Bearer <token>"}`.
+  These define the server for that thread alone, so it reaches a worker in a
+  project Codex does not trust, which ignores `.codex/config.toml` (seen with
+  0.172.0). The managed `.codex/config.toml` has only the `url`: Codex merges
+  the overrides into the file's entry, and a `bearer_token_env_var` there
+  would fail the server whenever the shared app-server's environment lacks
+  the variable, header or not.
 
-Codex (seen with 0.172.0) also ignores a project's `.codex/config.toml` until
-that project is trusted ("Untrusted project-local configuration is disabled"),
-which holds for every managed MCP server, not only this one. A Codex worker in
-an untrusted directory gets no managed MCP servers from the file.
+Other turns get nothing: the router, helpers (which have no token), workers on
+other machines (the server is on this machine's loopback address) and
+conversations outside Tickets. After a daemon restart the tokens are gone, so
+a Ticket's later turns, and a Codex thread resumed after it, run without the
+server; the commands in the worker's brief still work. When the token is
+missing or the daemon does not answer, only that MCP server fails to start;
+the turn runs without it.

@@ -444,10 +444,16 @@ type codexSession struct {
 	supportedServiceTiers     []string
 	supportedApprovalModes    []string
 	modelReasoningEfforts     map[string][]string
+
+	// turnMCP are the MCP servers whose tokens the turn that started this
+	// thread holds (a Ticket's AgentMux server). They go into the thread's
+	// configuration, since the app-server's environment is shared.
+	turnMCP []core.TurnMCPServer
 }
 
 func newCodexSession(ctx context.Context, agent *codexAgent, workDir, resumeID string) (*codexSession, error) {
 	s := newCodexSessionState(agent, workDir)
+	s.turnMCP = core.TurnMCPServersFrom(ctx)
 	client, err := agent.appClient(ctx, s.workDir)
 	if err != nil {
 		return nil, err
@@ -700,10 +706,39 @@ func (s *codexSession) startShared(ctx context.Context, resumeID string) error {
 
 // threadConfig overrides the user's Codex configuration for one thread.
 func (s *codexSession) threadConfig() map[string]any {
-	if !s.agent.singleAgent {
+	config := map[string]any{}
+	if s.agent.singleAgent {
+		config["features.multi_agent"] = false
+		config["features.multi_agent_v2"] = false
+	}
+	for key, value := range codexTurnMCPConfig(s.turnMCP) {
+		config[key] = value
+	}
+	if len(config) == 0 {
 		return nil
 	}
-	return map[string]any{"features.multi_agent": false, "features.multi_agent_v2": false}
+	return config
+}
+
+// codexTurnMCPConfig defines each http server of a turn for one thread, with
+// its token as a header: the url too, so the server reaches a worker whose
+// project Codex does not trust (it then ignores .codex/config.toml). The
+// managed file names no token variable for such a server: Codex merges these
+// keys into the file's entry, and a variable missing from the shared
+// app-server's environment would fail it.
+func codexTurnMCPConfig(servers []core.TurnMCPServer) map[string]any {
+	config := map[string]any{}
+	for _, turn := range servers {
+		name := strings.TrimSpace(turn.Server.Name)
+		transport := strings.ToLower(strings.TrimSpace(turn.Server.Transport))
+		if name == "" || strings.ContainsAny(name, ".\"\\") || strings.TrimSpace(turn.Server.URL) == "" || (transport != "http" && transport != "sse") {
+			continue
+		}
+		prefix := "mcp_servers." + name + "."
+		config[prefix+"url"] = turn.Server.URL
+		config[prefix+"http_headers"] = map[string]any{"Authorization": "Bearer " + turn.Token}
+	}
+	return config
 }
 
 func (s *codexSession) threadResumeParams(threadID string) map[string]any {
