@@ -238,7 +238,7 @@ func runSmoke(ctx context.Context, kind, dir string, opts SmokeOptions, model st
 }
 
 func declineSmokePermission(ctx context.Context, session core.AgentSession, ev *core.Event) {
-	if interactive, ok := session.(core.InteractiveAgentSession); ok && ev.Interaction != nil {
+	if interactive, ok := session.(core.InteractionResolver); ok && ev.Interaction != nil {
 		_ = interactive.ResolveInteraction(ctx, ev.Interaction.ID, core.AgentInteractionResponse{
 			Decision: "decline", Answers: map[string][]string{},
 		})

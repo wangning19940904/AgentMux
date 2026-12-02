@@ -80,7 +80,7 @@ func (e *Engine) dispatchAgentInteraction(ctx context.Context, event *Event, dat
 }
 
 func (e *Engine) declineAgentInteraction(ctx context.Context, sess AgentSession, event *Event) {
-	interactive, ok := sess.(InteractiveAgentSession)
+	interactive, ok := sess.(InteractionResolver)
 	if !ok || event == nil || event.Interaction == nil {
 		return
 	}
@@ -137,7 +137,7 @@ func (e *Engine) expireRemoteInteraction(ctx context.Context, rt *channelRuntime
 	if err != nil || !resolved {
 		return
 	}
-	if session, ok := active.session.(InteractiveAgentSession); ok {
+	if session, ok := active.session.(InteractionResolver); ok {
 		_ = session.ResolveInteraction(context.Background(), interaction.ID, AgentInteractionResponse{
 			Decision: "decline", Answers: map[string][]string{},
 		})
@@ -241,7 +241,7 @@ func (e *Engine) resolveRemoteInteraction(ctx context.Context, rt *channelRuntim
 	if active == nil || active.task.ID != record.TaskID {
 		return fmt.Errorf("owning task is no longer active")
 	}
-	session, ok := active.session.(InteractiveAgentSession)
+	session, ok := active.session.(InteractionResolver)
 	if !ok {
 		return fmt.Errorf("current runtime cannot resolve native interactions")
 	}

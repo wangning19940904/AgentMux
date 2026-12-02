@@ -517,13 +517,23 @@ type RichAgentSession interface {
 	SendInput(ctx context.Context, input AgentTurnInput) (<-chan *Event, error)
 }
 
-// InteractiveAgentSession is implemented by runtimes that support mutating an
-// active turn and resolving correlated native interactions.
-type InteractiveAgentSession interface {
+// InteractionResolver is implemented by runtimes that can answer a pending
+// native interaction (an approval or a question) by its id. Channel cards,
+// the local console and guards answer interactions through it. It is separate
+// from InteractiveAgentSession so a runtime that cannot steer a running turn
+// can still have its approvals answered.
+type InteractionResolver interface {
 	AgentSession
+	ResolveInteraction(ctx context.Context, interactionID string, response AgentInteractionResponse) error
+}
+
+// InteractiveAgentSession is implemented by runtimes that support mutating an
+// active turn (steering and interrupting it) and resolving correlated native
+// interactions.
+type InteractiveAgentSession interface {
+	InteractionResolver
 	Steer(ctx context.Context, text string) error
 	Interrupt(ctx context.Context) error
-	ResolveInteraction(ctx context.Context, interactionID string, response AgentInteractionResponse) error
 	ActiveTurnID() string
 }
 

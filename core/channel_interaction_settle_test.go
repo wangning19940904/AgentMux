@@ -8,15 +8,15 @@ import (
 	"testing"
 )
 
-// interactionControlStore keeps interactions in memory on top of the
+// settleControlStore keeps interactions in memory on top of the
 // delivery store's task bookkeeping.
-type interactionControlStore struct {
+type settleControlStore struct {
 	deliveryControlStore
 	imu          sync.Mutex
 	interactions map[string]*ChannelInteraction
 }
 
-func (s *interactionControlStore) ResolveChannelInteraction(_ context.Context, id, nonce, actor string, status ChannelInteractionStatus) (bool, error) {
+func (s *settleControlStore) ResolveChannelInteraction(_ context.Context, id, nonce, actor string, status ChannelInteractionStatus) (bool, error) {
 	s.imu.Lock()
 	defer s.imu.Unlock()
 	interaction := s.interactions[id]
@@ -27,7 +27,7 @@ func (s *interactionControlStore) ResolveChannelInteraction(_ context.Context, i
 	return true, nil
 }
 
-func (s *interactionControlStore) GetChannelInteraction(_ context.Context, id string) (*ChannelInteraction, error) {
+func (s *settleControlStore) GetChannelInteraction(_ context.Context, id string) (*ChannelInteraction, error) {
 	s.imu.Lock()
 	defer s.imu.Unlock()
 	if interaction := s.interactions[id]; interaction != nil {
@@ -37,7 +37,7 @@ func (s *interactionControlStore) GetChannelInteraction(_ context.Context, id st
 	return nil, nil
 }
 
-func (s *interactionControlStore) ListChannelInteractions(_ context.Context, channelID, conversationID string, pendingOnly bool) ([]ChannelInteraction, error) {
+func (s *settleControlStore) ListChannelInteractions(_ context.Context, channelID, conversationID string, pendingOnly bool) ([]ChannelInteraction, error) {
 	s.imu.Lock()
 	defer s.imu.Unlock()
 	var out []ChannelInteraction
@@ -74,7 +74,7 @@ func (p *interactionCardPlatform) UpdateAgentInteraction(_ context.Context, msg 
 }
 
 func TestFinishedTaskExpiresItsPendingInteractions(t *testing.T) {
-	store := &interactionControlStore{interactions: map[string]*ChannelInteraction{}}
+	store := &settleControlStore{interactions: map[string]*ChannelInteraction{}}
 	pending := func(id, taskID, messageID string) *ChannelInteraction {
 		return &ChannelInteraction{
 			ID: id, TaskID: taskID, ChannelID: "channel-settle", ConversationID: "conv-1", ConversationKey: "chat:one",
