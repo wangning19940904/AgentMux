@@ -82,6 +82,13 @@ offline = false
 # callpilot_dir = "~/.claude/skills/o-callpilot"
 # python = "/usr/bin/python3"
 
+# ---- Conversation worktrees ----
+# Remove a conversation's worktree after this many quiet days when it holds
+# no work that is not committed; its branch stays and the next turn checks it
+# out again. 0 (the default) keeps them. Preview: amux worktrees sweep --dry-run
+# [worktrees]
+# conversation_quiet_days = 14
+
 # ---- Agent observability ----
 # Full content is redacted, compressed and AES-256-GCM encrypted. On macOS the
 # wrapping key lives in Keychain; without a secure key other platforms fall

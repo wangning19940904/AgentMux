@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wangning19940904/AgentMux/core"
+	"github.com/wangning19940904/AgentMux/workspace"
 )
 
 const (
@@ -134,6 +135,9 @@ type Options struct {
 	// or "" when unknown. Workspace claims use it so one computer reached
 	// several ways counts once; nil keys claims by host id.
 	MachineUIDs func(hostID string) string
+	// WorktreeCommands approves the teardown a repository's agentmux.json
+	// runs before a Ticket's worktree is removed; nil runs none.
+	WorktreeCommands workspace.CommandApprovals
 }
 
 // Service owns intake, routing and execution for every Super Agent.
@@ -235,6 +239,8 @@ type Service struct {
 	healthRecords LocalHealth
 	placement     placementCache
 	machineUIDs   func(hostID string) string
+	// worktreeCommands: see Options.WorktreeCommands.
+	worktreeCommands workspace.CommandApprovals
 
 	// dispatch keeps the helpers Tickets' workers started; see dispatch.go.
 	dispatch dispatcher
@@ -319,7 +325,7 @@ func New(options Options) *Service {
 		mail:  options.Mail, github: options.GitHub, docs: options.Docs, documents: map[string][]documentRef{}, channelHasAgent: options.ChannelHasAgent,
 		runtimeAvailable: options.RuntimeAvailable, detectTools: options.DetectTools, mcp: options.MCP, state: options.StateDir,
 		directory: options.Directory, scopes: options.Scopes, slackScopes: options.SlackScopes, healthRecords: options.Health,
-		machineUIDs:  options.MachineUIDs,
+		machineUIDs: options.MachineUIDs, worktreeCommands: options.WorktreeCommands,
 		chatActivity: map[string]time.Time{}, heldAgents: map[string]bool{},
 	}
 }

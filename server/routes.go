@@ -140,5 +140,6 @@ func (s *Server) routes() {
 	s.registerModuleRoutes()
 	s.registerObservabilityRoutes()
 	s.registerDiagnosticsRoutes()
+	s.registerWorktreeCommandRoutes()
 	s.registerWeb(s.mux)
 }

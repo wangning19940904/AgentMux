@@ -9,6 +9,8 @@
 //     standby (uplink_routes.txt, relay_allowed.txt, hub_tables.txt).
 //   - server_size_test.go: line-count ceilings for the business logic that
 //     still lives in server/ (server_size.txt).
+//   - worktree_approvals_test.go: only the CLI and the administrator API
+//     record approvals of a repository's agentmux.json commands.
 //
 // No list has an automatic rewrite: every change is a hand edit a reviewer
 // sees. docs/architecture/guards.md explains each guard, how to read a

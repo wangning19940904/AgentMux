@@ -419,6 +419,9 @@ CREATE INDEX IF NOT EXISTS idx_super_agent_timers_agent ON super_agent_timers(su
 		// Rooms another hub orders, as this hub's agents take part in them
 		// (network_rooms_remote.go).
 		{version: 61, name: "network_rooms_remote", sql: networkRoomsRemotePostgresMigration},
+		// Administrators' approvals of the commands a repository's
+		// agentmux.json runs in its worktrees (worktree_commands.go).
+		{version: 66, name: "worktree_command_approvals", sql: worktreeCommandApprovalSchema},
 	}
 }
 
