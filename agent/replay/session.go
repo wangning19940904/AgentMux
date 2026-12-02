@@ -32,6 +32,7 @@ type session struct {
 	id       string
 	workDir  string
 	progress *progress // guarded by agent.mu
+	log      *transcript
 
 	mu     sync.Mutex
 	seq    int
@@ -116,6 +117,7 @@ func (s *session) Send(ctx context.Context, text string) (<-chan *core.Event, er
 	}
 	s.active = t
 	s.mu.Unlock()
+	s.log.beginTurn(t.id, text)
 	out := make(chan *core.Event, 16)
 	go s.play(turnCtx, t, turn, out)
 	return out, nil
@@ -123,6 +125,7 @@ func (s *session) Send(ctx context.Context, text string) (<-chan *core.Event, er
 
 func (s *session) play(ctx context.Context, t *activeTurn, turn Turn, out chan<- *core.Event) {
 	defer close(out)
+	defer s.log.endTurn()
 	defer t.cancel()
 	defer func() {
 		s.mu.Lock()
@@ -152,9 +155,11 @@ func (s *session) play(ctx context.Context, t *activeTurn, turn Turn, out chan<-
 			s.stopped(ctx, t, out)
 			return
 		}
+		s.log.event(ev)
 		if ev.Type == core.EventPermission {
 			select {
 			case decision = <-t.decisions:
+				s.log.decision(decision)
 			case <-t.interrupt:
 				s.stopped(ctx, t, out)
 				return
@@ -250,6 +255,7 @@ func (s *session) stopped(ctx context.Context, t *activeTurn, out chan<- *core.E
 		}
 		ev = &core.Event{Type: core.EventError, TurnID: t.id, Err: err}
 	}
+	s.log.event(ev)
 	// The consumer drains until close; never block on a gone reader.
 	select {
 	case out <- ev:

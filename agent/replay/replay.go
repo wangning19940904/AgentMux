@@ -20,6 +20,7 @@ import (
 	"sync"
 
 	"github.com/wangning19940904/AgentMux/core"
+	"github.com/wangning19940904/AgentMux/sessions"
 )
 
 // Name is the registered agent name.
@@ -89,6 +90,10 @@ type Options struct {
 	Fixture string
 	// Speed scales recorded delays; 0 plays without delays.
 	Speed float64
+	// TranscriptDir receives a transcript file per session, which the
+	// Console's Sessions page reads. Empty writes none. Agents made through
+	// the registry use sessions.ReplayRoot().
+	TranscriptDir string
 }
 
 func optionsFromConfig(cfg map[string]any) (Options, error) {
@@ -99,7 +104,7 @@ func optionsFromConfig(cfg map[string]any) (Options, error) {
 		}
 		return strings.TrimSpace(os.Getenv(key))
 	}
-	opts := Options{Fixture: lookup(EnvFixture), FixtureDir: lookup(EnvFixtureDir), Speed: 1}
+	opts := Options{Fixture: lookup(EnvFixture), FixtureDir: lookup(EnvFixtureDir), Speed: 1, TranscriptDir: sessions.ReplayRoot()}
 	if value, ok := cfg["replay_fixture"].(string); ok && strings.TrimSpace(value) != "" {
 		opts.Fixture = strings.TrimSpace(value)
 	}
@@ -155,14 +160,15 @@ func New(opts Options) (*Agent, error) {
 	if opts.Speed < 0 {
 		return nil, fmt.Errorf("replay: speed must not be negative")
 	}
-	return &Agent{lib: lib, fixture: opts.Fixture, speed: opts.Speed, progress: map[string]*progress{}}, nil
+	return &Agent{lib: lib, fixture: opts.Fixture, speed: opts.Speed, transcriptDir: opts.TranscriptDir, progress: map[string]*progress{}}, nil
 }
 
 // Agent plays fixtures. It implements core.Agent and core.ResumableAgent.
 type Agent struct {
-	lib     *Library
-	fixture string
-	speed   float64
+	lib           *Library
+	fixture       string
+	speed         float64
+	transcriptDir string
 
 	mu sync.Mutex
 	// progress is each session's place in its fixture, kept after Close so a
@@ -198,7 +204,7 @@ func (a *Agent) StartSessionResume(_ context.Context, workDir, resumeID string) 
 		p = &progress{fixture: a.fixture}
 		a.progress[id] = p
 	}
-	return &session{agent: a, id: id, workDir: workDir, progress: p}, nil
+	return &session{agent: a, id: id, workDir: workDir, progress: p, log: newTranscript(a.transcriptDir, id, workDir)}, nil
 }
 
 // ListSessions returns the ids of sessions started by this Agent.

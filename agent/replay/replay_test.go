@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/wangning19940904/AgentMux/core"
+	"github.com/wangning19940904/AgentMux/sessions"
 )
 
 func newTestAgent(t *testing.T, fixture string) *Agent {
@@ -304,6 +305,7 @@ func TestRegistrationIsGatedByTheEnvironment(t *testing.T) {
 			t.Fatalf("registered = %v, %s enabled = %v", core.HasAgent(Name), EnvEnable, Enabled())
 		}
 	})
+	t.Setenv(sessions.ReplayRootEnv, t.TempDir())
 	Register()
 	Register() // idempotent
 	agent, err := core.CreateAgent(Name, map[string]any{"env": map[string]string{EnvFixture: "tool_calls", EnvSpeed: "0"}})
@@ -311,7 +313,7 @@ func TestRegistrationIsGatedByTheEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	ra := agent.(*Agent)
-	if ra.fixture != "tool_calls" || ra.speed != 0 {
+	if ra.fixture != "tool_calls" || ra.speed != 0 || ra.transcriptDir != sessions.ReplayRoot() {
 		t.Fatalf("agent = fixture %q speed %v", ra.fixture, ra.speed)
 	}
 	if _, err := core.CreateAgent(Name, map[string]any{"env": map[string]string{EnvFixture: "missing"}}); err == nil {

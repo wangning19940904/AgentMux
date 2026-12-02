@@ -44,6 +44,7 @@ environment:
 | `AGENTMUX_REPLAY_FIXTURE` | scenario a new session plays | `plain_answer` |
 | `AGENTMUX_REPLAY_SPEED` | delay scale: `1` real time, `4` four times faster, `0` no delays | `1` |
 | `AGENTMUX_REPLAY_FIXTURES` | directory of extra `*.ndjson` fixtures; same scenario name replaces a built-in one | none |
+| `AGENTMUX_REPLAY_SESSIONS` | where session transcripts are written and read (see below) | `~/.agentmux/replay/sessions` |
 
 ## Playing a fixture
 
@@ -81,6 +82,28 @@ What the session supports, honestly:
 Recorded ids are rewritten per live turn (`<session>-turn-<n>`, interaction
 ids prefixed with it), so a fixture can play any number of times against the
 store's unique keys.
+
+## Session transcripts
+
+Like the Codex and Claude Code CLIs, the replay agent keeps a transcript file
+per session, `<AGENTMUX_REPLAY_SESSIONS>/<session id>.jsonl`, and the
+`sessions` package reads it as provider `replay`. That is what the Console's
+Sessions page shows in a replay conversation: the prompt, reasoning, each
+tool call with its input, output and status, approval requests and answers,
+errors, and the answer. Streamed output is written as whole messages when its
+item ends; an answer that resumes after a tool call adds only its new text.
+
+The format is `sessions.ReplayRecord`: a `session` line with the session id
+and work directory, then one `message` line per `sessions.Message`. Tool rows
+with the same call id merge; the agent prefixes call ids with the turn id so
+a fixture that repeats them keeps each turn's rows apart.
+
+Only agents made through the registry (an Agent on runtime `replay`) write
+transcripts; `replay.New` writes them only when `Options.TranscriptDir` is
+set, so tests stay out of the home directory. Writing is best effort and
+never fails a turn. A replay session has no CLI, so its Sessions row offers
+no Resume, Terminal or Delete; remove old transcripts from the directory by
+hand.
 
 ## Fixture format
 
@@ -158,10 +181,9 @@ sleeps or polling.
 
 ## Known gaps
 
-- The Console's Sessions page lists replay conversations with their run
-  status, pending approvals and Stop, but its transcript pane reads native
-  transcript files and supports only Codex and Claude Code, so it shows
-  "session not found" for `replay`, as for every other framework.
 - Answering an approval from a browser-signed-in Console is refused by the
   server ("accepted only from the local console"); the desktop app, the
   loopback API or the channel card answer it.
+- Replay transcripts are never pruned.
+- Other frameworks without a transcript reader in `sessions` (opencode,
+  cursor, gemini, ...) still show "session not found" in the transcript pane.

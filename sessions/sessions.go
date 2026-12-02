@@ -1,5 +1,6 @@
 // Package sessions discovers and normalizes resumable conversations from
-// local CLI logs and Codex app-server threads.
+// local CLI logs, Codex app-server threads and the development replay agent's
+// transcripts.
 package sessions
 
 import (
@@ -174,7 +175,7 @@ func (s *Service) listUncached(ctx context.Context, providerID, surface string) 
 		kind string
 		run  func() ([]Meta, error)
 	}
-	jobs := make([]listJob, 0, 3)
+	jobs := make([]listJob, 0, 4)
 	if matches(providerID, "claudecode", "claude") && matches(surface, "cli", "") {
 		jobs = append(jobs, listJob{kind: "claude", run: func() ([]Meta, error) {
 			return (&claudeScanner{}).List(ctx)
@@ -183,6 +184,11 @@ func (s *Service) listUncached(ctx context.Context, providerID, surface string) 
 	if matches(providerID, "codex", "") && matches(surface, "cli", "") {
 		jobs = append(jobs, listJob{kind: "codex", run: func() ([]Meta, error) {
 			return (&codexScanner{}).List(ctx, surface)
+		}})
+	}
+	if matches(providerID, ReplayProvider) && matches(surface, "cli", "") {
+		jobs = append(jobs, listJob{kind: ReplayProvider, run: func() ([]Meta, error) {
+			return replayScanner{}.List(ctx)
 		}})
 	}
 	if matches(providerID, "codex", "") && matches(surface, "app-server", "desktop", "") {
@@ -270,6 +276,9 @@ func (s *Service) Messages(ctx context.Context, req ResumeRequest) ([]Message, e
 	case "codex", "":
 		_, messages, err := parseCodexFile(req.SourcePath)
 		return messages, err
+	case ReplayProvider:
+		_, messages, err := parseReplayFile(req.SourcePath)
+		return messages, err
 	default:
 		return nil, fmt.Errorf("unsupported session provider %q", req.ProviderID)
 	}
@@ -346,7 +355,7 @@ func (s *Service) Delete(ctx context.Context, req ResumeRequest) error {
 	if req.SourcePath == "" {
 		return errors.New("session source path is required")
 	}
-	allowed := append(claudeRoots(), codexRoots()...)
+	allowed := append(append(claudeRoots(), codexRoots()...), ReplayRoot())
 	if !pathInRoots(req.SourcePath, allowed) {
 		return fmt.Errorf("refusing to delete path outside session roots: %s", req.SourcePath)
 	}
