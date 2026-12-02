@@ -48,9 +48,15 @@ directory.
 - Each command has the file's `timeout`. When it runs out, the command and every
   process it started are stopped.
 - The first command that fails or runs out of time stops the rest.
-- Setup runs before the conversation's first turn in the new worktree, so that
-  turn waits for it. A setup that is not approved, fails or times out never
-  fails the turn: the turn goes on in the worktree as it is.
+- The conversation's first turn in the new worktree waits for setup before
+  the agent is given the message. In a channel, setup runs in the background
+  so the channel's other conversations are not held up meanwhile; the agent's
+  session may already be starting in the worktree while setup runs, but it
+  receives nothing until setup is done. A later message to the same
+  conversation waits for the same setup; none runs twice. If the waiting turn
+  is cancelled, setup still runs to its own timeout. A setup that is not
+  approved, fails or times out never fails the turn: the turn goes on in the
+  worktree as it is.
 
 ### Where the file is read from
 

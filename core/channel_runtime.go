@@ -262,6 +262,10 @@ func (rt *channelRuntime) session(ctx context.Context, msg *Message) (AgentSessi
 	if opts.WorkDir == "" {
 		opts.WorkDir = generation.workDir
 	}
+	// A new worktree's setup can take minutes; it must not hold rt.mu, which
+	// every conversation of this channel takes. It runs in the background
+	// and this turn waits for it below, once the lock is released.
+	opts.DeferSetup = true
 	conversationKey := ResolveConversationKey(msg)
 	conv, workDir, err := rt.owner.prepareConversation(ctx, rt.scope(), msg.ChatID, msg.ChatType, conversationKey, opts, generation.workDir)
 	if err != nil {
@@ -276,6 +280,10 @@ func (rt *channelRuntime) session(ctx context.Context, msg *Message) (AgentSessi
 		binding.active++
 		release := rt.bindingRelease(binding)
 		rt.mu.Unlock()
+		if err := rt.owner.waitWorkspaceSetup(ctx, workDir); err != nil {
+			release()
+			return nil, nil, false, nil, nil, err
+		}
 		return binding.session, conv, false, binding.generation, release, nil
 	}
 	s, err := rt.owner.startAgentSession(ctx, generation.agent, workDir, conv)
@@ -296,6 +304,10 @@ func (rt *channelRuntime) session(ctx context.Context, msg *Message) (AgentSessi
 	rt.sessions[cacheKey] = binding
 	release := rt.bindingRelease(binding)
 	rt.mu.Unlock()
+	if err := rt.owner.waitWorkspaceSetup(ctx, workDir); err != nil {
+		release()
+		return nil, nil, false, nil, nil, err
+	}
 	return s, conv, true, generation, release, nil
 }
 

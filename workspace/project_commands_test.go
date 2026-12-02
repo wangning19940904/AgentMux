@@ -331,3 +331,54 @@ func TestTicketWorktreeTeardownReadsTheMainCheckout(t *testing.T) {
 		t.Fatalf("teardown read the file from %q, %v; want %s", data, err, repo)
 	}
 }
+
+func TestDeferredSetupRunsInTheBackgroundUntilItIsDone(t *testing.T) {
+	repo := initGitRepository(t)
+	gate := filepath.Join(t.TempDir(), "gate")
+	t.Setenv("SETUP_GATE", gate)
+	command := `sh -c 'while [ ! -e "$SETUP_GATE" ]; do sleep 0.05; done; echo ready > "$AGENTMUX_WORKTREE/ready"'`
+	writeProjectFile(t, repo, `{"setup": `+jsonString(command)+`, "timeout": "30s"}`)
+	approvals := &fakeApprovals{}
+	approvals.approve(t, repo, command)
+	initializer := &Initializer{Approvals: approvals}
+
+	opts := conversation(repo, "chat:deferred")
+	opts.DeferSetup = true
+	res := initialize(t, initializer, opts)
+	// InitializeWorkspace returned with the setup still held at its gate.
+	if _, err := os.Stat(filepath.Join(res.WorkDir, "ready")); !os.IsNotExist(err) {
+		t.Fatal("the setup finished before the gate opened")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := initializer.WaitWorkspaceSetup(ctx, res.WorkDir); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("wait = %v, want the setup still running", err)
+	}
+	// The next turn of the same conversation finds the worktree, starts no
+	// second setup, and waits for the first.
+	again := initialize(t, initializer, opts)
+	if again.WorkDir != res.WorkDir {
+		t.Fatalf("work dir = %s, want %s", again.WorkDir, res.WorkDir)
+	}
+	// Other conversations are not held up.
+	other := conversation(repo, "chat:other")
+	other.DeferSetup = true
+	otherRes := initialize(t, initializer, other)
+	t.Cleanup(func() { _ = initializer.WaitWorkspaceSetup(context.Background(), otherRes.WorkDir) })
+
+	if err := os.WriteFile(gate, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := initializer.WaitWorkspaceSetup(context.Background(), res.WorkDir); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, filepath.Join(res.WorkDir, "ready"))
+	record, ok := ReadSetupRecord(res.WorkDir)
+	if !ok || record.Status != CommandsOK {
+		t.Fatalf("record = %+v", record)
+	}
+	// Nothing is running now, so waiting returns at once.
+	if err := initializer.WaitWorkspaceSetup(context.Background(), filepath.Join(repo, "nowhere")); err != nil {
+		t.Fatal(err)
+	}
+}

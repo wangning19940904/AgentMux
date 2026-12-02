@@ -36,6 +36,10 @@ type Initializer struct {
 	// Log, when set, receives what the project file's setup did.
 	Log        *slog.Logger
 	worktreeMu sync.Mutex
+	// setups are the background setups still running, by work directory
+	// (DeferSetup); each channel closes when its setup is done.
+	setupMu sync.Mutex
+	setups  map[string]chan struct{}
 }
 
 // New builds an Initializer using the default global skill roots.
@@ -107,7 +111,11 @@ func (i *Initializer) InitializeWorkspace(ctx context.Context, opts core.Workspa
 			res.WorkDir = workDir
 			if worktree.created {
 				res.Created = append(res.Created, workDir)
-				i.runSetup(ctx, worktree, res)
+				if opts.DeferSetup {
+					i.startSetup(ctx, worktree)
+				} else {
+					i.runSetup(ctx, worktree, res)
+				}
 			}
 		}
 	}

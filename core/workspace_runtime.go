@@ -31,3 +31,17 @@ func (e *Engine) initializeWorkspace(ctx context.Context, opts WorkspaceInitOpti
 	}
 	return workDir, nil
 }
+
+// waitWorkspaceSetup waits for the background setup of a worktree the
+// initializer created with DeferSetup. The binding the caller holds keeps the
+// worktree in use meanwhile.
+func (e *Engine) waitWorkspaceSetup(ctx context.Context, workDir string) error {
+	waiter, ok := e.workspace.(WorkspaceSetupWaiter)
+	if !ok {
+		return nil
+	}
+	if err := waiter.WaitWorkspaceSetup(ctx, workDir); err != nil {
+		return fmt.Errorf("wait for worktree setup: %w", err)
+	}
+	return nil
+}

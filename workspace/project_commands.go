@@ -354,6 +354,50 @@ func baseCheckoutOf(ctx context.Context, worktree, repository string) string {
 	return path
 }
 
+// startSetup runs setup in the background, for a caller that prepares the
+// work directory under a lock (core.WorkspaceInitOptions.DeferSetup). The
+// turn waits for it through WaitWorkspaceSetup once the lock is released, so
+// other conversations do not wait for this one's setup. It runs to its own
+// timeout even if the turn that started it ends.
+func (i *Initializer) startSetup(ctx context.Context, worktree conversationWorktree) {
+	done := make(chan struct{})
+	i.setupMu.Lock()
+	if i.setups == nil {
+		i.setups = map[string]chan struct{}{}
+	}
+	i.setups[worktree.workDir] = done
+	i.setupMu.Unlock()
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		defer func() {
+			i.setupMu.Lock()
+			if i.setups[worktree.workDir] == done {
+				delete(i.setups, worktree.workDir)
+			}
+			i.setupMu.Unlock()
+			close(done)
+		}()
+		i.runSetup(ctx, worktree, &core.WorkspaceInitResult{})
+	}()
+}
+
+// WaitWorkspaceSetup returns once the background setup of workDir, if one
+// is running, is done, or when ctx ends.
+func (i *Initializer) WaitWorkspaceSetup(ctx context.Context, workDir string) error {
+	i.setupMu.Lock()
+	done := i.setups[workDir]
+	i.setupMu.Unlock()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // runSetup runs the base checkout's setup commands in a worktree that was
 // just created and records what happened in .agentmux/setup.json. A setup
 // that is not approved, fails or runs out of time becomes a warning; the
