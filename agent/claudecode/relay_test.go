@@ -2,7 +2,6 @@ package claudecode
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -77,15 +76,15 @@ func eventsOf(events []*core.Event, kind core.EventType) []*core.Event {
 func TestRelayAllowLetsTheToolRun(t *testing.T) {
 	logPath := installRelayClaude(t, "bash", "2.1.330")
 	sess := startRelaySession(t, relayOn())
-	interactive, ok := sess.(core.InteractiveAgentSession)
+	interactive, ok := sess.(core.InteractionResolver)
 	if !ok {
-		t.Fatalf("relay session %T is not interactive", sess)
+		t.Fatalf("relay session %T cannot resolve interactions", sess)
 	}
 	var seen *core.AgentInteraction
 	events := runTurn(t, context.Background(), sess, "write the probe", func(ev *core.Event) {
 		seen = ev.Interaction
-		if interactive.ActiveTurnID() == "" || ev.TurnID != interactive.ActiveTurnID() {
-			t.Errorf("turn id %q, active %q", ev.TurnID, interactive.ActiveTurnID())
+		if ev.TurnID == "" || ev.TurnID != ev.Interaction.TurnID {
+			t.Errorf("turn id %q, interaction turn %q", ev.TurnID, ev.Interaction.TurnID)
 		}
 		if err := interactive.ResolveInteraction(context.Background(), ev.Interaction.ID, core.AgentInteractionResponse{Decision: "accept"}); err != nil {
 			t.Error(err)
@@ -119,8 +118,8 @@ func TestRelayAllowLetsTheToolRun(t *testing.T) {
 	if !reflect.DeepEqual(args[0], want) {
 		t.Fatalf("args = %#v\nwant %#v", args[0], want)
 	}
-	if interactive.ActiveTurnID() != "" {
-		t.Fatal("turn still active after it ended")
+	if err := interactive.ResolveInteraction(context.Background(), seen.ID, core.AgentInteractionResponse{Decision: "accept"}); err == nil {
+		t.Fatal("an answered request must not be answerable twice")
 	}
 	if sess.(core.NativeSessioned).NativeSessionID() != "native-1" {
 		t.Fatal("native session id was not captured")
@@ -130,7 +129,7 @@ func TestRelayAllowLetsTheToolRun(t *testing.T) {
 func TestRelayDeclineReachesClaude(t *testing.T) {
 	logPath := installRelayClaude(t, "bash", "2.1.330")
 	sess := startRelaySession(t, relayOn())
-	interactive := sess.(core.InteractiveAgentSession)
+	interactive := sess.(core.InteractionResolver)
 	events := runTurn(t, context.Background(), sess, "write the probe", func(ev *core.Event) {
 		if err := interactive.ResolveInteraction(context.Background(), ev.Interaction.ID, core.AgentInteractionResponse{Decision: "decline"}); err != nil {
 			t.Error(err)
@@ -148,8 +147,8 @@ func TestRelayDeclineReachesClaude(t *testing.T) {
 func TestRelayCancelDeclinesAndStopsTheTurn(t *testing.T) {
 	logPath := installRelayClaude(t, "bash", "2.1.330")
 	sess := startRelaySession(t, relayOn())
-	interactive := sess.(core.InteractiveAgentSession)
-	runTurn(t, context.Background(), sess, "write the probe", func(ev *core.Event) {
+	interactive := sess.(core.InteractionResolver)
+	events := runTurn(t, context.Background(), sess, "write the probe", func(ev *core.Event) {
 		if err := interactive.ResolveInteraction(context.Background(), ev.Interaction.ID, core.AgentInteractionResponse{Decision: "cancel"}); err != nil {
 			t.Error(err)
 		}
@@ -157,6 +156,14 @@ func TestRelayCancelDeclinesAndStopsTheTurn(t *testing.T) {
 	responses := permissionResponses(t, readFakeLog(t, logPath))
 	if len(responses) != 1 || responses[0]["behavior"] != "deny" || responses[0]["interrupt"] != true {
 		t.Fatalf("responses = %+v", responses)
+	}
+	// Claude exits with status 1 after a turn it interrupted; that is the
+	// person's stop, not a failure.
+	if errs := eventsOf(events, core.EventError); len(errs) != 0 {
+		t.Fatalf("a cancelled turn is not an error: %v", errs[0].Err)
+	}
+	if len(eventsOf(events, core.EventFinal)) != 1 {
+		t.Fatalf("events = %+v", events)
 	}
 }
 
@@ -180,7 +187,7 @@ func TestRelayEngineFallbackRespondPermissionDeclines(t *testing.T) {
 func TestRelayAllowForSessionCarriesToLaterTurns(t *testing.T) {
 	logPath := installRelayClaude(t, "bash", "2.1.330")
 	sess := startRelaySession(t, relayOn())
-	interactive := sess.(core.InteractiveAgentSession)
+	interactive := sess.(core.InteractionResolver)
 	answer := func(ev *core.Event) {
 		if err := interactive.ResolveInteraction(context.Background(), ev.Interaction.ID, core.AgentInteractionResponse{Decision: "acceptForSession"}); err != nil {
 			t.Error(err)
@@ -217,45 +224,12 @@ func TestRelayAllowForSessionCarriesToLaterTurns(t *testing.T) {
 	}
 }
 
-func TestRelayInterruptSettlesOutstandingRequest(t *testing.T) {
+// AgentMux stops a turn (channel /stop, Console stop, timeout) by cancelling
+// its context while a request is outstanding.
+func TestRelayStoppedTurnSettlesOutstandingRequest(t *testing.T) {
 	logPath := installRelayClaude(t, "bash", "2.1.330")
 	sess := startRelaySession(t, relayOn())
-	interactive := sess.(core.InteractiveAgentSession)
-	var pendingID string
-	events := runTurn(t, context.Background(), sess, "write the probe", func(ev *core.Event) {
-		pendingID = ev.Interaction.ID
-		if err := interactive.Interrupt(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	if pendingID == "" {
-		t.Fatal("no permission request surfaced")
-	}
-	if errs := eventsOf(events, core.EventError); len(errs) != 0 {
-		t.Fatalf("an interrupted turn that ended with a result is not an error: %v", errs[0].Err)
-	}
-	if len(eventsOf(events, core.EventFinal)) != 1 {
-		t.Fatalf("events = %+v", events)
-	}
-	err := interactive.ResolveInteraction(context.Background(), pendingID, core.AgentInteractionResponse{Decision: "accept"})
-	if err == nil || !strings.Contains(err.Error(), "not pending") {
-		t.Fatalf("answer after interrupt = %v", err)
-	}
-	if responses := permissionResponses(t, readFakeLog(t, logPath)); len(responses) != 0 {
-		t.Fatalf("no answer may reach Claude after the turn stopped: %+v", responses)
-	}
-	if interactive.ActiveTurnID() != "" {
-		t.Fatal("turn still active")
-	}
-	if err := interactive.Interrupt(context.Background()); err == nil {
-		t.Fatal("interrupting an idle session should fail")
-	}
-}
-
-func TestRelayCancelledContextSettlesOutstandingRequest(t *testing.T) {
-	installRelayClaude(t, "bash", "2.1.330")
-	sess := startRelaySession(t, relayOn())
-	interactive := sess.(core.InteractiveAgentSession)
+	interactive := sess.(core.InteractionResolver)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var pendingID string
@@ -263,18 +237,32 @@ func TestRelayCancelledContextSettlesOutstandingRequest(t *testing.T) {
 		pendingID = ev.Interaction.ID
 		cancel()
 	})
-	if pendingID == "" || len(eventsOf(events, core.EventError)) != 1 {
+	if pendingID == "" || len(eventsOf(events, core.EventError)) != 1 || len(eventsOf(events, core.EventFinal)) != 0 {
 		t.Fatalf("events = %+v", events)
 	}
-	if err := interactive.ResolveInteraction(context.Background(), pendingID, core.AgentInteractionResponse{Decision: "accept"}); err == nil {
-		t.Fatal("a request of a killed turn must not stay answerable")
+	err := interactive.ResolveInteraction(context.Background(), pendingID, core.AgentInteractionResponse{Decision: "accept"})
+	if err == nil || !strings.Contains(err.Error(), "not pending") {
+		t.Fatalf("answer after stop = %v", err)
+	}
+	if responses := permissionResponses(t, readFakeLog(t, logPath)); len(responses) != 0 {
+		t.Fatalf("no answer may reach Claude after the turn stopped: %+v", responses)
+	}
+	// The session takes the next turn normally.
+	cancel()
+	events = runTurn(t, context.Background(), sess, "again", func(ev *core.Event) {
+		if err := interactive.ResolveInteraction(context.Background(), ev.Interaction.ID, core.AgentInteractionResponse{Decision: "accept"}); err != nil {
+			t.Error(err)
+		}
+	})
+	if finalText(events) != "done: allowed" {
+		t.Fatalf("next turn events = %+v", events)
 	}
 }
 
 func TestRelayAskUserQuestionIsAQuestion(t *testing.T) {
 	logPath := installRelayClaude(t, "ask", "2.1.330")
 	sess := startRelaySession(t, relayOn())
-	interactive := sess.(core.InteractiveAgentSession)
+	interactive := sess.(core.InteractionResolver)
 	var seen *core.AgentInteraction
 	events := runTurn(t, context.Background(), sess, "ask me", func(ev *core.Event) {
 		seen = ev.Interaction
@@ -303,7 +291,7 @@ func TestRelayAskUserQuestionIsAQuestion(t *testing.T) {
 func TestRelayQuestionCanBeDeclined(t *testing.T) {
 	installRelayClaude(t, "ask", "2.1.330")
 	sess := startRelaySession(t, relayOn())
-	interactive := sess.(core.InteractiveAgentSession)
+	interactive := sess.(core.InteractionResolver)
 	events := runTurn(t, context.Background(), sess, "ask me", func(ev *core.Event) {
 		if err := interactive.ResolveInteraction(context.Background(), ev.Interaction.ID, core.AgentInteractionResponse{Decision: "decline"}); err != nil {
 			t.Error(err)
@@ -357,7 +345,7 @@ func TestRelayPlainTurnMatchesOneShotMapping(t *testing.T) {
 func TestRelayFallsBackOnOlderClaude(t *testing.T) {
 	logPath := installRelayClaude(t, "bash", "2.1.329")
 	sess := startRelaySession(t, relayOn())
-	if _, ok := sess.(core.InteractiveAgentSession); ok {
+	if _, ok := sess.(core.InteractionResolver); ok {
 		t.Fatal("an older claude must keep the one-shot transport")
 	}
 	events := runTurn(t, context.Background(), sess, "hi", nil)
@@ -372,7 +360,7 @@ func TestRelayFallsBackOnOlderClaude(t *testing.T) {
 
 func TestRelayFallsBackOnUnreadableVersion(t *testing.T) {
 	installRelayClaude(t, "bash", "unknown")
-	if _, ok := startRelaySession(t, relayOn()).(core.InteractiveAgentSession); ok {
+	if _, ok := startRelaySession(t, relayOn()).(core.InteractionResolver); ok {
 		t.Fatal("an unrecognised version must keep the one-shot transport")
 	}
 }
@@ -380,7 +368,7 @@ func TestRelayFallsBackOnUnreadableVersion(t *testing.T) {
 func TestRelayIsOffByDefault(t *testing.T) {
 	logPath := installRelayClaude(t, "bash", "2.1.330")
 	sess := startRelaySession(t, map[string]any{"model": "sonnet", "supported_models": []string{"sonnet"}})
-	if _, ok := sess.(core.InteractiveAgentSession); ok {
+	if _, ok := sess.(core.InteractionResolver); ok {
 		t.Fatal("the relay must be opt-in")
 	}
 	runTurn(t, context.Background(), sess, "hi", nil)
@@ -395,7 +383,7 @@ func TestRelayHealthCheckKeepsOneShot(t *testing.T) {
 	installRelayClaude(t, "bash", "2.1.330")
 	cfg := relayOn()
 	cfg[core.AgentConfigHealthCheck] = true
-	if _, ok := startRelaySession(t, cfg).(core.InteractiveAgentSession); ok {
+	if _, ok := startRelaySession(t, cfg).(core.InteractionResolver); ok {
 		t.Fatal("health checks keep the one-shot transport")
 	}
 }
@@ -403,7 +391,7 @@ func TestRelayHealthCheckKeepsOneShot(t *testing.T) {
 func TestRelayEnvSwitch(t *testing.T) {
 	installRelayClaude(t, "bash", "2.1.330")
 	sess := startRelaySession(t, map[string]any{"env": map[string]string{permissionRelayEnv: "1"}, "model": "sonnet", "supported_models": []string{"sonnet"}})
-	if _, ok := sess.(core.InteractiveAgentSession); !ok {
+	if _, ok := sess.(core.InteractionResolver); !ok {
 		t.Fatal("the agent env switch should turn the relay on")
 	}
 	if permissionRelayRequested(map[string]any{AgentConfigPermissionRelay: false}, map[string]string{permissionRelayEnv: "1"}) {
@@ -411,12 +399,15 @@ func TestRelayEnvSwitch(t *testing.T) {
 	}
 }
 
-func TestRelaySteerIsRejected(t *testing.T) {
+// The relay answers approvals but must not advertise steering it cannot do.
+func TestRelayResolvesButDoesNotSteer(t *testing.T) {
 	installRelayClaude(t, "bash", "2.1.330")
-	sess := startRelaySession(t, relayOn()).(core.InteractiveAgentSession)
-	var rejected *core.SteerRejectedError
-	if err := sess.Steer(context.Background(), "more"); !errors.As(err, &rejected) {
-		t.Fatalf("steer = %v", err)
+	sess := startRelaySession(t, relayOn())
+	if _, ok := sess.(core.InteractionResolver); !ok {
+		t.Fatal("relay session must resolve interactions")
+	}
+	if _, ok := sess.(core.InteractiveAgentSession); ok {
+		t.Fatal("relay session must not claim to steer or interrupt")
 	}
 }
 

@@ -151,18 +151,12 @@ func fakeClaudeMain() int {
 		_ = json.Unmarshal(in.Bytes(), &msg)
 		return msg, true
 	}
-	// waitResponse reads until the host answers requestID; an interrupt
-	// arriving first cancels the request the way Claude does.
+	// waitResponse reads until the host answers requestID.
 	waitResponse := func(requestID string) (map[string]any, string) {
 		for {
 			msg, ok := next()
 			if !ok {
 				return nil, "eof"
-			}
-			if msg.Type == "control_request" && msg.Request["subtype"] == "interrupt" {
-				emit(`{"type":"control_cancel_request","request_id":"` + requestID + `"}`)
-				emit(`{"type":"control_response","response":{"subtype":"success","request_id":"` + msg.RequestID + `","response":{"still_queued":[]}}}`)
-				return nil, "interrupted"
 			}
 			if msg.Type != "control_response" {
 				continue
@@ -242,11 +236,14 @@ func fakeClaudeMain() int {
 			emit(`{"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"echo probe-ok > probe-out.txt","description":"Write probe"},"description":"Write probe","permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"echo probe-ok *"}],"behavior":"allow","destination":"localSettings"},{"type":"addDirectories","directories":["/tmp/extra"],"destination":"session"}],"blocked_path":` + blocked + `,"tool_use_id":"toolu_b"}}`)
 			resp, outcome := waitResponse("req-1")
 			switch {
-			case outcome == "interrupted":
+			case resp["interrupt"] == true:
+				// A deny that interrupts: Claude ends the turn with an error
+				// result and exits with status 1 once stdin closes.
 				emit(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"rejected","is_error":true,"tool_use_id":"toolu_b"}]},"session_id":"native-1"}`)
+				emit(`{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]},"session_id":"native-1"}`)
 				result("", true)
 				waitEOF()
-				return 1 // as the real CLI does after an interrupted turn
+				return 1
 			case outcome == "eof":
 				return 1
 			case resp["behavior"] == "allow":

@@ -24,6 +24,14 @@ import (
 // AgentMux never answers on its own: the permission mode is enforced by
 // Claude, and every request it forwards waits for a person, the guard, or the
 // engine's decline when nobody can be asked.
+//
+// It is a core.InteractionResolver, deliberately not an
+// InteractiveAgentSession: it cannot steer, because a message written
+// mid-turn would start a second Claude turn after this one. AgentMux stops a
+// turn by cancelling its context, which kills the claude process tree as with
+// the one-shot transport; pending requests die with it and endTurn drops
+// them. Claude's own interrupt is reached only through the "cancel" decision
+// (deny with interrupt).
 type relaySession struct {
 	*session
 
@@ -50,8 +58,8 @@ type claudePendingRequest struct {
 }
 
 var (
-	_ core.InteractiveAgentSession = (*relaySession)(nil)
-	_ core.NativeSessioned         = (*relaySession)(nil)
+	_ core.InteractionResolver = (*relaySession)(nil)
+	_ core.NativeSessioned     = (*relaySession)(nil)
 )
 
 func newRelaySession(s *session) *relaySession {
@@ -447,7 +455,7 @@ func sessionScopedSuggestions(suggestions []map[string]any) []map[string]any {
 }
 
 // RespondPermission answers a pending request (Claude asks one at a time in
-// practice); the engine prefers ResolveInteraction for interactive sessions.
+// practice); the engine prefers ResolveInteraction for resolvers.
 func (r *relaySession) RespondPermission(ctx context.Context, allow bool) error {
 	r.turnMu.Lock()
 	var id string
@@ -488,6 +496,12 @@ func (r *relaySession) ResolveInteraction(_ context.Context, interactionID strin
 		}
 		r.turnMu.Unlock()
 		return err
+	}
+	if result["interrupt"] == true {
+		// Claude ends the turn with a result and then exits with status 1.
+		r.turnMu.Lock()
+		r.interrupted = true
+		r.turnMu.Unlock()
 	}
 	return r.writeJSON(map[string]any{
 		"type": "control_response",
@@ -581,40 +595,6 @@ func (r *relaySession) rememberSessionGrants(updates []map[string]any) {
 			}
 		}
 	}
-}
-
-// Interrupt asks Claude to stop the running turn. Claude cancels any
-// permission request it is still waiting on and ends the turn with a result.
-func (r *relaySession) Interrupt(context.Context) error {
-	r.turnMu.Lock()
-	if !r.active {
-		r.turnMu.Unlock()
-		return fmt.Errorf("claude turn is not active")
-	}
-	r.interrupted = true
-	r.seq++
-	requestID := fmt.Sprintf("%s-interrupt-%d", r.id, r.seq)
-	r.turnMu.Unlock()
-	return r.writeJSON(map[string]any{
-		"type": "control_request", "request_id": requestID,
-		"request": map[string]any{"subtype": "interrupt"},
-	})
-}
-
-// Steer is not offered: a message written mid-turn would start a second
-// Claude turn after this one rather than join it.
-func (r *relaySession) Steer(context.Context, string) error {
-	return &core.SteerRejectedError{Reason: "Claude Code 不支持在运行中追加消息"}
-}
-
-// ActiveTurnID returns the running turn's id, or "" when idle.
-func (r *relaySession) ActiveTurnID() string {
-	r.turnMu.Lock()
-	defer r.turnMu.Unlock()
-	if !r.active {
-		return ""
-	}
-	return r.turnID
 }
 
 func firstNonEmpty(values ...string) string {

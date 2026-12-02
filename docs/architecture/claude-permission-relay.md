@@ -87,7 +87,8 @@ Deny, optionally also stopping the turn:
 {"behavior":"deny","message":"The user declined this action.","interrupt":true}
 ```
 
-Interrupt the running turn:
+Interrupt the running turn (verified, not used by AgentMux, see "Stopping"
+below):
 
 ```json
 {"type":"control_request","request_id":"<id>","request":{"subtype":"interrupt"}}
@@ -115,6 +116,10 @@ The usual stream-json lines (`system`, `stream_event`, `assistant`, `user`,
   pending `can_use_tool`, acknowledges the interrupt with
   `{"still_queued":[]}`, and ends the turn with a `result` line. The process
   then exits with status 1 once stdin closes.
+- After a `deny` with `interrupt:true`, Claude ends the turn with a `result`
+  (`is_error:true`, `terminal_reason:"aborted_tools"`) and also exits with
+  status 1. The adapter treats that exit as the person's stop, not as an
+  error.
 - `AskUserQuestion` arrives as `can_use_tool` with
   `"requires_user_interaction":true` and
   `input.questions[{question,header,options[{label,description}],multiSelect}]`.
@@ -159,16 +164,22 @@ Questions can be declined as well.
   `--dangerously-skip-permissions`). AgentMux never answers in place of a
   person; only the guard or the engine's decline-when-unroutable answer for
   one.
-- **Turn end:** pending requests are dropped when the turn ends (result,
-  interrupt, killed context), and a later `ResolveInteraction` for them
-  fails. Claude itself cancels them on interrupt, or they die with the
-  process.
+- **Session interface:** the relay session is a `core.InteractionResolver`
+  (cards, Console, guards and the decline fallback can answer it). It is
+  deliberately not a `core.InteractiveAgentSession`, so queue cards offer no
+  steer control it could not honour.
+- **Stopping:** channel `/stop`, Console stop and the turn timeout cancel the
+  turn's context, which kills the `claude` process tree, as with the
+  one-shot transport. For an `InteractiveAgentSession` core sends `Interrupt`
+  first, but cancels the context right after, so a graceful interrupt would
+  rarely finish anyway. Pending requests die with the process, and a later
+  `ResolveInteraction` for them fails. Claude's own interrupt is reached only
+  through the `cancel` decision.
 - **Other control requests from Claude** (`hook_callback`, `mcp_message`, …)
   get an error `control_response` straight away. AgentMux registers neither
   hooks nor SDK MCP servers.
-- **Steering:** `Steer` returns `SteerRejectedError`, which keeps the
-  message queued. A user message written mid-turn would start a second
-  Claude turn after the current one instead of joining it.
+- **Steering:** not offered. A user message written mid-turn would start a
+  second Claude turn after the current one instead of joining it.
 
 ## Settling rows when a task ends (core, shared with Codex)
 
