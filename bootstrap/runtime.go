@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wangning19940904/AgentMux/checkpoint"
 	"github.com/wangning19940904/AgentMux/config"
 	"github.com/wangning19940904/AgentMux/core"
 	"github.com/wangning19940904/AgentMux/eventrelay"
@@ -100,6 +101,13 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		return nil, err
 	}
 	engine.SetConversationStore(st)
+	// Every finished turn is snapshotted in the background as a hidden git
+	// ref of its conversation's checkout (checkpoint/).
+	checkpoints := checkpoint.New(checkpoint.Options{
+		Conversations: st, Settings: st, Tickets: st, Busy: engine.ConversationTurnRunning,
+		Log: log, RegistryPath: checkpoint.DefaultRegistryPath(),
+	})
+	engine.SetTurnCheckpointer(checkpoints)
 	// History search indexes memory as it is written; turns are added when
 	// observability attaches below.
 	history := historysearch.New(historysearch.Options{
@@ -181,6 +189,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	engine.SetBrainHook(superAgents)
 	relay.SetLocalConsumer(superAgents)
 	srv.SetSuperAgents(superAgents, feishuAPI)
+	srv.SetCheckpoints(checkpoints)
 	srv.SetSlackDirectory(slackAPI)
 	if cfg.Observability.Enabled {
 		if obsErr := attachObservability(ctx, log, cfg, st, srv, engine, usageEngine, history); obsErr != nil {
@@ -192,6 +201,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		}
 	}
 	history.Start(ctx)
+	checkpoints.Start(ctx)
 	initialized = true
 	return &Runtime{
 		ctx: ctx, cancel: cancel, log: log, Server: srv, EventRelay: relay, SuperAgents: superAgents,

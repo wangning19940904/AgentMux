@@ -51,6 +51,7 @@ type Engine struct {
 	activeInvocations       map[string]struct{}
 	invocationSessions      map[string]AgentSession
 	msgLog                  *MessageLogger
+	checkpoints             turnCheckpoints
 }
 
 // NewEngine constructs an Engine.

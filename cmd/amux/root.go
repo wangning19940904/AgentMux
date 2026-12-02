@@ -46,6 +46,7 @@ func rootCmd() *cobra.Command {
 	root.AddCommand(dispatchCmd())
 	root.AddCommand(askCmd())
 	root.AddCommand(historyCmd())
+	root.AddCommand(checkpointsCmd())
 	root.AddCommand(accountsCmd())
 	root.AddCommand(joinCmd())
 	root.AddCommand(leaveCmd())

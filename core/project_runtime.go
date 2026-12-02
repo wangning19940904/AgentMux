@@ -223,8 +223,10 @@ func (e *Engine) startAgentSession(ctx context.Context, agent Agent, workDir str
 
 // persistConversationTurn records a completed turn: it bumps the conversation
 // activity counter and persists any newly discovered native session id so
-// later turns and restarts can resume.
+// later turns and restarts can resume, then hands the turn to the checkpoint
+// hook, which snapshots the working tree in the background.
 func (e *Engine) persistConversationTurn(ctx context.Context, conv *Conversation, sess AgentSession) {
+	defer e.turnCompleted(conv)
 	if e.conversations == nil || conv == nil {
 		return
 	}

@@ -43,6 +43,8 @@ tags:
     description: Plans an agent proposed for approval, and remembered approvals (beta)
   - name: dispatch
     description: A Ticket's worker starting and reading helpers, and asking its brain questions (beta)
+  - name: checkpoints
+    description: Per-turn snapshots of a conversation's working tree, their diffs and restores (beta)
   - name: link
     description: Passive hub link, where the hub dials a node that listens (beta)
 
@@ -1301,6 +1303,111 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/checkpoints:
+    get:
+      tags: [checkpoints]
+      operationId: listCheckpoints
+      summary: A conversation's per-turn checkpoints of its working tree
+      description: >
+        After every turn AgentMux snapshots the conversation's git checkout
+        as a hidden ref, refs/agentmux/checkpoints/<conversation>/<n>,
+        without touching its branch, index, stash or `git status`; nothing is
+        written when the files did not change. Name the conversation by
+        `conversation_id`, or a Ticket's worker by `ticket_id`. A directory
+        that is not a git checkout has none. `restorable` says whether the
+        conversation is in worktree mode, the only one a restore is allowed in.
+      x-stability: beta
+      parameters:
+        - { name: conversation_id, in: query, schema: { type: string } }
+        - { name: ticket_id, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The checkpoints, oldest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckpointListing" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The directory is gone, or the Ticket's worker runs on another machine
+  /api/v1/checkpoints/diff:
+    get:
+      tags: [checkpoints]
+      operationId: getCheckpointDiff
+      summary: What one checkpoint changed against the one before it
+      description: >
+        Every changed file is listed with its counts. The patch leaves out a
+        file whose old or new version is over 1 MB and says so in that file's
+        `omitted`, and stops at 2 MB with `truncated` saying so. The first
+        checkpoint is measured against the commit checked out when it was
+        taken (`base` "head"), or the empty tree. `not_captured` names the
+        untracked files the snapshot left out (too large, too many, nested
+        repositories). `number` 0 or absent is the latest.
+      x-stability: beta
+      parameters:
+        - { name: conversation_id, in: query, schema: { type: string } }
+        - { name: ticket_id, in: query, schema: { type: string } }
+        - { name: number, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: The change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckpointDiff" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The directory is gone or not a git checkout
+  /api/v1/checkpoints/restore:
+    post:
+      tags: [checkpoints]
+      operationId: restoreCheckpoint
+      summary: Put a conversation's files back as they were at a checkpoint
+      description: >
+        Only for a conversation in worktree mode, with no turn running and
+        no other open conversation in its directory. Restores files only:
+        the agent's own conversation history is not rewound, so `files_only`
+        must be true to acknowledge it, and `notice` repeats it. The files
+        as they are are checkpointed first (`undo`); restoring that
+        checkpoint undoes the restore. HEAD, the branch and the index are
+        left alone. Refused before touching anything when it would overwrite
+        an ignored or unsaved file.
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [number, files_only]
+              properties:
+                conversation_id: { type: string }
+                ticket_id: { type: string }
+                number: { type: integer, minimum: 1 }
+                files_only: { type: boolean, const: true }
+      responses:
+        "200":
+          description: What was restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckpointRestoreResult" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: >
+            Refused: not in worktree mode, a turn is running, the directory
+            is shared, the checkpoint is from another checkout, or files
+            would be lost
   /api/v1/super-agents/tickets/notes:
     post:
       tags: [agent-plans]
@@ -1837,6 +1944,83 @@ components:
                           old: { type: integer }
                           new: { type: integer }
                           text: { type: string }
+    CheckpointSkippedFile:
+      type: object
+      required: [path, reason]
+      properties:
+        path: { type: string }
+        size: { type: integer }
+        reason: { type: string }
+    Checkpoint:
+      type: object
+      required: [conversation_id, number, kind, ref, commit, tree, worktree, created_at]
+      properties:
+        conversation_id: { type: string }
+        number: { type: integer }
+        kind: { type: string, enum: [turn, before-restore] }
+        ref: { type: string }
+        commit: { type: string }
+        tree: { type: string }
+        head: { type: string, description: "The commit checked out when it was taken" }
+        worktree: { type: string }
+        restore_of: { type: integer, description: "before-restore: the checkpoint then restored" }
+        created_at: { type: string, format: date-time }
+        skipped:
+          type: array
+          items: { $ref: "#/components/schemas/CheckpointSkippedFile" }
+        skipped_more: { type: integer }
+    CheckpointListing:
+      type: object
+      required: [conversation_id, work_dir, checkpoints, restorable]
+      properties:
+        conversation_id: { type: string }
+        work_dir: { type: string }
+        restorable: { type: boolean }
+        checkpoints:
+          type: array
+          items: { $ref: "#/components/schemas/Checkpoint" }
+    CheckpointDiff:
+      type: object
+      required: [conversation_id, number, commit, base, files, patch]
+      properties:
+        conversation_id: { type: string }
+        number: { type: integer }
+        commit: { type: string }
+        base: { type: string, enum: [checkpoint, head, empty] }
+        base_number: { type: integer }
+        base_commit: { type: string }
+        patch: { type: string }
+        truncated: { type: string }
+        not_captured:
+          type: array
+          items: { $ref: "#/components/schemas/CheckpointSkippedFile" }
+        not_captured_more: { type: integer }
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, status, additions, deletions]
+            properties:
+              path: { type: string }
+              old_path: { type: string }
+              status: { type: string, enum: [added, modified, deleted, renamed, copied, type-changed] }
+              additions: { type: integer }
+              deletions: { type: integer }
+              binary: { type: boolean }
+              omitted: { type: string }
+    CheckpointRestoreResult:
+      type: object
+      required: [conversation_id, restored, undo, written, deleted, notice]
+      properties:
+        conversation_id: { type: string }
+        restored: { type: integer }
+        undo: { type: integer, description: "Restore this checkpoint to undo the restore" }
+        written: { type: array, items: { type: string } }
+        deleted: { type: array, items: { type: string } }
+        untouched:
+          type: array
+          items: { $ref: "#/components/schemas/CheckpointSkippedFile" }
+        notice: { type: string }
     ReviewNote:
       type: object
       required: [file, line, text]
