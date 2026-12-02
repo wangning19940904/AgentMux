@@ -27,6 +27,7 @@ func (s *Server) registerDispatchRoutes() {
 	s.mux.HandleFunc("POST "+superagent.DispatchStartPath, s.handleDispatch(superagent.DispatchCallStart, true))
 	s.mux.HandleFunc("POST "+superagent.DispatchReadPath, s.handleDispatch(superagent.DispatchCallRead, true))
 	s.registerWorkerAskRoutes()
+	s.registerMCPServer()
 }
 
 // registerDispatchUplink takes calls for the hub's own agents from workers on

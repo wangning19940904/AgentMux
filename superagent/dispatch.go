@@ -129,6 +129,9 @@ type DispatchRequest struct {
 	// WaitSeconds lets a read wait, up to 30 seconds, for a running helper
 	// to finish.
 	WaitSeconds int `json:"wait_seconds,omitempty"`
+	// WithinCallerApproval holds a start to the approval-mode ceiling
+	// (dispatch_modes.go). Only in-process callers set it.
+	WithinCallerApproval bool `json:"-"`
 }
 
 // DispatchResult is a helper as its parent's worker sees it.
@@ -375,6 +378,11 @@ func (s *Service) DispatchStart(ctx context.Context, request DispatchRequest) (D
 	}
 	if err := s.checkWorker(*agent, workerID); err != nil {
 		return DispatchResult{}, dispatchRefusal(http.StatusForbidden, "%s", err.Error())
+	}
+	if request.WithinCallerApproval {
+		if err := s.checkApprovalCeiling(ctx, *agent, *ticket, workerID); err != nil {
+			return DispatchResult{}, err
+		}
 	}
 	helper := core.SuperAgentHelper{
 		ID: helperIDPrefix + uuid.NewString(), WorkerID: workerID,
