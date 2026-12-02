@@ -413,6 +413,7 @@ func (e *Engine) finishRemoteTask(rt *channelRuntime, task *runtimeChannelTask, 
 	next := e.startNextRemoteLocked(rt, state)
 	snapshot := task.task
 	rt.controlMu.Unlock()
+	e.settleTaskInteractions(rt, snapshot, task.msg)
 	e.emit(context.Background(), HookTaskCompleted, withTaskData(eventData(task.msg), snapshot, string(status)))
 	e.refreshQueueCards(rt, task)
 	if next != nil {

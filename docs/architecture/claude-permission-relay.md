@@ -170,11 +170,13 @@ Questions can be declined as well.
   message queued. A user message written mid-turn would start a second
   Claude turn after the current one instead of joining it.
 
-## Known gap (core, shared with Codex)
+## Settling rows when a task ends (core, shared with Codex)
 
-When a task is stopped while an interaction is pending, its
-`channel_interactions` row stays `pending`. `expireRemoteInteraction` returns
-early because the owning task is no longer active, and nothing else settles
-the row. Answering it is refused ("owning task is no longer active"), so no
-approval can leak into another turn, but the Console still lists it until a
-restart expires it.
+When a channel task ends for any reason (finished, failed, timed out or
+stopped), `finishRemoteTask` marks the `channel_interactions` rows that task
+left `pending` as `expired`, with `resolved_by = system-task-ended`, and turns
+their cards to "expired". The claim is nonce-guarded, so an answer that races
+the task's end either lands first or is refused. Before this, such rows stayed
+`pending` in the Console until a restart (`system-restart`) expired them.
+`expireRemoteInteraction` could not settle them, because it returns once the
+owning task is no longer active.

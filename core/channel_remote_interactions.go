@@ -154,6 +154,54 @@ func (e *Engine) expireRemoteInteraction(ctx context.Context, rt *channelRuntime
 	}
 }
 
+// interactionTaskEndedActor marks interactions expired because their task
+// ended (stopped, failed, timed out or finished) while they were pending.
+const interactionTaskEndedActor = "system-task-ended"
+
+// settleTaskInteractions expires the interactions a finished task left
+// pending. Nothing can answer them any more: the native request ended with
+// the turn, and resolveRemoteInteraction refuses a task that is no longer
+// active. Without this they stay pending in the Console and on cards until
+// the next restart. The claim is nonce-guarded, so an answer that raced the
+// task's end wins or loses cleanly.
+func (e *Engine) settleTaskInteractions(rt *channelRuntime, task ChannelTask, msg *Message) {
+	if e.channelControl == nil || rt == nil || task.ID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	interactions, err := e.channelControl.ListChannelInteractions(ctx, rt.channel.ID, task.ConversationID, true)
+	if err != nil {
+		e.log.Warn("list interactions of finished task", "channel", rt.channel.ID, "task", task.ID, "err", err)
+		return
+	}
+	updater, _ := rt.platform.(AgentInteractionUpdateReplier)
+	for _, interaction := range interactions {
+		if interaction.TaskID != task.ID || interaction.Status != ChannelInteractionPending {
+			continue
+		}
+		claimed, err := e.channelControl.ResolveChannelInteraction(ctx, interaction.ID, interaction.Nonce, interactionTaskEndedActor, ChannelInteractionExpired)
+		if err != nil {
+			e.log.Warn("expire interaction of finished task", "channel", rt.channel.ID, "interaction", interaction.ID, "err", err)
+			continue
+		}
+		if !claimed || updater == nil || interaction.MessageID == "" {
+			continue
+		}
+		interaction.Status = ChannelInteractionExpired
+		interaction.ResolvedBy = interactionTaskEndedActor
+		interaction.ResolvedAt = time.Now().UTC()
+		cardMsg := &Message{ChannelID: rt.channel.ID, Platform: rt.channel.Type, ConversationKey: interaction.ConversationKey}
+		if msg != nil {
+			cardMsg = cloneChannelMessage(msg)
+		}
+		cardMsg.InteractionMessageID = interaction.MessageID
+		if err := updater.UpdateAgentInteraction(ctx, cardMsg, interaction, "expired"); err != nil {
+			e.log.Warn("expire interaction card of finished task", "channel", rt.channel.ID, "interaction", interaction.ID, "err", err)
+		}
+	}
+}
+
 func (e *Engine) resolveRemoteInteraction(ctx context.Context, rt *channelRuntime, msg *Message, action AgentInteractionAction, local bool) error {
 	if e.channelControl == nil {
 		return fmt.Errorf("channel interaction store is unavailable")
