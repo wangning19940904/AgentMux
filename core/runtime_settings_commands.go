@@ -170,7 +170,7 @@ func runtimeSettingsPickerState(settings RuntimeSettingsSession, scope RuntimeSe
 		Unsupported:           unsupported,
 	}
 	if current.ApprovalMode == ApprovalModeManual {
-		if _, interactive := settings.(InteractiveAgentSession); !interactive && len(caps.ApprovalModes) > 0 {
+		if _, interactive := settings.(InteractionResolver); !interactive && len(caps.ApprovalModes) > 0 {
 			state.Hint = "当前运行时不能在渠道中暂停并逐次审批；手动模式会拦截工具。需要执行工具时请选择智能自动审批或 YOLO。"
 		}
 	}

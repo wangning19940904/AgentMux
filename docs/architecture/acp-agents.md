@@ -118,12 +118,14 @@ Optional `core` interfaces the adapter implements:
 - `core.RuntimeSettingsSession`, for the approval mode only. ACP v1 has no
   stable model selection, so no model, effort or speed settings are offered.
 
-The session does **not** implement `core.InteractiveAgentSession`. That
-interface bundles `Steer` with `Interrupt` and `ResolveInteraction`, and ACP
-v1 has no way to steer a running turn. Offering it would show a steering
-control that always fails. `Interrupt` and `ResolveInteraction` exist as
-methods on the session for when `core` splits the interface. Cancelling a
-turn's context sends `session/cancel`. See "Known gaps".
+- `core.InteractionResolver`, so channel cards, the local console and guards
+  answer the agent's permission requests by interaction id.
+
+The session does **not** implement `core.InteractiveAgentSession`, which adds
+`Steer`, `Interrupt` and `ActiveTurnID`. ACP v1 has no way to steer a running
+turn, and offering it would show a steering control that always fails.
+Cancelling a turn's context sends `session/cancel`. An `Interrupt` method does
+the same, but the Engine reaches it only through `InteractiveAgentSession`.
 
 ## Session updates
 
@@ -175,14 +177,14 @@ A request that goes to a person becomes an `EventPermission`. Its
 - `permission_approval` for anything else.
 
 `Metadata.acp_permission_options` lists the agent's options. The answer comes
-through `RespondPermission`, which answers the oldest pending request, or
-through `ResolveInteraction`. Decisions map onto the agent's own option ids,
+through `ResolveInteraction` (channel cards, the local console, guards) or
+`RespondPermission`, which answers the oldest pending request. Decisions map onto the agent's own option ids,
 which are passed through unchanged:
 
 | Decision | Option sent |
 | --- | --- |
 | `accept` | `allow_once`. If the agent offers only `allow_always`, the call fails and asks for an explicit choice. |
-| `acceptForSession` | `allow_always`, else `allow_once` |
+| `acceptForSession` | `allow_once`, as for `accept`. A card's "allow for this session" lasts until AgentMux restarts, but the agent remembers `allow_always` for a scope it decides, which may be longer. To choose `allow_always`, pass its option id. |
 | `decline` | `reject_once`, else the `cancelled` outcome. `reject_always` is never chosen for the user, because the agent would remember it. |
 | `cancel` | the `cancelled` outcome |
 | any offered `optionId` | that option |
@@ -237,13 +239,10 @@ otherwise ignored.
 
 ## Known gaps
 
-- **Channel approval cards.** The Engine resolves channel interaction cards
-  only through `core.InteractiveAgentSession`, and this session does not
-  implement it (see above). In `manual` mode, a permission request is
-  answered by a guard rule through `RespondPermission`. A request nothing
-  answers is declined after 10 minutes. Splitting `ResolveInteraction` and
-  `Interrupt` out of `InteractiveAgentSession` in `core` would let the
-  existing cards drive ACP agents with no change here.
+- **Steering and channel stop.** Without `InteractiveAgentSession`, a
+  follow-up message queues instead of steering. A channel stop cancels the
+  turn's context, which sends `session/cancel`, rather than calling
+  `Interrupt`.
 - Not implemented: terminals, elicitation, image or file prompt content,
   passing MCP servers, `session/list`, `session/set_config_option` (model and
   mode pickers), subagents, and sign-in. Each is either not advertised or

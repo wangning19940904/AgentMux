@@ -160,12 +160,15 @@ func TestOutcomeFor(t *testing.T) {
 		err      bool
 	}{
 		{all, "accept", "selected:a1", false},
-		{all, "acceptForSession", "selected:a2", false},
+		// acceptForSession never becomes allow_always: the agent would
+		// remember it beyond the AgentMux session the card promises.
+		{all, "acceptForSession", "selected:a1", false},
 		{all, "decline", "selected:r1", false},
 		{all, "cancel", "cancelled:", false},
 		{all, "r2", "selected:r2", false},
 		{onlyAlways, "accept", "", true},
-		{onlyAlways, "acceptForSession", "selected:a2", false},
+		{onlyAlways, "acceptForSession", "", true},
+		{onlyAlways, "a2", "selected:a2", false},
 		// reject_always is remembered by the agent, so a plain decline never
 		// picks it; the cancelled outcome declines without remembering.
 		{onlyAlways, "decline", "cancelled:", false},

@@ -47,6 +47,7 @@ type session struct {
 var _ core.AgentSession = (*session)(nil)
 var _ core.NativeSessioned = (*session)(nil)
 var _ core.RuntimeSettingsSession = (*session)(nil)
+var _ core.InteractionResolver = (*session)(nil)
 
 func newSession(opts options, settings runner.Settings, workDir string) (*session, error) {
 	if strings.TrimSpace(workDir) == "" {
@@ -327,9 +328,10 @@ func (s *session) run(ctx context.Context, proc *process, t *turn, sessionID, te
 }
 
 // Interrupt cancels the running turn with session/cancel. ACP defines
-// cancellation for every agent, so this needs no capability. (The session
-// does not implement core.InteractiveAgentSession: ACP v1 has no way to
-// steer a running turn.)
+// cancellation for every agent, so this needs no capability. The session
+// implements core.InteractionResolver but not core.InteractiveAgentSession:
+// ACP v1 has no way to steer a running turn, and offering Steer would show a
+// control that always fails.
 func (s *session) Interrupt(context.Context) error {
 	s.mu.Lock()
 	t := s.turn

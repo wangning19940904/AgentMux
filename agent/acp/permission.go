@@ -118,21 +118,19 @@ func declineOutcome(options []permissionOption) permissionOutcome {
 // accept, acceptForSession, decline and cancel are AgentMux's decisions;
 // any other value must be one of the option ids the agent offered and is
 // passed through unchanged.
+//
+// acceptForSession approves this request only. AgentMux's "allow for this
+// session" lasts until AgentMux restarts, while an agent remembers its
+// allow_always option for a scope of its own choosing, possibly longer, so
+// mapping one onto the other would grant more than the person agreed to.
+// allow_always stays reachable by passing its option id.
 func outcomeFor(options []permissionOption, decision string) (permissionOutcome, error) {
 	switch decision {
-	case "accept":
+	case "accept", "acceptForSession":
 		if option, ok := optionOfKind(options, optionAllowOnce); ok {
 			return permissionOutcome{Outcome: "selected", OptionID: option.OptionID}, nil
 		}
 		return permissionOutcome{}, fmt.Errorf("acp: the agent offers no one-time approval for this request; choose one of its options: %s", optionSummary(options))
-	case "acceptForSession":
-		if option, ok := optionOfKind(options, optionAllowAlways); ok {
-			return permissionOutcome{Outcome: "selected", OptionID: option.OptionID}, nil
-		}
-		if option, ok := optionOfKind(options, optionAllowOnce); ok {
-			return permissionOutcome{Outcome: "selected", OptionID: option.OptionID}, nil
-		}
-		return permissionOutcome{}, fmt.Errorf("acp: the agent offers no approval option for this request")
 	case "decline", "":
 		return declineOutcome(options), nil
 	case "cancel":

@@ -277,6 +277,27 @@ func TestPermissionPassesAgentOptionIDs(t *testing.T) {
 	}
 }
 
+// A channel card's "allow for this session" lasts until AgentMux restarts;
+// the agent's allow_always may last longer, so it is not chosen.
+func TestCardSessionApprovalIsOneTime(t *testing.T) {
+	h := newHarness(t, fakeOptions{})
+	s := h.start("")
+	var resolver core.InteractionResolver = s
+	events := send(t, s, "permission", func(ev *core.Event) {
+		if ev.Type == core.EventPermission {
+			if err := resolver.ResolveInteraction(context.Background(), ev.Interaction.ID, core.AgentInteractionResponse{Decision: "acceptForSession"}); err != nil {
+				t.Errorf("resolve: %v", err)
+			}
+		}
+	})
+	if final := last(t, events); final.Text != "outcome:selected:yes-once" {
+		t.Fatalf("final = %q", final.Text)
+	}
+	if _, steerable := any(s).(core.InteractiveAgentSession); steerable {
+		t.Fatal("an ACP session must not claim it can steer")
+	}
+}
+
 func TestPermissionDeclinableWithoutRejectOption(t *testing.T) {
 	h := newHarness(t, fakeOptions{})
 	s := h.start("")
