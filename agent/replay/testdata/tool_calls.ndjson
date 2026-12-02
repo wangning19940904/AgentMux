@@ -1,0 +1,11 @@
+{"replay":"header","version":1,"scenario":"tool_calls","description":"Reads a file, runs the tests (one tool call with output) and summarizes."}
+{"replay":"turn","prompt":"Run the tests and tell me what fails."}
+{"after_ms":150,"type":"thinking","item_id":"reasoning-1","text":"I'll look at the Makefile to find the test command, then run it."}
+{"after_ms":200,"type":"tool_use","item_id":"call-read","tool_call_id":"call-read","tool_name":"Read","tool_input":"/home/user/acme/app/Makefile","tool_input_raw":"{\"file_path\":\"/home/user/acme/app/Makefile\"}","status":"in_progress"}
+{"after_ms":180,"type":"tool_use","item_id":"call-read","tool_call_id":"call-read","tool_name":"Read","status":"completed","tool_result":"test:\n\tgo test ./...\n\nlint:\n\tgo vet ./...","tool_result_raw":"test:\n\tgo test ./...\n\nlint:\n\tgo vet ./...\n"}
+{"after_ms":150,"type":"tool_use","item_id":"call-test","tool_call_id":"call-test","tool_name":"Bash","tool_input":"go test ./...","tool_input_raw":"{\"command\":\"go test ./...\",\"cwd\":\"/home/user/acme/app\"}","status":"in_progress"}
+{"after_ms":1400,"type":"tool_use","item_id":"call-test","tool_call_id":"call-test","tool_name":"Bash","status":"completed","tool_result":"ok  \tacme/app/cmd/server\t0.412s\n--- FAIL: TestParseLimit (0.00s)\n    limit_test.go:18: ParseLimit(\"-1\") = -1, want error\nFAIL\tacme/app/store\t0.087s","tool_result_raw":"ok  \tacme/app/cmd/server\t0.412s\n--- FAIL: TestParseLimit (0.00s)\n    limit_test.go:18: ParseLimit(\"-1\") = -1, want error\nFAIL\nFAIL\tacme/app/store\t0.087s\nFAIL\n","metadata":{"exit_code":"1"}}
+{"after_ms":250,"type":"output","item_id":"msg-1","delta":"One test fails: `TestParseLimit` in `store/`."}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":" `ParseLimit(\"-1\")` returns `-1` where the test expects an error."}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":" Everything in `cmd/server` passes."}
+{"after_ms":50,"type":"final","item_id":"msg-1","final":true,"status":"completed","duration_ms":3020,"text":"One test fails: `TestParseLimit` in `store/`. `ParseLimit(\"-1\")` returns `-1` where the test expects an error. Everything in `cmd/server` passes.","usage":{"model":"replay-model","input_tokens":4210,"output_tokens":96,"cache_read_tokens":3600,"total_tokens":4306,"duration_ms":3020}}

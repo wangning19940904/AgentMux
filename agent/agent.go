@@ -6,5 +6,6 @@ package agent
 import (
 	_ "github.com/wangning19940904/AgentMux/agent/claudecode"
 	_ "github.com/wangning19940904/AgentMux/agent/cliagents"
+	_ "github.com/wangning19940904/AgentMux/agent/replay"
 	_ "github.com/wangning19940904/AgentMux/agent/terminal"
 )

@@ -1,0 +1,161 @@
+{"replay":"header","version":1,"scenario":"long_stream","description":"A long turn for UI work: reasoning updates, several tool calls and a long markdown answer streamed in small pieces (about 20 seconds at speed 1)."}
+{"replay":"turn","prompt":"Explain how requests flow through acme/app and suggest improvements."}
+{"after_ms":100,"type":"model_request","status":"started"}
+{"after_ms":250,"type":"thinking","item_id":"reasoning-1","delta":"Mapping the request path."}
+{"after_ms":250,"type":"thinking","item_id":"reasoning-1","delta":" Starting at the HTTP router,"}
+{"after_ms":250,"type":"thinking","item_id":"reasoning-1","delta":" then the handlers,"}
+{"after_ms":250,"type":"thinking","item_id":"reasoning-1","delta":" then the store calls."}
+{"after_ms":200,"type":"tool_use","item_id":"call-1","tool_call_id":"call-1","tool_name":"Grep","tool_input":"func .*Handler","tool_input_raw":"{\"pattern\":\"func .*Handler\",\"path\":\"/home/user/acme/app\"}","status":"in_progress"}
+{"after_ms":350,"type":"tool_use","item_id":"call-1","tool_call_id":"call-1","tool_name":"Grep","status":"completed","tool_result":"cmd/server/routes.go:14: func listHandler(w http.ResponseWriter, r *http.Request)\ncmd/server/routes.go:31: func getHandler(w http.ResponseWriter, r *http.Request)\ncmd/server/routes.go:52: func putHandler(w http.ResponseWriter, r *http.Request)"}
+{"after_ms":200,"type":"tool_use","item_id":"call-2","tool_call_id":"call-2","tool_name":"Read","tool_input":"/home/user/acme/app/cmd/server/routes.go","tool_input_raw":"{\"file_path\":\"/home/user/acme/app/cmd/server/routes.go\"}","status":"in_progress"}
+{"after_ms":350,"type":"tool_use","item_id":"call-2","tool_call_id":"call-2","tool_name":"Read","status":"completed","tool_result":"package main\n\nfunc routes(mux *http.ServeMux, s *store.Store) {\n\tmux.HandleFunc(\"GET /items\", listHandler)\n\tmux.HandleFunc(\"GET /items/{id}\", getHandler)\n\tmux.HandleFunc(\"PUT /items/{id}\", putHandler)\n}"}
+{"after_ms":200,"type":"tool_use","item_id":"call-3","tool_call_id":"call-3","tool_name":"Read","tool_input":"/home/user/acme/app/store/store.go","tool_input_raw":"{\"file_path\":\"/home/user/acme/app/store/store.go\"}","status":"in_progress"}
+{"after_ms":350,"type":"tool_use","item_id":"call-3","tool_call_id":"call-3","tool_name":"Read","status":"completed","tool_result":"package store\n\ntype Store struct {\n\tmu    sync.Mutex\n\titems map[string]Item\n}"}
+{"after_ms":240,"type":"output","item_id":"msg-1","delta":"## How "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"a request "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"flows\n\n"}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"1. **Routing.** "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"`cmd/server/routes.go` registers "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"three routes "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"on a "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"`http.ServeMux`: list, "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"get and "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"put for "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"`/items`.\n"}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"2. **Handlers.** "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"Each handler "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"decodes the "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"path value, "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"calls the "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"store and "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"writes JSON. "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"Errors are "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"written as "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"plain text "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"with a "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"status code.\n"}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"3. **Store.** "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"`store.Store` keeps "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"items in "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"a map "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"behind one "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"mutex. Every "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"call takes "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"the lock, "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"so reads "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"and writes "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"are serialized.\n\n"}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"## What "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"I would "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"change\n\n"}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"- **Use "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"a read/write "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"lock.** Lists "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"and gets "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"only read; "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"a `sync.RWMutex` "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"lets them "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"run together "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"while a "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"put still "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"excludes everyone.\n"}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"- **Return "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"errors as "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"JSON.** Clients "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"already parse "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"JSON for "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"success; a "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"`{\"error\": \"...\"}` "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"body keeps "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"one code "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"path.\n"}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"- **Validate "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"input once.** "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"`ParseLimit` accepts "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"negative numbers "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"today. Reject "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"them where "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"the query "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"is parsed, "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"and the "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"handlers stay "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"simple.\n"}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"- **Add "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"a request "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"timeout.** Wrap "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"the mux "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"in `http.TimeoutHandler` "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"so a "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"slow client "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"cannot hold "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"a handler "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"forever.\n"}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"- **Test "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"the handlers.** "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"`httptest.NewRecorder` makes "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"each route "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"a short "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"table test; "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"today only "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"the store "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"has tests.\n\n"}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"| Change "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"| Effort "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"| Risk "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"|\n"}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"| --- "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"| --- "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"| --- "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"|\n"}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"| RWMutex "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"| small "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"| low "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"|\n"}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"| JSON "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"errors | "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"small | "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"low (clients "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"must accept "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"the new "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"body) |\n"}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"| Input "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"validation | "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"small | "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"low |\n"}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"| Timeout "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"handler | "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"small | "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"medium (long "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"uploads) |\n"}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"| Handler "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"tests | "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"medium | "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"none |\n\n"}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"```go\n"}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"func (s "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"*Store) Get(id "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"string) (Item, "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"bool) {\n\t"}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"s.mu.RLock()\n\t"}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"defer s.mu.RUnlock()\n\t"}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"item, ok "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":":= s.items[id]\n\t"}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"return item, "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"ok\n"}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"}\n"}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"```\n\n"}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"None of "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"these change "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"the API's "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"shape, so "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"they can "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"land one "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"at a "}
+{"after_ms":90,"type":"output","item_id":"msg-1","delta":"time. I "}
+{"after_ms":140,"type":"output","item_id":"msg-1","delta":"would start "}
+{"after_ms":110,"type":"output","item_id":"msg-1","delta":"with the "}
+{"after_ms":180,"type":"output","item_id":"msg-1","delta":"handler tests: "}
+{"after_ms":100,"type":"output","item_id":"msg-1","delta":"they make "}
+{"after_ms":160,"type":"output","item_id":"msg-1","delta":"every other "}
+{"after_ms":120,"type":"output","item_id":"msg-1","delta":"change safer."}
+{"after_ms":60,"type":"final","item_id":"msg-1","final":true,"status":"completed","duration_ms":21000,"text":"## How a request flows\n\n1. **Routing.** `cmd/server/routes.go` registers three routes on a `http.ServeMux`: list, get and put for `/items`.\n2. **Handlers.** Each handler decodes the path value, calls the store and writes JSON. Errors are written as plain text with a status code.\n3. **Store.** `store.Store` keeps items in a map behind one mutex. Every call takes the lock, so reads and writes are serialized.\n\n## What I would change\n\n- **Use a read/write lock.** Lists and gets only read; a `sync.RWMutex` lets them run together while a put still excludes everyone.\n- **Return errors as JSON.** Clients already parse JSON for success; a `{\"error\": \"...\"}` body keeps one code path.\n- **Validate input once.** `ParseLimit` accepts negative numbers today. Reject them where the query is parsed, and the handlers stay simple.\n- **Add a request timeout.** Wrap the mux in `http.TimeoutHandler` so a slow client cannot hold a handler forever.\n- **Test the handlers.** `httptest.NewRecorder` makes each route a short table test; today only the store has tests.\n\n| Change | Effort | Risk |\n| --- | --- | --- |\n| RWMutex | small | low |\n| JSON errors | small | low (clients must accept the new body) |\n| Input validation | small | low |\n| Timeout handler | small | medium (long uploads) |\n| Handler tests | medium | none |\n\n```go\nfunc (s *Store) Get(id string) (Item, bool) {\n\ts.mu.RLock()\n\tdefer s.mu.RUnlock()\n\titem, ok := s.items[id]\n\treturn item, ok\n}\n```\n\nNone of these change the API's shape, so they can land one at a time. I would start with the handler tests: they make every other change safer.","usage":{"model":"replay-model","input_tokens":12800,"output_tokens":540,"cache_read_tokens":9000,"total_tokens":13340,"duration_ms":21000}}

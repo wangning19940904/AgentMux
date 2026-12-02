@@ -1,0 +1,4 @@
+{"replay":"header","version":1,"scenario":"usage_limit","description":"The turn is refused because the framework account reached its usage limit."}
+{"replay":"turn","prompt":"Add a changelog entry."}
+{"after_ms":300,"type":"model_request","status":"started"}
+{"after_ms":400,"type":"error","error":"You've hit your usage limit. Try again in 2 hours 15 minutes."}
