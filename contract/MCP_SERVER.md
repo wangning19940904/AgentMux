@@ -148,3 +148,8 @@ variable from its adapter; Codex shares one app-server across conversations
 and needs a per-thread header instead. Until those land, a worker reaches the
 tools only when its environment already has `AGENTMUX_MCP_TOKEN`; the worker
 CLIs remain the way workers act.
+
+Codex (seen with 0.172.0) also ignores a project's `.codex/config.toml` until
+that project is trusted ("Untrusted project-local configuration is disabled"),
+which holds for every managed MCP server, not only this one. A Codex worker in
+an untrusted directory gets no managed MCP servers from the file.
