@@ -53,7 +53,9 @@ type MailConfig struct {
 }
 
 // Enabled reports whether AgentMux can send email.
-func (m MailConfig) Enabled() bool { return strings.TrimSpace(m.Host) != "" && strings.TrimSpace(m.From) != "" }
+func (m MailConfig) Enabled() bool {
+	return strings.TrimSpace(m.Host) != "" && strings.TrimSpace(m.From) != ""
+}
 
 // AuthConfig holds the ways besides a password that people sign in.
 type AuthConfig struct {
