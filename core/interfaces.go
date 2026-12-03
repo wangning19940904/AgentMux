@@ -527,6 +527,25 @@ type InteractionResolver interface {
 	ResolveInteraction(ctx context.Context, interactionID string, response AgentInteractionResponse) error
 }
 
+// ApprovalRelayReporter is implemented by an InteractionResolver whose
+// approval prompts can be off for a session (Claude Code's permission relay
+// is opt-in); it reports whether the runtime asks before a tool call instead
+// of denying it.
+type ApprovalRelayReporter interface {
+	RelaysApprovals() bool
+}
+
+// relaysApprovals reports whether session can pause for per-call approvals.
+func relaysApprovals(session any) bool {
+	if _, ok := session.(InteractionResolver); !ok {
+		return false
+	}
+	if reporter, ok := session.(ApprovalRelayReporter); ok {
+		return reporter.RelaysApprovals()
+	}
+	return true
+}
+
 // InteractiveAgentSession is implemented by runtimes that support mutating an
 // active turn (steering and interrupting it) and resolving correlated native
 // interactions.

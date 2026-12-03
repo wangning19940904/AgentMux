@@ -31,6 +31,13 @@ const (
 // Older or unrecognised versions keep the one-shot --print transport.
 var minRelayVersion = claudeVersion{2, 1, 330}
 
+// minSteerVersion is the oldest Claude Code verified to take a user message
+// written to stdin mid-turn into the running turn and to report it by uuid
+// (command_lifecycle, user_message_uuids). From this version every session
+// uses the stdin transport and can be steered; older ones keep today's
+// transports.
+var minSteerVersion = claudeVersion{2, 1, 334}
+
 const versionProbeTimeout = 5 * time.Second
 
 type claudeVersion [3]int
@@ -66,36 +73,52 @@ func parseClaudeVersion(out string) (claudeVersion, bool) {
 	return v, true
 }
 
-type relaySupport struct {
-	ok     bool
-	reason string
+// cliSupport is what the installed claude can do, from its --version.
+type cliSupport struct {
+	version claudeVersion
+	known   bool
+	reason  string // why the version is unknown
+}
+
+func (c cliSupport) atLeast(v claudeVersion) bool { return c.known && !c.version.less(v) }
+
+// relay reports whether the stdio permission relay can be used.
+func (c cliSupport) relay() bool { return c.atLeast(minRelayVersion) }
+
+// steer reports whether turns can be steered over stdin.
+func (c cliSupport) steer() bool { return c.atLeast(minSteerVersion) }
+
+func (c cliSupport) relayUnavailableReason() string {
+	if !c.known {
+		return c.reason
+	}
+	return "claude " + c.version.String() + " is older than " + minRelayVersion.String()
 }
 
 var (
-	relaySupportMu    sync.Mutex
-	relaySupportCache = map[string]relaySupport{}
+	cliSupportMu    sync.Mutex
+	cliSupportCache = map[string]cliSupport{}
 )
 
-// relaySupported reports whether the claude on PATH is new enough for the
-// permission relay. The answer is cached per binary path; a failed probe is
-// cached too, so an unusable CLI costs one probe per process.
-func (a *Agent) relaySupported(ctx context.Context) relaySupport {
+// cliSupport probes the claude on PATH once per binary path; a failed probe
+// is cached too, so an unusable CLI costs one probe per process.
+func (a *Agent) cliSupport(ctx context.Context) cliSupport {
 	binary := claudeBinary()
-	relaySupportMu.Lock()
-	defer relaySupportMu.Unlock()
-	if cached, ok := relaySupportCache[binary]; ok {
+	cliSupportMu.Lock()
+	defer cliSupportMu.Unlock()
+	if cached, ok := cliSupportCache[binary]; ok {
 		return cached
 	}
-	support := probeRelaySupport(ctx, binary, a.env)
-	relaySupportCache[binary] = support
-	if !support.ok {
+	support := probeCLISupport(ctx, binary, a.env)
+	cliSupportCache[binary] = support
+	if a.permissionRelay && !support.relay() {
 		slog.Default().Warn("claude permission relay unavailable; tool calls that need approval stay denied",
-			"binary", binary, "reason", support.reason)
+			"binary", binary, "reason", support.relayUnavailableReason())
 	}
 	return support
 }
 
-func probeRelaySupport(ctx context.Context, binary string, env map[string]string) relaySupport {
+func probeCLISupport(ctx context.Context, binary string, env map[string]string) cliSupport {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "--version")
@@ -103,16 +126,13 @@ func probeRelaySupport(ctx context.Context, binary string, env map[string]string
 	cmd.Env = runner.BuildEnv(env, "CLAUDECODE")
 	out, err := cmd.Output()
 	if err != nil {
-		return relaySupport{reason: "claude --version failed: " + err.Error()}
+		return cliSupport{reason: "claude --version failed: " + err.Error()}
 	}
 	version, ok := parseClaudeVersion(string(out))
 	if !ok {
-		return relaySupport{reason: "unrecognised claude --version output: " + strings.TrimSpace(string(out))}
+		return cliSupport{reason: "unrecognised claude --version output: " + strings.TrimSpace(string(out))}
 	}
-	if version.less(minRelayVersion) {
-		return relaySupport{reason: "claude " + version.String() + " is older than " + minRelayVersion.String()}
-	}
-	return relaySupport{ok: true}
+	return cliSupport{version: version, known: true}
 }
 
 // permissionRelayRequested reads the per-agent switch from config or env.

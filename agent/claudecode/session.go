@@ -217,6 +217,52 @@ type streamContent struct {
 type streamMapper struct {
 	buf            string
 	requestedModel string
+	// prior is the answer of earlier native turns of this turn (a steer
+	// answered after a result, see carry); later output is appended to it.
+	prior string
+}
+
+// text is the answer so far: earlier native turns, then the current one.
+func (m *streamMapper) text() string {
+	return joinAnswers(m.prior, m.buf)
+}
+
+func joinAnswers(prior, current string) string {
+	switch {
+	case prior == "":
+		return current
+	case current == "":
+		return prior
+	}
+	return prior + "\n\n" + current
+}
+
+// resultText is a result line's answer, joined to the earlier native turns.
+func (m *streamMapper) resultText(l streamLine) string {
+	text := l.Result
+	if text == "" {
+		text = m.buf
+	}
+	return joinAnswers(m.prior, text)
+}
+
+// finish ends a turn whose last result was carried: the answer so far is
+// final.
+func (m *streamMapper) finish() []*core.Event {
+	return []*core.Event{{Type: core.EventFinal, Text: m.text(), Final: true}}
+}
+
+// carry maps a result line that does not end the turn, because Claude
+// answers a steer in another native turn next. Its answer stays on screen as
+// output, not final, and becomes the prefix of what follows.
+func (m *streamMapper) carry(b []byte) []*core.Event {
+	var l streamLine
+	if err := json.Unmarshal(b, &l); err != nil {
+		return nil
+	}
+	m.prior = m.resultText(l)
+	m.buf = ""
+	return []*core.Event{{Type: core.EventOutput, Text: m.prior}}
 }
 
 func (m *streamMapper) map_(b []byte) []*core.Event {
@@ -228,7 +274,7 @@ func (m *streamMapper) map_(b []byte) []*core.Event {
 	case "stream_event":
 		if l.Event.Type == "content_block_delta" && l.Event.Delta.Type == "text_delta" && l.Event.Delta.Text != "" {
 			m.buf += l.Event.Delta.Text
-			return []*core.Event{{Type: core.EventOutput, Text: m.buf}}
+			return []*core.Event{{Type: core.EventOutput, Text: m.text()}}
 		}
 		return nil
 	case "assistant":
@@ -259,11 +305,7 @@ func (m *streamMapper) map_(b []byte) []*core.Event {
 		}
 		return evs
 	case "result":
-		text := l.Result
-		if text == "" {
-			text = m.buf
-		}
-		return []*core.Event{{Type: core.EventFinal, Text: text, Final: true}}
+		return []*core.Event{{Type: core.EventFinal, Text: m.resultText(l), Final: true}}
 	default:
 		return nil
 	}
@@ -301,7 +343,7 @@ func (m *streamMapper) mapAssistant(l streamLine) []*core.Event {
 	// Only emit an output event when this message actually carried text; a
 	// tool-only assistant turn should not blank the accumulated answer.
 	if text != "" || len(evs) == 0 {
-		evs = append(evs, &core.Event{Type: core.EventOutput, Text: m.buf})
+		evs = append(evs, &core.Event{Type: core.EventOutput, Text: m.text()})
 	}
 	if hasClaudeUsage(l) {
 		u := l.Message.Usage

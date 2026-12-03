@@ -372,9 +372,9 @@ func TestRelayIsOffByDefault(t *testing.T) {
 		t.Fatal("the relay must be opt-in")
 	}
 	runTurn(t, context.Background(), sess, "hi", nil)
-	for _, entry := range readFakeLog(t, logPath) {
-		if slices.Contains(entry.Args, "--version") {
-			t.Fatal("no version probe when the relay is off")
+	for _, args := range turnArgs(readFakeLog(t, logPath)) {
+		if slices.Contains(args, "--input-format") {
+			t.Fatal("without the relay a claude older than 2.1.334 keeps the one-shot transport")
 		}
 	}
 }
