@@ -89,7 +89,9 @@ func approve(t *testing.T, host accountHost, login string) {
 	}
 }
 
-func TestRegisteringWithAnEmailConfirmsItAndSignsInByIt(t *testing.T) {
+var signupCode = regexp.MustCompile(`\b(\d{6})\b`)
+
+func TestSigningUpProvesTheAddressWithACodeAndSignsInByIt(t *testing.T) {
 	host, mail := newIdentityHost(t)
 	alice := host.browser(t)
 	if state := alice.session(); !state.PasswordReset {
@@ -101,30 +103,31 @@ func TestRegisteringWithAnEmailConfirmsItAndSignsInByIt(t *testing.T) {
 	if identified.State != store.LoginUnregistered || identified.Email != "alice@example.com" || identified.Login != "alice" {
 		t.Fatalf("an unknown address suggests a login: %+v", identified)
 	}
-	alice.mustOK(http.MethodPost, "/api/v1/auth/register", map[string]any{"login": "alice", "password": "alice-password-1", "email": "alice@example.com"}, nil)
-	check := mail.waitFor(t, "alice@example.com")
-	if !strings.Contains(check.Subject, "Confirm") {
-		t.Fatalf("check = %+v", check)
+	// Where email works, a sign-up needs an address and its code.
+	if code := alice.do(http.MethodPost, "/api/v1/auth/register", map[string]any{"login": "alice", "password": "alice-password-1"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("a sign-up without an address = %d", code)
 	}
+	alice.mustOK(http.MethodPost, "/api/v1/auth/register/code", map[string]string{"email": "Alice@Example.com"}, nil)
+	message := mail.waitFor(t, "alice@example.com")
+	match := signupCode.FindStringSubmatch(message.Subject)
+	if match == nil || !strings.Contains(message.Text, match[1]) {
+		t.Fatalf("code mail = %+v", message)
+	}
+	if code := alice.do(http.MethodPost, "/api/v1/auth/register", map[string]any{"login": "alice", "password": "alice-password-1", "email": "alice@example.com", "email_code": "000000"}, nil); code != http.StatusBadRequest {
+		t.Fatalf("a wrong code = %d", code)
+	}
+	alice.mustOK(http.MethodPost, "/api/v1/auth/register", map[string]any{"login": "alice", "password": "alice-password-1", "email": "alice@example.com", "email_code": match[1]}, nil)
 	account, _ := host.st.GetAccountByLogin(context.Background(), "alice")
-	if account.Email != "alice@example.com" || account.EmailVerified || account.Status != core.AccountStatusPending {
+	if account.Email != "alice@example.com" || !account.EmailVerified || account.Status != core.AccountStatusPending {
 		t.Fatalf("registered = %+v", account)
 	}
-	// Another registration cannot take the address.
+	// The code is spent, and the address is taken.
 	bob := host.browser(t)
-	if code := bob.do(http.MethodPost, "/api/v1/auth/register", map[string]any{"login": "bob", "password": "bob-password-11", "email": "ALICE@example.com"}, nil); code != http.StatusConflict {
-		t.Fatalf("a taken address = %d", code)
+	if code := bob.do(http.MethodPost, "/api/v1/auth/register", map[string]any{"login": "bob", "password": "bob-password-11", "email": "alice@example.com", "email_code": match[1]}, nil); code != http.StatusGone && code != http.StatusConflict {
+		t.Fatalf("reusing the code = %d", code)
 	}
-
-	// The link confirms it, once.
-	token := tokenIn(t, check)
-	alice.mustOK(http.MethodPost, "/api/v1/auth/email/verify", map[string]string{"token": token}, nil)
-	if code := alice.do(http.MethodPost, "/api/v1/auth/email/verify", map[string]string{"token": token}, nil); code != http.StatusGone {
-		t.Fatalf("a used link = %d", code)
-	}
-	account, _ = host.st.GetAccountByLogin(context.Background(), "alice")
-	if !account.EmailVerified {
-		t.Fatalf("after the link = %+v", account)
+	if code := bob.do(http.MethodPost, "/api/v1/auth/register/code", map[string]string{"email": "ALICE@example.com"}, nil); code != http.StatusConflict {
+		t.Fatalf("a code for a taken address = %d", code)
 	}
 
 	approve(t, host, "alice")

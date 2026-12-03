@@ -444,3 +444,41 @@ it("says why a Google sign-in did not finish", async () => {
     window.history.replaceState(null, "", "/");
   }
 });
+
+it("mails a sign-up code and sends it with the registration", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(api, "authSession").mockResolvedValue({ ...signedOut, password_reset: true });
+  vi.spyOn(api, "identify").mockResolvedValue({
+    login: "dana", email: "dana@example.com", state: "unregistered", setup_required: false, registration_open: true,
+  });
+  const sendCode = vi.spyOn(api, "requestSignupCode").mockResolvedValue({ ok: true, expires_in_minutes: 15 });
+  const register = vi.spyOn(api, "register").mockResolvedValue({ account: { id: "acct_9", login: "dana", role: "member" }, status: "pending" });
+  const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+  try {
+    await act(async () => { setInput(visibleInputs(container)[0], "dana@example.com"); });
+    await act(async () => { submit(container); });
+    // name, email (prefilled), password, repeat
+    const [, emailField, password, confirm] = visibleInputs(container);
+    expect(emailField.value).toBe("dana@example.com");
+    await act(async () => {
+      setInput(password, "dana-password-1");
+      setInput(confirm, "dana-password-1");
+    });
+    await act(async () => { submit(container); });
+    expect(register).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Send a code");
+
+    await act(async () => { button(container, "Send code").click(); });
+    expect(sendCode).toHaveBeenCalledWith("dana@example.com");
+    expect(container.textContent).toContain("We sent a 6-digit code to dana@example.com");
+    const code = container.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!;
+    await act(async () => { setInput(code, "123456"); });
+    await act(async () => { submit(container); });
+    expect(register).toHaveBeenCalledWith({
+      login: "dana", password: "dana-password-1", email: "dana@example.com", email_code: "123456",
+    });
+    expect(container.textContent).toContain("Waiting for approval");
+  } finally {
+    await act(async () => { root.unmount(); });
+  }
+});

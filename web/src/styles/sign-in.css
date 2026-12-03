@@ -772,3 +772,19 @@
 .auth-flash .sign-in-forget {
   flex: none;
 }
+
+/* An address and the button that mails its sign-up code, side by side. */
+.sign-in-code-row {
+  display: flex;
+  gap: 8px;
+}
+
+.sign-in-code-row > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sign-in-code-row > button {
+  flex: none;
+  white-space: nowrap;
+}

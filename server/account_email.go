@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
@@ -38,7 +40,12 @@ const (
 	accountOpVerifyEmail      = "verify-email"
 	accountOpSetEmail         = "set-email"
 	accountOpSendVerification = "send-verification"
+	// accountOpSignupCode mails a code to an address someone is signing up
+	// with; registration then needs it.
+	accountOpSignupCode = "signup-code"
 )
+
+const signupCodeTTL = 15 * time.Minute
 
 // accountCodeMailUnavailable: this AgentMux cannot send email.
 const accountCodeMailUnavailable = "mail_unavailable"
@@ -50,6 +57,62 @@ func (s *Server) registerAccountEmailRoutes() {
 	s.mux.HandleFunc("POST /api/v1/auth/email", s.handleOwnEmail)
 	s.mux.HandleFunc("POST /api/v1/auth/email/resend", s.handleResendVerification)
 	s.mux.HandleFunc("GET /api/v1/auth/account", s.handleOwnAccount)
+	s.mux.HandleFunc("POST /api/v1/auth/register/code", s.handleSignupCode)
+}
+
+// signupCodeFailure tells a wrong code, which may be tried again, from one
+// that is spent, expired or was never sent.
+func signupCodeFailure(err error) error {
+	switch {
+	case errors.Is(err, store.ErrSignupCodeWrong):
+		return accountFailure(http.StatusBadRequest, "code_wrong", err.Error())
+	case errors.Is(err, store.ErrTokenInvalid):
+		return accountFailure(http.StatusGone, "code_invalid", "this code has expired or was used up; ask for a new one")
+	}
+	return err
+}
+
+// newSignupCode is six random digits.
+func newSignupCode() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%06d", n.Int64()), nil
+}
+
+// handleSignupCode mails a sign-up code to an address. Every request counts
+// against the caller's address and the address asked about.
+func (s *Server) handleSignupCode(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !consoleOriginRequest(r) {
+		writeErr(w, http.StatusForbidden, "sign up from the AgentMux Console")
+		return
+	}
+	s.serveSignupCode(w, r, s.runAccountOp)
+}
+
+func (s *Server) serveSignupCode(w http.ResponseWriter, r *http.Request, run func(context.Context, accountOp) (accountOpResult, error)) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if !decodeJSONInto(w, r, &req) {
+		return
+	}
+	email, addr := core.NormalizeEmail(req.Email), clientAddr(r)
+	if err := core.ValidateEmail(email); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.limitedAuthRequest(w, "code:"+email, addr) {
+		return
+	}
+	s.signIns.failure("code:"+email, addr)
+	if _, err := run(r.Context(), accountOp{Op: accountOpSignupCode, Email: &email}); err != nil {
+		writeAccountOpError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "expires_in_minutes": int(signupCodeTTL / time.Minute)})
 }
 
 // handleOwnAccount returns the signed-in person's account as its settings
@@ -229,6 +292,45 @@ func (s *Server) applyAccountEmailOp(ctx context.Context, op accountOp) (account
 			}
 		}
 		return accountOpResult{Account: account}, nil
+
+	case accountOpSignupCode:
+		if !s.mailEnabled() {
+			return accountOpResult{}, accountFailure(http.StatusServiceUnavailable, accountCodeMailUnavailable, "this AgentMux cannot send email")
+		}
+		email := core.NormalizeEmail(derefString(op.Email))
+		if err := core.ValidateEmail(email); err != nil {
+			return accountOpResult{}, accountFailure(http.StatusBadRequest, "", err.Error())
+		}
+		count, err := st.CountAccounts(ctx)
+		if err != nil {
+			return accountOpResult{}, err
+		}
+		if count == 0 {
+			return accountOpResult{}, accountFailure(http.StatusConflict, accountCodeSetupRequired,
+				"this AgentMux has no administrator yet; whoever runs it creates the first account")
+		}
+		if existing, err := st.GetAccountByEmail(ctx, email); err != nil {
+			return accountOpResult{}, err
+		} else if existing != nil {
+			return accountOpResult{}, accountStoreError(store.ErrEmailTaken)
+		}
+		code, err := newSignupCode()
+		if err != nil {
+			return accountOpResult{}, err
+		}
+		if err := st.CreateSignupCode(ctx, email, code, signupCodeTTL); err != nil {
+			return accountOpResult{}, err
+		}
+		if err := s.sendAccountMail(ctx, mailer.Message{
+			To:      email,
+			Subject: code + " is your AgentMux verification code",
+			Text: fmt.Sprintf("Your AgentMux verification code is:\n\n    %s\n\n"+
+				"Enter it where you are signing up. It expires in %d minutes.\n"+
+				"If you did not ask for it, ignore this email.\n", code, int(signupCodeTTL/time.Minute)),
+		}); err != nil {
+			return accountOpResult{}, accountFailure(http.StatusBadGateway, accountCodeMailUnavailable, "the code could not be sent; try again in a minute")
+		}
+		return accountOpResult{}, nil
 
 	case accountOpSendVerification:
 		account, err := st.GetAccount(ctx, strings.TrimSpace(op.AccountID))

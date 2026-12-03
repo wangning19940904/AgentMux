@@ -228,6 +228,16 @@ func (s *Server) registerDeviceAccountRoutes() {
 	s.mux.HandleFunc("POST /api/v1/auth/device/leave-hub", s.handleDeviceLeaveHub)
 	s.mux.HandleFunc("POST /api/v1/auth/device/google/exchange", s.handleDeviceGoogleExchange)
 	s.mux.HandleFunc("POST /api/v1/auth/device/password/forgot", s.handleDeviceForgotPassword)
+	s.mux.HandleFunc("POST /api/v1/auth/device/register/code", s.handleDeviceSignupCode)
+}
+
+// handleDeviceSignupCode mails a sign-up code through this machine's account
+// authority, for the desktop app's registration.
+func (s *Server) handleDeviceSignupCode(w http.ResponseWriter, r *http.Request) {
+	if !s.requireMachineController(w, r) {
+		return
+	}
+	s.serveSignupCode(w, r, s.runDeviceAccountOp)
 }
 
 // deviceAccountView answers GET /api/v1/auth/device and rides along in
@@ -411,7 +421,7 @@ func (s *Server) handleDeviceRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.runDeviceAccountOp(r.Context(), accountOp{
-		Op: accountOpRegister, Login: login, DisplayName: req.DisplayName, Password: req.Password, Email: req.Email,
+		Op: accountOpRegister, Login: login, DisplayName: req.DisplayName, Password: req.Password, Email: req.Email, Code: req.EmailCode,
 	})
 	if err != nil {
 		writeAccountOpError(w, err)

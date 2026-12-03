@@ -89,6 +89,7 @@ var deviceAccountOps = map[string]bool{
 	// A forgotten password, and signing in with Google through the hub's
 	// address (account_email.go, account_google.go).
 	accountOpForgotPassword: true, accountOpHandoffExchange: true, accountOpAuthConfig: true,
+	accountOpSignupCode: true,
 }
 
 // deviceSessionTTL is how long a machine stays signed in. The account's
@@ -135,6 +136,8 @@ type accountOp struct {
 	// (account_email.go); Token is a reset or address-check link's token.
 	Email *string `json:"email,omitempty"`
 	Token string  `json:"token,omitempty"`
+	// Code is the sign-up code mailed to Email (account_email.go).
+	Code string `json:"code,omitempty"`
 	// Google is a verified Google account (account_google.go);
 	// LinkAccountID links it to that account, and AppChallenge leaves the
 	// sign-in for the app holding its verifier, which Verifier collects.
@@ -495,19 +498,25 @@ func (s *Server) applyAccountOp(ctx context.Context, op accountOp) (accountOpRes
 			return accountOpResult{}, accountFailure(http.StatusConflict, accountCodeSetupRequired,
 				"this AgentMux has no administrator yet; whoever runs it creates the first account")
 		}
+		email := core.NormalizeEmail(derefString(op.Email))
+		verified := false
+		if s.mailEnabled() {
+			// Where AgentMux can send email, a sign-up proves its address
+			// with the code mailed to it before the account exists.
+			if email == "" {
+				return accountOpResult{}, accountFailure(http.StatusBadRequest, "email_required", "an email address is needed to sign up")
+			}
+			if err := st.UseSignupCode(ctx, email, op.Code); err != nil {
+				return accountOpResult{}, signupCodeFailure(err)
+			}
+			verified = true
+		}
 		account, err := st.CreateAccount(ctx, store.NewAccount{
 			Login: login, DisplayName: derefString(op.DisplayName), Password: op.Password, Pending: true,
-			Email: derefString(op.Email),
+			Email: email, EmailVerified: verified,
 		})
 		if err != nil {
 			return accountOpResult{}, err
-		}
-		if account.Email != "" && s.mailEnabled() {
-			// The check waits for no one: an administrator sees whether
-			// the address was confirmed before approving.
-			if err := s.sendVerification(ctx, account); err != nil && s.log != nil {
-				s.log.Warn("address check not sent", "login", account.Login, "err", err)
-			}
 		}
 		return accountOpResult{Account: account}, nil
 
@@ -680,7 +689,8 @@ func (s *Server) applyAccountOp(ctx context.Context, op accountOp) (accountOpRes
 		}
 		return accountOpResult{Handover: &handover}, nil
 
-	case accountOpForgotPassword, accountOpResetWithToken, accountOpVerifyEmail, accountOpSetEmail, accountOpSendVerification:
+	case accountOpForgotPassword, accountOpResetWithToken, accountOpVerifyEmail, accountOpSetEmail, accountOpSendVerification,
+		accountOpSignupCode:
 		return s.applyAccountEmailOp(ctx, op)
 
 	case accountOpGoogle, accountOpHandoffExchange, accountOpGoogleUnlink, accountOpAuthConfig:

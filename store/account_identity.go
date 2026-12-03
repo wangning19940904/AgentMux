@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -310,4 +311,87 @@ func uniqueEmailError(err error) error {
 		return ErrEmailTaken
 	}
 	return err
+}
+
+// AccountTokenSignupCode is a code mailed to an address before the account
+// exists: whoever types it back proves they read that address. It has no
+// account, so it is found by its address, and five wrong guesses spend it.
+const AccountTokenSignupCode = "signup-code"
+
+// maxSignupCodeAttempts is how many wrong codes spend a signup code.
+const maxSignupCodeAttempts = 5
+
+// ErrSignupCodeWrong is returned for a wrong code that may be tried again.
+var ErrSignupCodeWrong = errors.New("that code is not right; check the email and try again")
+
+// CreateSignupCode stores the code for an address, replacing an earlier one.
+func (s *Store) CreateSignupCode(ctx context.Context, email, code string, ttl time.Duration) error {
+	email = core.NormalizeEmail(email)
+	now := time.Now().UTC()
+	stamp := now.Format(time.RFC3339Nano)
+	if _, err := s.writer.ExecContext(ctx, `DELETE FROM account_tokens WHERE expires_at<? OR used_at IS NOT NULL OR (purpose=? AND email=?)`,
+		stamp, AccountTokenSignupCode, email); err != nil {
+		return err
+	}
+	_, err := s.writer.ExecContext(ctx, `INSERT INTO account_tokens (id,account_id,purpose,token_hash,email,data,created_at,expires_at)
+		VALUES (?,?,?,?,?,?,?,?)`,
+		newRecordID("atok"), "", AccountTokenSignupCode, HashSecret(email+"\x00"+strings.TrimSpace(code)), email, "0",
+		stamp, now.Add(ttl).Format(time.RFC3339Nano))
+	return err
+}
+
+// UseSignupCode spends the code for an address. A wrong code counts against
+// it and returns ErrSignupCodeWrong; an unknown, expired or spent one
+// returns ErrTokenInvalid.
+func (s *Store) UseSignupCode(ctx context.Context, email, code string) error {
+	email = core.NormalizeEmail(email)
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var id, hash, expires string
+	var attempts sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT id,token_hash,expires_at,data FROM account_tokens
+		WHERE purpose=? AND email=? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1`, AccountTokenSignupCode, email).
+		Scan(&id, &hash, &expires, &attempts)
+	if err == sql.ErrNoRows {
+		return ErrTokenInvalid
+	}
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	if expiresAt, err := time.Parse(time.RFC3339Nano, expires); err != nil || !now.Before(expiresAt) {
+		return ErrTokenInvalid
+	}
+	want := HashSecret(email + "\x00" + strings.TrimSpace(code))
+	if subtle.ConstantTimeCompare([]byte(hash), []byte(want)) != 1 {
+		tried := 1
+		if attempts.Valid {
+			var previous int
+			if _, scanErr := fmt.Sscan(attempts.String, &previous); scanErr == nil {
+				tried = previous + 1
+			}
+		}
+		if tried >= maxSignupCodeAttempts {
+			_, err = tx.ExecContext(ctx, `DELETE FROM account_tokens WHERE id=?`, id)
+		} else {
+			_, err = tx.ExecContext(ctx, `UPDATE account_tokens SET data=? WHERE id=?`, fmt.Sprint(tried), id)
+		}
+		if err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		if tried >= maxSignupCodeAttempts {
+			return ErrTokenInvalid
+		}
+		return ErrSignupCodeWrong
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE account_tokens SET used_at=? WHERE id=?`, now.Format(time.RFC3339Nano), id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

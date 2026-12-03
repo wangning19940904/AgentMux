@@ -209,6 +209,9 @@ export function signInErrorKey(error: unknown): string {
   if (code === "token_invalid") return "auth.linkInvalid";
   if (code === "mail_unavailable") return "auth.mailUnavailable";
   if (code === "email_taken") return "auth.emailTaken";
+  if (code === "code_wrong") return "auth.codeWrong";
+  if (code === "code_invalid") return "auth.codeInvalid";
+  if (code === "email_required") return "auth.emailRequired";
   if (status === 401) return "auth.wrongCredentials";
   if (status === 429) return "auth.tooManyAttempts";
   return "auth.failed";

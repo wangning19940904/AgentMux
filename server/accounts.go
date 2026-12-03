@@ -57,6 +57,7 @@ var authOpenPaths = map[string]bool{
 	// A forgotten password, an address check, and Google sign-in
 	// (account_email.go, account_google.go).
 	"/api/v1/auth/password/forgot": true,
+	"/api/v1/auth/register/code":   true,
 	"/api/v1/auth/password/reset":  true,
 	"/api/v1/auth/email/verify":    true,
 	"/api/v1/auth/google/start":    true,
@@ -321,9 +322,13 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	result, err := s.runAccountOp(r.Context(), accountOp{
-		Op: accountOpRegister, Login: login, DisplayName: req.DisplayName, Password: req.Password, Email: req.Email,
+		Op: accountOpRegister, Login: login, DisplayName: req.DisplayName, Password: req.Password, Email: req.Email, Code: req.EmailCode,
 	})
 	if err != nil {
+		var opErr *accountOpError
+		if errors.As(err, &opErr) && (opErr.Code == "code_wrong" || opErr.Code == "code_invalid") && req.Email != nil {
+			s.signIns.failure("code:"+core.NormalizeEmail(*req.Email), addr)
+		}
 		writeAccountOpError(w, err)
 		return
 	}
@@ -438,6 +443,8 @@ type accountRequest struct {
 	Status      *string `json:"status"`
 	Password    string  `json:"password"`
 	Email       *string `json:"email"`
+	// EmailCode is the sign-up code mailed to Email.
+	EmailCode string `json:"email_code"`
 }
 
 // handleAccountSetup creates the first administrator. Only an administrator

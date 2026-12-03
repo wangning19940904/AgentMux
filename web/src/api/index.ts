@@ -483,7 +483,11 @@ export const api = {
   authSession: () => getChecked<AuthSession>("/api/v1/auth/session", { local: true }),
   identify: (login: string) =>
     postChecked<IdentifyResult>("/api/v1/auth/identify", { login }, { local: true }),
-  register: (payload: { login: string; display_name?: string; password: string; email?: string }) =>
+  // requestSignupCode mails a 6-digit code to the address someone signs up
+  // with; register then sends it as email_code.
+  requestSignupCode: (email: string) =>
+    postChecked<{ ok: boolean; expires_in_minutes: number }>("/api/v1/auth/register/code", { email }, { local: true }),
+  register: (payload: { login: string; display_name?: string; password: string; email?: string; email_code?: string }) =>
     postChecked<{ account: AccountIdentity; status: "pending" }>("/api/v1/auth/register", payload, { local: true }),
   // A forgotten password: a reset link goes to the account's confirmed
   // address. The answer is the same whether or not an account matches.
@@ -504,7 +508,9 @@ export const api = {
   // machine, kept by its AgentMux. Only the machine's own app may make them.
   deviceIdentify: (login: string) =>
     postChecked<IdentifyResult>("/api/v1/auth/device/identify", { login }, { local: true }),
-  deviceRegister: (payload: { login: string; display_name?: string; password: string; email?: string }) =>
+  deviceRequestSignupCode: (email: string) =>
+    postChecked<{ ok: boolean; expires_in_minutes: number }>("/api/v1/auth/device/register/code", { email }, { local: true }),
+  deviceRegister: (payload: { login: string; display_name?: string; password: string; email?: string; email_code?: string }) =>
     postChecked<{ account: AccountIdentity; status: "pending" }>("/api/v1/auth/device/register", payload, { local: true }),
   deviceForgotPassword: (login: string) =>
     postChecked<{ ok: boolean; message: string }>("/api/v1/auth/device/password/forgot", { login }, { local: true }),

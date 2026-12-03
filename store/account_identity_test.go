@@ -110,3 +110,48 @@ func TestAccountEmailGoogleAndTokens(t *testing.T) {
 		}
 	})
 }
+
+func TestSignupCodes(t *testing.T) {
+	pushStores(t, func(t *testing.T, st *Store) {
+		ctx := context.Background()
+		if err := st.CreateSignupCode(ctx, "New@Example.com", "111111", time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		// A newer code replaces the older one.
+		if err := st.CreateSignupCode(ctx, "new@example.com", "222222", time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.UseSignupCode(ctx, "new@example.com", "111111"); !errors.Is(err, ErrSignupCodeWrong) {
+			t.Fatalf("the replaced code = %v", err)
+		}
+		if err := st.UseSignupCode(ctx, "other@example.com", "222222"); !errors.Is(err, ErrTokenInvalid) {
+			t.Fatalf("another address = %v", err)
+		}
+		if err := st.UseSignupCode(ctx, "NEW@example.com", " 222222 "); err != nil {
+			t.Fatalf("the right code = %v", err)
+		}
+		if err := st.UseSignupCode(ctx, "new@example.com", "222222"); !errors.Is(err, ErrTokenInvalid) {
+			t.Fatalf("a spent code = %v", err)
+		}
+		// Five wrong guesses spend a code.
+		if err := st.CreateSignupCode(ctx, "guess@example.com", "333333", time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		for attempt := 1; attempt <= 4; attempt++ {
+			if err := st.UseSignupCode(ctx, "guess@example.com", "000000"); !errors.Is(err, ErrSignupCodeWrong) {
+				t.Fatalf("wrong guess %d = %v", attempt, err)
+			}
+		}
+		if err := st.UseSignupCode(ctx, "guess@example.com", "000000"); !errors.Is(err, ErrTokenInvalid) {
+			t.Fatalf("the fifth wrong guess = %v", err)
+		}
+		if err := st.UseSignupCode(ctx, "guess@example.com", "333333"); !errors.Is(err, ErrTokenInvalid) {
+			t.Fatalf("the right code after five wrong ones = %v", err)
+		}
+		// An expired code is spent.
+		_ = st.CreateSignupCode(ctx, "late@example.com", "444444", -time.Second)
+		if err := st.UseSignupCode(ctx, "late@example.com", "444444"); !errors.Is(err, ErrTokenInvalid) {
+			t.Fatalf("an expired code = %v", err)
+		}
+	})
+}

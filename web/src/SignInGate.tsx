@@ -163,13 +163,14 @@ function SignInChecking() {
 
 // The calls a sign-in screen makes: a browser's own, or the machine's when
 // the desktop app signs its machine in.
-type AccountForm = { login: string; display_name?: string; password: string; email?: string };
+type AccountForm = { login: string; display_name?: string; password: string; email?: string; email_code?: string };
 const browserCalls = {
   identify: (login: string) => api.identify(login),
   register: (payload: AccountForm) => api.register(payload),
   signIn: (login: string, password: string) => api.signIn(login, password),
   setup: (payload: AccountForm) => api.setupFirstAdmin(payload),
   forgot: (login: string) => api.forgotPassword(login),
+  signupCode: (email: string) => api.requestSignupCode(email),
 };
 const deviceCalls = {
   identify: (login: string) => api.deviceIdentify(login),
@@ -177,6 +178,7 @@ const deviceCalls = {
   signIn: (login: string, password: string) => api.deviceSignIn(login, password),
   setup: (payload: AccountForm) => api.deviceSetup(payload),
   forgot: (login: string) => api.deviceForgotPassword(login),
+  signupCode: (email: string) => api.deviceRequestSignupCode(email),
 };
 
 // How long the desktop app waits for a Google sign-in in the browser.
@@ -267,6 +269,10 @@ export function SignInScreen({
   const [step, setStep] = useState<SignInStep>(resetToken ? "reset" : initial?.step ?? entry);
   const [login, setLogin] = useState("");
   const [email, setEmail] = useState("");
+  // emailCode: the sign-up code mailed to email; codeSentTo is the address
+  // it went to, so a changed address asks for a new one.
+  const [emailCode, setEmailCode] = useState("");
+  const [codeSentTo, setCodeSentTo] = useState("");
   // chosen: the saved account being signed in to, for its name and avatar.
   const [chosen, setChosen] = useState<SavedAccount | null>(null);
   const [displayName, setDisplayName] = useState("");
@@ -358,6 +364,20 @@ export function SignInScreen({
       await openExternalURL(url.toString());
       setGoogleVerifier(verifier);
       goTo("google");
+    });
+  }
+
+  function sendSignupCode() {
+    const address = email.trim().toLowerCase();
+    if (emailError(address)) {
+      setError(t("auth.emailInvalid"));
+      return;
+    }
+    void run(async () => {
+      await calls.signupCode(address);
+      setCodeSentTo(address);
+      setEmailCode("");
+      setNotice(t("auth.codeSent", { email: address }));
     });
   }
 
@@ -539,7 +559,18 @@ export function SignInScreen({
       setError(t("auth.emailInvalid"));
       return;
     }
-    const payload = { login: name, display_name: displayName.trim() || undefined, password, email: address || undefined };
+    // Where this AgentMux sends email, signing up proves the address with
+    // the code mailed to it. The first administrator is made before any of
+    // that exists.
+    const needsCode = passwordReset && step !== "setup" && !(step === "create" && setupAvailable);
+    if (needsCode && (!address || codeSentTo !== address || !/^\d{6}$/.test(emailCode.trim()))) {
+      setError(t(!address ? "auth.emailRequired" : codeSentTo !== address ? "auth.codeFirst" : "auth.codeWrong"));
+      return;
+    }
+    const payload = {
+      login: name, display_name: displayName.trim() || undefined, password, email: address || undefined,
+      email_code: needsCode ? emailCode.trim() : undefined,
+    };
     void run(async () => {
       let kind: SignInStep = step;
       if (step === "create") {
@@ -928,12 +959,27 @@ export function SignInScreen({
           </label>
           {step !== "setup" && !first && (
             <label className="sign-in-field">
-              <span>{t("auth.email")} <em>{t("auth.optional")}</em></span>
-              <input type="email" autoCapitalize="none" autoComplete="email" spellCheck={false}
-                value={email} onChange={(event) => setEmail(event.target.value)} />
-              <small>{t("auth.emailHint")}</small>
+              <span>{t("auth.email")} {passwordReset ? null : <em>{t("auth.optional")}</em>}</span>
+              <span className="sign-in-code-row">
+                <input type="email" autoCapitalize="none" autoComplete="email" spellCheck={false}
+                  value={email} onChange={(event) => setEmail(event.target.value)} />
+                {passwordReset && (
+                  <button type="button" className="ghost-action" disabled={busy || !email.trim()} onClick={sendSignupCode}>
+                    {t(codeSentTo && codeSentTo === email.trim().toLowerCase() ? "auth.codeResend" : "auth.codeSend")}
+                  </button>
+                )}
+              </span>
+              <small>{t(passwordReset ? "auth.codeHint" : "auth.emailHint")}</small>
             </label>
           )}
+          {step !== "setup" && !first && passwordReset && codeSentTo && codeSentTo === email.trim().toLowerCase() && (
+            <label className="sign-in-field">
+              <span>{t("auth.code")}</span>
+              <input autoComplete="one-time-code" inputMode="numeric" maxLength={6} spellCheck={false}
+                value={emailCode} onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, ""))} />
+            </label>
+          )}
+          {status}
           <PasswordField label={t("auth.password")} autoComplete="new-password" value={password} onChange={setPassword} />
           <PasswordField label={t("auth.confirmPassword")} autoComplete="new-password" value={confirm} onChange={setConfirm} />
           <button className="action sign-in-submit" type="submit" disabled={busy || !password || !confirm || (creating && !login.trim())}>
