@@ -49,6 +49,13 @@ func (s *Server) hubListenerHandler() http.Handler {
 	}
 	if s.cfg.Hub.ClientAPI {
 		mux.Handle("/api/v1/", s.hubClientAPI(s.withAuth(s.mux)))
+		if s.cfg.Hub.Console {
+			// The Console's pages, for people who open it at the public
+			// address; its API calls come back through /api/v1/ above.
+			pages := http.NewServeMux()
+			s.registerWeb(pages)
+			mux.Handle("/", pages)
+		}
 	}
 	return mux
 }
@@ -68,9 +75,27 @@ func (s *Server) hubClientAPI(next http.Handler) http.Handler {
 		if err != nil {
 			port = "0"
 		}
-		r.RemoteAddr = net.JoinHostPort(hubClientRemoteHost, port)
+		r.RemoteAddr = net.JoinHostPort(s.hubClientHost(r), port)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// hubClientHost is the address a hub client is counted under. Behind a proxy
+// named by [hub] client_ip_header it is the visitor's public address, so
+// sign-in limits apply to each visitor; anything else, a private or
+// loopback address included, stays hubClientRemoteHost, which no loopback
+// check can mistake for this machine.
+func (s *Server) hubClientHost(r *http.Request) string {
+	header := strings.TrimSpace(s.cfg.Hub.ClientIPHeader)
+	if header == "" {
+		return hubClientRemoteHost
+	}
+	value, _, _ := strings.Cut(r.Header.Get(header), ",")
+	ip := net.ParseIP(strings.TrimSpace(value))
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() {
+		return hubClientRemoteHost
+	}
+	return ip.String()
 }
 
 type hubClientLinkResponse struct {

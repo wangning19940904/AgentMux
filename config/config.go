@@ -180,6 +180,15 @@ type HubConfig struct {
 	// or the bridge token, and loopback-only endpoints stay closed, because
 	// a relay's tunnel makes remote callers look local.
 	ClientAPI bool `toml:"client_api"`
+	// Console, with ClientAPI, also serves the Console's pages on Addr, so
+	// people can open it at PublicURL. The pages carry no privilege; every
+	// API call still needs an account session.
+	Console bool `toml:"console"`
+	// ClientIPHeader names the header a proxy in front of Addr puts the
+	// visitor's address in, such as "CF-Connecting-IP" for a Cloudflare
+	// tunnel, so sign-in limits count each visitor apart. Set it only when
+	// nothing but that proxy can reach Addr (bind Addr to 127.0.0.1).
+	ClientIPHeader string `toml:"client_ip_header"`
 	// StateDir holds the hub's certificate and this machine's own membership
 	// of a hub. It defaults to the user's AgentMux configuration directory.
 	StateDir string `toml:"state_dir"`

@@ -178,3 +178,44 @@ func TestPrivateHost(t *testing.T) {
 		}
 	}
 }
+
+// A hub that hosts its Console for people elsewhere serves the pages on the
+// hub listener, and behind a tunnel counts each visitor apart.
+func TestHubListenerHostsTheConsoleAndCountsVisitorsApart(t *testing.T) {
+	local := newAccountHost(t, false)
+	local.srv.cfg.Hub.ClientAPI = true
+	local.srv.cfg.Hub.Console = true
+	local.srv.cfg.Hub.ClientIPHeader = "CF-Connecting-IP"
+	listener := httptest.NewServer(local.srv.hubListenerHandler())
+	t.Cleanup(listener.Close)
+
+	response, err := http.Get(listener.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK || !strings.Contains(response.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("Console page = %d %s", response.StatusCode, response.Header.Get("Content-Type"))
+	}
+
+	request := func(header string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
+		r.RemoteAddr = "127.0.0.1:5000"
+		if header != "" {
+			r.Header.Set("CF-Connecting-IP", header)
+		}
+		return r
+	}
+	for header, want := range map[string]string{
+		"203.0.113.9": "203.0.113.9", "2001:db8::1, 198.51.100.2": "2001:db8::1", "2606:4700::1": "2606:4700::1",
+		"127.0.0.1": hubClientRemoteHost, "10.0.0.5": hubClientRemoteHost, "": hubClientRemoteHost, "not-an-ip": hubClientRemoteHost,
+	} {
+		if got := local.srv.hubClientHost(request(header)); got != want {
+			t.Fatalf("header %q counts as %q, want %q", header, got, want)
+		}
+	}
+	local.srv.cfg.Hub.ClientIPHeader = ""
+	if got := local.srv.hubClientHost(request("203.0.113.9")); got != hubClientRemoteHost {
+		t.Fatalf("without client_ip_header the header is trusted: %q", got)
+	}
+}
