@@ -23,6 +23,7 @@ func fakeClaude(t *testing.T, body string) (argsFile string) {
 	bin := t.TempDir()
 	argsFile = filepath.Join(bin, "args")
 	script := `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.1.0 (Claude Code)"; exit 0; fi
 printf '%s\n' "$@" > "` + argsFile + `"
 read -r line
 id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')

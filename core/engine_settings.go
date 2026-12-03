@@ -106,7 +106,7 @@ func (e *Engine) handleRuntimeSettingsAction(ctx context.Context, sess AgentSess
 	} else if action.Setting == RuntimeSettingApprovalMode && action.Value == ApprovalModeYolo {
 		state.Hint = "已对当前会话启用 YOLO；下一条消息将直接使用运行时最高权限。"
 	} else if action.Setting == RuntimeSettingApprovalMode && action.Value == ApprovalModeManual {
-		if _, interactive := settings.(InteractionResolver); !interactive {
+		if !relaysApprovals(settings) {
 			state.Hint = "已切换为手动模式；当前运行时不能在渠道中逐次审批，工具请求会被拦截。"
 		} else {
 			state.Hint = "已切换为手动审批；运行时请求权限时会发送审批卡片。"
