@@ -57,6 +57,35 @@ class HubClientTest {
     }
 
     @Test
+    fun googleExchangeWaitsThenKeepsTheSession() = runTest {
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"error":"not yet","code":"handoff_pending"}"""))
+        server.enqueue(
+            MockResponse()
+                .addHeader("Set-Cookie", "agentmux_console=amxs_google; Path=/; Max-Age=604800; HttpOnly; SameSite=Strict")
+                .setBody("""{"account":{"id":"a2","login":"ivy","role":"member"}}"""),
+        )
+        val pkce = HubClient.newPkce()
+        assertEquals(43, pkce.challenge.length)
+        val hub = client()
+        assertNull(hub.googleExchange(pkce.verifier))
+        assertNull(sessions.sessionToken)
+        assertEquals("ivy", hub.googleExchange(pkce.verifier)?.login)
+        assertEquals("amxs_google", sessions.sessionToken)
+        val first = server.takeRequest()
+        assertEquals("/api/v1/auth/google/exchange", first.path)
+        assertEquals("""{"verifier":"${pkce.verifier}"}""", first.body.readUtf8())
+    }
+
+    @Test
+    fun forgotPasswordReturnsTheHubsMessage() = runTest {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"message":"A link is on its way."}"""))
+        assertEquals("A link is on its way.", client().forgotPassword("ivy@example.com"))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/auth/password/forgot", request.path)
+        assertEquals("""{"login":"ivy@example.com"}""", request.body.readUtf8())
+    }
+
+    @Test
     fun anEndedSessionIsForgotten() = runTest {
         sessions.sessionToken = "ams_old"
         server.enqueue(MockResponse().setResponseCode(401).setBody("unauthorized"))

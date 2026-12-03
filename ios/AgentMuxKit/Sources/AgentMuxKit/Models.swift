@@ -21,10 +21,20 @@ public struct AuthSession: Codable, Equatable, Sendable {
     public var authenticated: Bool?
     public var admin: Bool?
     public var account: AccountIdentity?
+    /// Where to sign in with Google, when the hub offers it.
+    public var googleStartUrl: String?
+    /// A forgotten password can be reset by an emailed link.
+    public var passwordReset: Bool?
 }
 
 struct SignInResponse: Codable {
     let account: AccountIdentity
+}
+
+/// An answer that may carry a message for the person, such as
+/// forgot-password's.
+struct MessageResponse: Codable {
+    let message: String?
 }
 
 public struct MailParty: Codable, Equatable, Hashable, Sendable {

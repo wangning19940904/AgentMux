@@ -26,7 +26,15 @@ data class AuthSession(
     val authenticated: Boolean = false,
     val admin: Boolean = false,
     val account: AccountIdentity? = null,
+    /** Where to sign in with Google, when the hub offers it. */
+    @SerialName("google_start_url") val googleStartUrl: String? = null,
+    /** A forgotten password can be reset by an emailed link. */
+    @SerialName("password_reset") val passwordReset: Boolean = false,
 )
+
+/** An answer that may carry a message for the person, such as forgot-password's. */
+@Serializable
+data class MessageResponse(val message: String? = null)
 
 @Serializable
 data class SignInResponse(val account: AccountIdentity)

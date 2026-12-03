@@ -8,6 +8,7 @@ struct InboxView: View {
     let link: HubLink
     let account: AccountIdentity
     @State private var notifications = false
+    @State private var changingPassword = false
     @State private var selection: MailConversation.ID?
 
     private var conversations: [MailConversation] { model.mailbox?.conversations ?? [] }
@@ -34,6 +35,7 @@ struct InboxView: View {
                         Text(link.url.absoluteString)
                         Button("Notifications", systemImage: "bell") { notifications = true }
                         Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.refresh() } }
+                        Button("Change password", systemImage: "key") { changingPassword = true }
                         Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { model.signOut() }
                         Button("Use another hub", systemImage: "server.rack", role: .destructive) { model.forgetHub() }
                     } label: {
@@ -49,6 +51,7 @@ struct InboxView: View {
             }
         }
         .sheet(isPresented: $notifications) { NavigationStack { NotificationSettingsView() } }
+        .sheet(isPresented: $changingPassword) { ChangePasswordView() }
     }
 }
 

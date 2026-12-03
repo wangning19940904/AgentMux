@@ -61,7 +61,23 @@ fun AgentMuxApp(state: UiState, vm: AppViewModel) {
     PageBox {
         when (val phase = state.phase) {
             Phase.Connect -> Shell(snackbar) { ConnectScreen(onLink = vm::useLink) }
-            is Phase.SignIn -> Shell(snackbar) { SignInScreen(phase, state.busy, vm::signIn, vm::forgetHub) }
+            is Phase.SignIn -> Shell(snackbar) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                SignInScreen(
+                    phase, state.busy, vm::signIn, vm::forgetHub,
+                    options = state.signInOptions, notice = state.notice, googleWaiting = state.googleWaiting,
+                    onGoogle = {
+                        vm.beginGoogleSignIn()?.let { url ->
+                            val opened = runCatching {
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                            }.isSuccess
+                            if (!opened) vm.cancelGoogleSignIn()
+                        }
+                    },
+                    onCancelGoogle = vm::cancelGoogleSignIn,
+                    onForgotPassword = vm::forgotPassword,
+                )
+            }
             is Phase.Ready -> SignedIn(state, phase, vm, snackbar)
         }
     }

@@ -62,6 +62,41 @@ class HubClient(
         return response.account
     }
 
+    /** Asks the hub to email a reset link; the answer is the same whether or not an account matches. */
+    suspend fun forgotPassword(login: String): String {
+        val body = json.encodeToString(ForgotRequest.serializer(), ForgotRequest(login))
+        return post<MessageResponse>("/api/v1/auth/password/forgot", body).message.orEmpty()
+    }
+
+    /** Changes the signed-in account's password; an account with only Google leaves [current] empty. */
+    suspend fun changePassword(current: String, new: String) {
+        val body = json.encodeToString(PasswordRequest.serializer(), PasswordRequest(current, new))
+        send<Unit>(request("/api/v1/auth/password").post(body.toRequestBody(JSON)), decode = false)
+    }
+
+    /**
+     * Collects a Google sign-in this app started in the browser, with the
+     * verifier whose challenge it sent. null means the browser part has not
+     * finished yet (the hub answers 202).
+     */
+    suspend fun googleExchange(verifier: String): AccountIdentity? = withContext(Dispatchers.IO) {
+        val body = json.encodeToString(ExchangeRequest.serializer(), ExchangeRequest(verifier))
+        val response = try {
+            http.newCall(request("/api/v1/auth/google/exchange").post(body.toRequestBody(JSON)).build()).execute()
+        } catch (e: SSLException) {
+            throw if (e.hasCause<CertificateMismatchException>()) HubException.WrongCertificate(e) else HubException.Unreachable(e)
+        } catch (e: IOException) {
+            throw HubException.Unreachable(e)
+        }
+        response.use {
+            rememberSession(it)
+            val text = it.body?.string().orEmpty()
+            if (it.code == 202) return@withContext null
+            if (!it.isSuccessful) throw failure(it.code, text)
+            json.decodeFromString<SignInResponse>(text).account
+        }
+    }
+
     suspend fun signOut() {
         try {
             send<Unit>(request("/api/v1/auth/sign-out").post(ByteArray(0).toRequestBody(null)), decode = false)
@@ -212,10 +247,33 @@ class HubClient(
     @kotlinx.serialization.Serializable
     private data class SignInRequest(val login: String, val password: String)
 
+    @kotlinx.serialization.Serializable
+    private data class ForgotRequest(val login: String)
+
+    @kotlinx.serialization.Serializable
+    private data class PasswordRequest(
+        @kotlinx.serialization.SerialName("current_password") val current: String,
+        @kotlinx.serialization.SerialName("new_password") val new: String,
+    )
+
+    @kotlinx.serialization.Serializable
+    private data class ExchangeRequest(val verifier: String)
+
+    /** A verifier and its S256 challenge (RFC 7636), for a sign-in started in the browser. */
+    data class Pkce(val verifier: String, val challenge: String)
+
     companion object {
         const val SESSION_COOKIE = "agentmux_console"
         const val CONSOLE_HEADER = "X-AgentMux-Console"
         private val JSON = "application/json".toMediaType()
+
+        fun newPkce(): Pkce {
+            val bytes = ByteArray(48).also { java.security.SecureRandom().nextBytes(it) }
+            val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+            val verifier = encoder.encodeToString(bytes)
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+            return Pkce(verifier, encoder.encodeToString(digest))
+        }
     }
 }
 

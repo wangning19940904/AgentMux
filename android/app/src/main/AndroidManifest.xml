@@ -35,6 +35,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="agentmux" android:host="hub" />
             </intent-filter>
+            <!-- agentmux://auth/google?status=… after a Google sign-in in the browser. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="agentmux" android:host="auth" />
+            </intent-filter>
         </activity>
 
         <!-- Let the scanner follow the phone's orientation. -->

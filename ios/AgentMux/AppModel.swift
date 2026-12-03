@@ -1,4 +1,5 @@
 import AgentMuxKit
+import AuthenticationServices
 import Foundation
 import Observation
 import UIKit
@@ -19,6 +20,12 @@ final class AppModel {
     private(set) var mailbox: MailOverview?
     private(set) var busy = false
     var error: String?
+    /// How the hub lets people sign in besides a password, from its auth
+    /// session: Google, and a reset link by email.
+    private(set) var signInOptions: AuthSession?
+    /// A message for the person that is not an error (a reset link sent).
+    var notice: String?
+    @ObservationIgnored private let webSignIn = WebSignIn()
 
     private let sessions: SessionStore
     private let defaults: UserDefaults
@@ -82,6 +89,64 @@ final class AppModel {
         perform { client in
             let account = try await client.signIn(login: login.trimmingCharacters(in: .whitespaces), password: password)
             try await self.showInbox(client, account)
+        }
+    }
+
+    /// Signs in with Google: the hub's Google page runs in the system's
+    /// authentication browser with this app's challenge, and the app then
+    /// collects the session with the verifier.
+    func signInWithGoogle() {
+        guard let start = signInOptions?.googleStartUrl, var components = URLComponents(string: start) else { return }
+        let pkce = HubClient.newPKCE()
+        components.queryItems = (components.queryItems ?? []) + [
+            URLQueryItem(name: "app_challenge", value: pkce.challenge),
+            URLQueryItem(name: "app_return", value: "agentmux"),
+        ]
+        guard let url = components.url else { return }
+        perform { client in
+            let callback: URL
+            do {
+                callback = try await self.webSignIn.start(url)
+            } catch let failure as ASWebAuthenticationSessionError where failure.code == .canceledLogin {
+                return
+            }
+            let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let status = items.first { $0.name == "status" }?.value ?? "ok"
+            let message = items.first { $0.name == "message" }?.value
+            switch status {
+            case "pending":
+                self.notice = message ?? "Your account is waiting for an administrator's approval."
+                return
+            case "error":
+                throw HubError.forbidden(message ?? "Google sign-in did not finish.")
+            default:
+                break
+            }
+            // The hub may take a moment to record the sign-in.
+            for _ in 0..<10 {
+                if let account = try await client.googleExchange(verifier: pkce.verifier) {
+                    try await self.showInbox(client, account)
+                    return
+                }
+                try await Task.sleep(for: .seconds(1))
+            }
+            throw HubError.http(202, "Google sign-in did not reach the hub. Try again.")
+        }
+    }
+
+    /// Asks the hub to email a reset link.
+    func forgotPassword(login: String) {
+        perform { client in
+            self.notice = try await client.forgotPassword(login: login.trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    /// Changes the signed-in account's password; `done` runs once it has.
+    func changePassword(current: String, new: String, done: @escaping @MainActor () -> Void) {
+        perform { client in
+            try await client.changePassword(current: current, new: new)
+            self.notice = "Password changed. Your other sessions were signed out."
+            done()
         }
     }
 
@@ -280,8 +345,10 @@ final class AppModel {
         mailbox = nil
         screen = .signIn(link)
         // Open on the inbox when the stored session is still good.
+        signInOptions = nil
         perform(quiet: true) { client in
             let state = try await client.authSession()
+            if self.client === client { self.signInOptions = state }
             if state.authenticated == true, let account = state.account {
                 try await self.showInbox(client, account)
             } else if self.subscription != nil {

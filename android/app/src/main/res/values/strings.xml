@@ -122,4 +122,16 @@
     <string name="app_version">App version</string>
     <string name="section_account">Account</string>
     <string name="me_footer">AgentMux keeps your data on your own machines. This phone talks only to your hub.</string>
+    <string name="login_or_email">Email or login name</string>
+    <string name="forgot_password">Forgot password?</string>
+    <string name="continue_with_google">Continue with Google</string>
+    <string name="google_waiting">Finish signing in with Google in your browser, then come back.</string>
+    <string name="reset_password_title">Reset password</string>
+    <string name="reset_password_hint">If the account has a confirmed email address, a link to choose a new password is sent there. It works for an hour.</string>
+    <string name="send_reset_link">Send link</string>
+    <string name="change_password">Change password</string>
+    <string name="current_password">Current password</string>
+    <string name="current_password_hint">Leave empty if this account signs in only with Google.</string>
+    <string name="new_password">New password</string>
+    <string name="repeat_password">Repeat password</string>
 </resources>

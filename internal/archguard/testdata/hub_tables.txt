@@ -18,3 +18,7 @@ device_passive_links
 # Web Push.
 push_vapid_keys
 push_subscriptions
+
+# Password resets, address checks and app handoffs (store/account_identity.go):
+# written only by the account authority, so a reset link works on either hub.
+account_tokens

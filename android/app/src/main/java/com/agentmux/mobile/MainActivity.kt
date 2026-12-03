@@ -34,6 +34,13 @@ class MainActivity : ComponentActivity() {
     /** A hub link opened from the camera app or a browser. */
     private fun handleLink(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == HubLink.SCHEME) vm.useLink(data.toString())
+        if (data.scheme != HubLink.SCHEME) return
+        // agentmux://auth/google?status=… is the hub's last page after a
+        // Google sign-in; anything else is a hub link.
+        if (data.host == "auth") {
+            vm.googleReturned(data.getQueryParameter("status"), data.getQueryParameter("message"))
+        } else {
+            vm.useLink(data.toString())
+        }
     }
 }

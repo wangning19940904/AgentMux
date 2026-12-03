@@ -113,4 +113,16 @@
     <string name="app_version">App 版本</string>
     <string name="section_account">账号</string>
     <string name="me_footer">AgentMux 的数据留在你自己的机器上，这台手机只和你的 Hub 通信。</string>
+    <string name="login_or_email">邮箱或登录名</string>
+    <string name="forgot_password">忘记密码？</string>
+    <string name="continue_with_google">使用 Google 继续</string>
+    <string name="google_waiting">请在浏览器中完成 Google 登录，然后返回应用。</string>
+    <string name="reset_password_title">重置密码</string>
+    <string name="reset_password_hint">如果账号有已确认的邮箱，我们会发送一个设置新密码的链接，一小时内有效。</string>
+    <string name="send_reset_link">发送链接</string>
+    <string name="change_password">修改密码</string>
+    <string name="current_password">当前密码</string>
+    <string name="current_password_hint">如果此账号只用 Google 登录，请留空。</string>
+    <string name="new_password">新密码</string>
+    <string name="repeat_password">再次输入密码</string>
 </resources>

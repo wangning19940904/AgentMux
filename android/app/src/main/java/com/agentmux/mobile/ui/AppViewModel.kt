@@ -88,6 +88,12 @@ data class UiState(
     val transcript: TranscriptState? = null,
     val machines: Loadable<List<MachineRow>> = Loadable(),
     val phones: Loadable<List<PhoneDevice>> = Loadable(),
+    /** How the hub lets people sign in besides a password. */
+    val signInOptions: com.agentmux.mobile.hub.AuthSession? = null,
+    /** A message for the person that is not an error, such as a reset link sent. */
+    val notice: String? = null,
+    /** A Google sign-in is running in the browser. */
+    val googleWaiting: Boolean = false,
 ) {
     val account: AccountIdentity? get() = (phase as? Phase.Ready)?.account
     val admin: Boolean get() = account?.isAdmin == true
@@ -157,15 +163,90 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
+    fun dismissNotice() = _state.update { it.copy(notice = null) }
+
+    @Volatile private var googleVerifier: String? = null
+
+    /**
+     * Starts a Google sign-in: returns the address to open in the browser,
+     * and waits for the hub to hold the sign-in for this app's verifier.
+     */
+    fun beginGoogleSignIn(): String? {
+        val client = client ?: return null
+        val start = _state.value.signInOptions?.googleStartUrl ?: return null
+        val pkce = HubClient.newPkce()
+        googleVerifier = pkce.verifier
+        val url = android.net.Uri.parse(start).buildUpon()
+            .appendQueryParameter("app_challenge", pkce.challenge)
+            .appendQueryParameter("app_return", "agentmux")
+            .build().toString()
+        _state.update { it.copy(googleWaiting = true, error = null, notice = null) }
+        viewModelScope.launch {
+            val deadline = System.currentTimeMillis() + 10 * 60 * 1000
+            while (googleVerifier == pkce.verifier && System.currentTimeMillis() < deadline) {
+                try {
+                    val account = client.googleExchange(pkce.verifier)
+                    if (account != null) {
+                        googleVerifier = null
+                        enter(client, account)
+                        return@launch
+                    }
+                } catch (e: HubException) {
+                    googleVerifier = null
+                    _state.update { it.copy(googleWaiting = false, error = e.message) }
+                    return@launch
+                }
+                kotlinx.coroutines.delay(2000)
+            }
+            if (googleVerifier == pkce.verifier) {
+                googleVerifier = null
+                _state.update { it.copy(googleWaiting = false, error = "The Google sign-in took too long. Try again.") }
+            }
+        }
+        return url
+    }
+
+    /** The hub's last page sent the browser back to the app. */
+    fun googleReturned(status: String?, message: String?) {
+        when (status) {
+            "pending" -> {
+                googleVerifier = null
+                _state.update { it.copy(googleWaiting = false, notice = message ?: "Your account is waiting for an administrator's approval.") }
+            }
+            "error" -> {
+                googleVerifier = null
+                _state.update { it.copy(googleWaiting = false, error = message ?: "Google sign-in did not finish.") }
+            }
+            // "ok": the polling collects the session within a moment.
+        }
+    }
+
+    fun cancelGoogleSignIn() {
+        googleVerifier = null
+        _state.update { it.copy(googleWaiting = false) }
+    }
+
+    fun forgotPassword(login: String) = action { client ->
+        val message = client.forgotPassword(login.trim())
+        _state.update { it.copy(notice = message) }
+    }
+
+    fun changePassword(current: String, new: String, done: () -> Unit) = action { client ->
+        client.changePassword(current, new)
+        _state.update { it.copy(notice = "Password changed. Your other sessions were signed out.") }
+        done()
+    }
+
     /** Opens on the tabs when the stored session is still good. */
     private fun resume() = action(quiet = true) { client ->
         val session = client.session()
+        if (this.client === client) _state.update { it.copy(signInOptions = session) }
         val account = session.account
         if (session.authenticated && account != null) enter(client, account)
     }
 
     private fun enter(client: HubClient, account: AccountIdentity) {
-        _state.update { UiState(phase = Phase.Ready(client.link, account)) }
+        _state.update { UiState(phase = Phase.Ready(client.link, account), signInOptions = it.signInOptions) }
         refreshInbox()
     }
 

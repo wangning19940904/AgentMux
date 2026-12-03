@@ -36,6 +36,33 @@ final class HubClientTests: XCTestCase {
         XCTAssertEqual(StubHub.requests[1].value(forHTTPHeaderField: "Cookie"), "agentmux_console=ams_secret")
     }
 
+    func testGoogleExchangeWaitsThenKeepsTheSession() async throws {
+        StubHub.replies = [
+            .init(status: 202, body: #"{"error":"the sign-in in the browser has not finished","code":"handoff_pending"}"#),
+            .init(headers: ["Set-Cookie": "agentmux_console=amxs_google; Path=/; Max-Age=604800; HttpOnly; SameSite=Strict"],
+                  body: #"{"account":{"id":"a2","login":"ivy","role":"member"}}"#),
+        ]
+        let pkce = HubClient.newPKCE()
+        XCTAssertEqual(pkce.challenge.count, 43)
+        XCTAssertGreaterThanOrEqual(pkce.verifier.count, 43)
+        let first = try await hub.googleExchange(verifier: pkce.verifier)
+        XCTAssertNil(first)
+        XCTAssertNil(sessions.sessionToken)
+        let account = try await hub.googleExchange(verifier: pkce.verifier)
+        XCTAssertEqual(account?.login, "ivy")
+        XCTAssertEqual(sessions.sessionToken, "amxs_google")
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(StubHub.requests[1].httpBody)) as? [String: String]
+        XCTAssertEqual(body, ["verifier": pkce.verifier])
+        XCTAssertEqual(StubHub.requests[1].url?.path(), "/api/v1/auth/google/exchange")
+    }
+
+    func testForgotPasswordReturnsTheHubsMessage() async throws {
+        StubHub.replies = [.init(body: #"{"ok":true,"message":"If an account matches, a link is on its way."}"#)]
+        let message = try await hub.forgotPassword(login: "ivy@example.com")
+        XCTAssertEqual(message, "If an account matches, a link is on its way.")
+        XCTAssertEqual(StubHub.requests[0].url?.path(), "/api/v1/auth/password/forgot")
+    }
+
     func testMessagesAskForOnePeer() async throws {
         StubHub.replies = [.init(body: #"[{"id":"m1","from":"agent:builder","text":"done","created_at":"2026-11-15T14:05:03Z"}]"#)]
         let messages = try await hub.messages(with: "agent:builder@dev 1")

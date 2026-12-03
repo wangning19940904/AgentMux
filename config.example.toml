@@ -38,6 +38,29 @@ connect_timeout_seconds = 10
 # relay = false           # with directory: forward mail to joined hubs that
 #                         # cannot listen (behind NAT), over a connection they hold
 
+# ---- Email ----
+# The SMTP server AgentMux sends its own email through: password reset links
+# and email address confirmations. Without a host, "Forgot password" is not
+# offered and addresses stay unconfirmed.
+# [mail]
+# host = "smtp.example.com"
+# port = 587               # 587 STARTTLS (default), 465 TLS
+# security = "starttls"    # starttls | tls | none (a relay on this machine only)
+# username = "no-reply@example.com"
+# password = "${AGENTMUX_SMTP_PASSWORD}"
+# from = "AgentMux <no-reply@example.com>"
+
+# ---- Sign in with Google ----
+# A Google OAuth client of type "Web application". Its authorized redirect
+# URI must be <server.console_url>/api/v1/auth/google/callback, so set
+# console_url to the address people open the Console at. A Google account
+# signs in to the account linked to it, or to the account whose confirmed
+# email is Google's verified address; otherwise it registers a new account
+# that waits for an administrator's approval.
+# [auth.google]
+# client_id = "1234567890-abc.apps.googleusercontent.com"
+# client_secret = "${AGENTMUX_GOOGLE_CLIENT_SECRET}"
+
 # ---- Hub ----
 # Other machines can connect to this one as their hub with `amux join`. They
 # open the connection, so only the hub needs an address they can reach. This

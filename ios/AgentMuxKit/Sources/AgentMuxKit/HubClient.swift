@@ -1,3 +1,5 @@
+import CryptoKit
+import Security
 import Foundation
 
 /// Why a call to the hub failed, in terms the screens can act on.
@@ -66,6 +68,53 @@ public final class HubClient: Sendable {
         request.httpBody = try JSONEncoder().encode(["login": login, "password": password])
         let response: SignInResponse = try await send(request)
         return response.account
+    }
+
+    /// Asks the hub to email a reset link to the account's confirmed
+    /// address. The answer is the same whether or not an account matches.
+    public func forgotPassword(login: String) async throws -> String {
+        var request = request("/api/v1/auth/password/forgot", method: "POST")
+        request.httpBody = try JSONEncoder().encode(["login": login])
+        let response: MessageResponse = try await send(request)
+        return response.message ?? ""
+    }
+
+    /// Changes the signed-in account's password. An account that signs in
+    /// only with Google sets its first one with an empty `current`.
+    public func changePassword(current: String, new: String) async throws {
+        var request = request("/api/v1/auth/password", method: "POST")
+        request.httpBody = try JSONEncoder().encode(["current_password": current, "new_password": new])
+        let _: MessageResponse = try await send(request)
+    }
+
+    /// Collects a Google sign-in this app started in a browser, with the
+    /// verifier whose challenge it sent. nil means the browser part has not
+    /// finished yet (the hub answers 202).
+    public func googleExchange(verifier: String) async throws -> AccountIdentity? {
+        var request = request("/api/v1/auth/google/exchange", method: "POST")
+        request.httpBody = try JSONEncoder().encode(["verifier": verifier])
+        let (body, response) = try await data(for: request)
+        rememberSession(response)
+        if response.statusCode == 202 { return nil }
+        guard (200..<300).contains(response.statusCode) else { throw failure(response.statusCode, body) }
+        return try Self.decoder.decode(SignInResponse.self, from: body).account
+    }
+
+    /// A verifier and its S256 challenge (RFC 7636), for a sign-in started
+    /// in another browser.
+    public static func newPKCE() -> (verifier: String, challenge: String) {
+        var bytes = [UInt8](repeating: 0, count: 48)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        let verifier = base64URL(Data(bytes))
+        let challenge = base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+        return (verifier, challenge)
+    }
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
     }
 
     public func signOut() async {

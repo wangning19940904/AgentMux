@@ -51,6 +51,7 @@ fun MeScreen(state: UiState, phase: Phase.Ready, vm: AppViewModel) {
     val account = phase.account
     val clipboard = LocalClipboardManager.current
     var confirmForget by remember { mutableStateOf(false) }
+    var changingPassword by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = Space.xl)) {
         LargeTitle(stringResource(R.string.tab_me))
         Group {
@@ -106,6 +107,14 @@ fun MeScreen(state: UiState, phase: Phase.Ready, vm: AppViewModel) {
         SectionHeader(stringResource(R.string.section_account))
         Group {
             InfoRow(
+                title = stringResource(R.string.change_password),
+                subtitle = state.notice,
+                icon = Icons.Filled.Lock,
+                iconTint = palette.ink2,
+                onClick = { changingPassword = true },
+            )
+            Hairline(start = 58.dp)
+            InfoRow(
                 title = stringResource(R.string.sign_out),
                 icon = Icons.AutoMirrored.Filled.ExitToApp,
                 iconTint = palette.danger,
@@ -131,6 +140,13 @@ fun MeScreen(state: UiState, phase: Phase.Ready, vm: AppViewModel) {
         )
     }
 
+    if (changingPassword) {
+        ChangePasswordDialog(
+            busy = state.busy,
+            onChange = { current, new -> vm.changePassword(current, new) { changingPassword = false } },
+            onDismiss = { changingPassword = false },
+        )
+    }
     if (confirmForget) {
         AlertDialog(
             onDismissRequest = { confirmForget = false },
@@ -145,4 +161,44 @@ fun MeScreen(state: UiState, phase: Phase.Ready, vm: AppViewModel) {
             dismissButton = { TextButton(onClick = { confirmForget = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+/** Changes the account's password; an account with only Google leaves the current one empty. */
+@Composable
+private fun ChangePasswordDialog(busy: Boolean, onChange: (String, String) -> Unit, onDismiss: () -> Unit) {
+    var current by remember { mutableStateOf("") }
+    var new by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val ready = !busy && new.length >= 10 && new == confirm
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.change_password)) },
+        text = {
+            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Space.s)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = current, onValueChange = { current = it }, singleLine = true,
+                    label = { Text(stringResource(R.string.current_password)) },
+                    supportingText = { Text(stringResource(R.string.current_password_hint)) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = new, onValueChange = { new = it }, singleLine = true,
+                    label = { Text(stringResource(R.string.new_password)) },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = confirm, onValueChange = { confirm = it }, singleLine = true,
+                    label = { Text(stringResource(R.string.repeat_password)) },
+                    isError = confirm.isNotEmpty() && confirm != new,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(enabled = ready, onClick = { onChange(current, new) }) {
+                Text(stringResource(R.string.change_password))
+            }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }

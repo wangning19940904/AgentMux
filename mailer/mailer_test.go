@@ -100,7 +100,7 @@ func TestSendDeliversAPlainTextMessage(t *testing.T) {
 }
 
 func TestSendRefusesHeaderInjectionAndNeedsConfiguration(t *testing.T) {
-	var unset *SMTP = New(config.MailConfig{})
+	unset := New(config.MailConfig{})
 	if err := unset.Send(context.Background(), Message{To: "a@example.com"}); err != ErrNotConfigured {
 		t.Fatalf("unconfigured = %v", err)
 	}
