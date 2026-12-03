@@ -39,8 +39,8 @@ connect_timeout_seconds = 10
 #                         # cannot listen (behind NAT), over a connection they hold
 
 # ---- Email ----
-# The SMTP server AgentMux sends its own email through: password reset links
-# and email address confirmations. Without a host, "Forgot password" is not
+# The SMTP server AgentMux sends its own email through: registration codes,
+# password reset links and email confirmations. Without a host, "Forgot password" is not
 # offered and addresses stay unconfirmed.
 # [mail]
 # host = "smtp.example.com"
@@ -49,14 +49,18 @@ connect_timeout_seconds = 10
 # username = "no-reply@example.com"
 # password = "${AGENTMUX_SMTP_PASSWORD}"
 # from = "AgentMux <no-reply@example.com>"
+# For Resend, use host = "smtp.resend.com", port = 465, security = "tls",
+# username = "resend", a sending-only key as the password and a verified
+# sender domain in from.
 
 # ---- Sign in with Google ----
 # A Google OAuth client of type "Web application". Its authorized redirect
 # URI must be <server.console_url>/api/v1/auth/google/callback, so set
 # console_url to the address people open the Console at. A Google account
-# signs in to the account linked to it, or to the account whose confirmed
-# email is Google's verified address; otherwise it registers a new account
-# that waits for an administrator's approval.
+# signs in to the account linked to it. A verified Gmail or Workspace
+# address can also match an existing confirmed email or register a new
+# account (pending approval). Other addresses sign up with an email code
+# and can link Google in account settings.
 # [auth.google]
 # client_id = "1234567890-abc.apps.googleusercontent.com"
 # client_secret = "${AGENTMUX_GOOGLE_CLIENT_SECRET}"

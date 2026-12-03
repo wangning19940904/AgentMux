@@ -30,8 +30,8 @@ import (
 // A Google account signs in to the account it is linked to. The first time,
 // it links to the account whose confirmed address is Google's verified
 // address; with none, it registers a new account, which waits for an
-// administrator's approval like any registration. Only Google's verified
-// addresses count.
+// administrator's approval like any registration. Only verified addresses
+// Google hosts count as proof of email ownership.
 //
 // The ID token comes straight from Google's token endpoint over TLS, in
 // exchange for the code and this server's client secret, so its signature
@@ -233,6 +233,13 @@ type googleEndpointsConfig struct {
 	client    *http.Client
 }
 
+// Token exchanges must not follow redirects: a 307/308 can replay the client
+// secret and authorization code to a different endpoint.
+var googleTokenClient = &http.Client{
+	Timeout:       20 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	query := r.URL.Query()
@@ -365,7 +372,7 @@ func (s *Server) exchangeGoogleCode(ctx context.Context, code string, flow googl
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	client := s.googleEndpoints.client
 	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
+		client = googleTokenClient
 	}
 	response, err := client.Do(request)
 	if err != nil {
@@ -404,6 +411,7 @@ func checkGoogleIDToken(token, clientID, nonce string, now time.Time) (*googleId
 		Subject       string          `json:"sub"`
 		Email         string          `json:"email"`
 		EmailVerified any             `json:"email_verified"`
+		HostedDomain  string          `json:"hd"`
 		Name          string          `json:"name"`
 	}
 	if err := json.Unmarshal(payload, &claims); err != nil {
@@ -443,7 +451,11 @@ func checkGoogleIDToken(token, clientID, nonce string, now time.Time) (*googleId
 	case string:
 		verified = value == "true"
 	}
-	return &googleIdentity{Subject: claims.Subject, Email: core.NormalizeEmail(claims.Email), EmailVerified: verified, Name: strings.TrimSpace(claims.Name)}, nil
+	email := core.NormalizeEmail(claims.Email)
+	// A non-hosted Google account may still have email_verified from an old
+	// ownership check. Use AgentMux's email code, not that claim, in this case.
+	verified = verified && (strings.HasSuffix(email, "@gmail.com") || strings.TrimSpace(claims.HostedDomain) != "")
+	return &googleIdentity{Subject: claims.Subject, Email: email, EmailVerified: verified, Name: strings.TrimSpace(claims.Name)}, nil
 }
 
 // applyGoogleOp performs a Google sign-in at the authority.
@@ -496,7 +508,7 @@ func (s *Server) applyGoogleOp(ctx context.Context, op accountOp) (accountOpResu
 		}
 		if account == nil {
 			if !identity.EmailVerified || identity.Email == "" {
-				return accountOpResult{}, accountFailure(http.StatusForbidden, "", "Google has not verified this account's email address")
+				return accountOpResult{}, accountFailure(http.StatusForbidden, "", "Google cannot vouch for this email address: register with an email code or sign in and link Google in your account settings")
 			}
 			count, err := st.CountAccounts(ctx)
 			if err != nil {

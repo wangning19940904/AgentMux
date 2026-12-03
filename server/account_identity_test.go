@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -318,7 +319,7 @@ func TestGoogleRegistersWaitsForApprovalThenSignsIn(t *testing.T) {
 	if state.GoogleStartURL != host.url+"/api/v1/auth/google/start" {
 		t.Fatalf("session = %+v", state)
 	}
-	claims := map[string]any{"sub": "g-frank", "email": "Frank@Example.com", "email_verified": true, "name": "Frank"}
+	claims := map[string]any{"sub": "g-frank", "email": "Frank@Example.com", "email_verified": true, "hd": "example.com", "name": "Frank"}
 
 	back := google.signIn(t, frank, "/api/v1/auth/google/start", claims)
 	if back.StatusCode != http.StatusSeeOther || back.Header.Get("Location") != "/?google=pending" {
@@ -360,14 +361,21 @@ func TestGoogleLinksByConfirmedAddressOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	gina := host.browser(t)
-	if back := google.signIn(t, gina, "/api/v1/auth/google/start", map[string]any{"sub": "g-gina", "email": "gina@example.com", "email_verified": true}); back.Header.Get("Location") != "/" {
+	// A non-hosted Google account is not proof of current mailbox ownership.
+	if back := google.signIn(t, gina, "/api/v1/auth/google/start", map[string]any{"sub": "g-other", "email": "gina@example.com", "email_verified": true}); !strings.Contains(back.Header.Get("Location"), "google_error=") {
+		t.Fatalf("non-hosted address = %s", back.Header.Get("Location"))
+	}
+	if account, _ := host.st.GetAccountByLogin(ctx, "gina"); account.GoogleLinked {
+		t.Fatal("non-hosted address was linked")
+	}
+	if back := google.signIn(t, gina, "/api/v1/auth/google/start", map[string]any{"sub": "g-gina", "email": "gina@example.com", "email_verified": true, "hd": "example.com"}); back.Header.Get("Location") != "/" {
 		t.Fatalf("gina = %s", back.Header.Get("Location"))
 	}
 	if account, _ := host.st.GetAccountByLogin(ctx, "gina"); !account.GoogleLinked {
 		t.Fatalf("gina not linked: %+v", account)
 	}
 	hank := host.browser(t)
-	back := google.signIn(t, hank, "/api/v1/auth/google/start", map[string]any{"sub": "g-hank", "email": "hank@example.com", "email_verified": true})
+	back := google.signIn(t, hank, "/api/v1/auth/google/start", map[string]any{"sub": "g-hank", "email": "hank@example.com", "email_verified": true, "hd": "example.com"})
 	if !strings.Contains(back.Header.Get("Location"), "google_error=") || !strings.Contains(back.Header.Get("Location"), "never+confirmed") {
 		t.Fatalf("an unconfirmed address = %s", back.Header.Get("Location"))
 	}
@@ -422,7 +430,7 @@ func TestAnAppCollectsItsGoogleSignInWithTheVerifier(t *testing.T) {
 	// The system browser, which shares no cookies with the app.
 	systemBrowser := host.browser(t)
 	back := google.signIn(t, systemBrowser, "/api/v1/auth/google/start?app_return=agentmux&app_challenge="+challenge,
-		map[string]any{"sub": "g-ivy", "email": "ivy@example.com", "email_verified": true})
+		map[string]any{"sub": "g-ivy", "email": "ivy@example.com", "email_verified": true, "hd": "example.com"})
 	if back.StatusCode != http.StatusOK {
 		t.Fatalf("app outcome page = %d", back.StatusCode)
 	}
@@ -447,9 +455,9 @@ func TestGoogleIDTokenChecks(t *testing.T) {
 		payload, _ := json.Marshal(claims)
 		return "h." + base64.RawURLEncoding.EncodeToString(payload) + ".s"
 	}
-	good := map[string]any{"iss": "https://accounts.google.com", "aud": "client-1", "exp": now.Unix() + 60, "nonce": "n1", "sub": "123", "email": "A@B.com", "email_verified": "true"}
+	good := map[string]any{"iss": "https://accounts.google.com", "aud": "client-1", "exp": now.Unix() + 60, "nonce": "n1", "sub": "123", "email": "A@Gmail.com", "email_verified": "true"}
 	identity, err := checkGoogleIDToken(token(good), "client-1", "n1", now)
-	if err != nil || identity.Subject != "123" || identity.Email != "a@b.com" || !identity.EmailVerified {
+	if err != nil || identity.Subject != "123" || identity.Email != "a@gmail.com" || !identity.EmailVerified {
 		t.Fatalf("good = %+v %v", identity, err)
 	}
 	for name, change := range map[string]map[string]any{
@@ -469,5 +477,25 @@ func TestGoogleIDTokenChecks(t *testing.T) {
 		if _, err := checkGoogleIDToken(token(claims), "client-1", "n1", now); err == nil {
 			t.Fatalf("%s accepted", name)
 		}
+	}
+}
+
+func TestGoogleTokenExchangeDoesNotReplayCredentialsAfterRedirect(t *testing.T) {
+	host, _ := newIdentityHost(t)
+	withGoogle(t, host)
+	var redirected atomic.Bool
+	otherOrigin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Store(true)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer otherOrigin.Close()
+	tokenOrigin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, otherOrigin.URL, http.StatusTemporaryRedirect)
+	}))
+	defer tokenOrigin.Close()
+	host.srv.googleEndpoints.token = tokenOrigin.URL
+	_, err := host.srv.exchangeGoogleCode(t.Context(), "test-code", googleFlow{Verifier: "test-verifier"})
+	if err == nil || !strings.Contains(err.Error(), "307") || redirected.Load() {
+		t.Fatalf("redirected = %v; exchange error = %v", redirected.Load(), err)
 	}
 }
