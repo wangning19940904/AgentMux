@@ -84,8 +84,14 @@ func (a *Agent) StartSessionResume(ctx context.Context, workDir, resumeID string
 	if err != nil {
 		return nil, err
 	}
-	if a.permissionRelay && !a.healthCheck && a.relaySupported(ctx).ok {
-		return newRelaySession(s), nil
+	if a.permissionRelay && !a.healthCheck {
+		if support := a.relaySupported(ctx); support.ok {
+			relay := newRelaySession(s)
+			if support.steering {
+				return &steerableRelay{relay}, nil
+			}
+			return relay, nil
+		}
 	}
 	return s, nil
 }

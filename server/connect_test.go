@@ -135,7 +135,7 @@ func TestFeishuChannelConfigDefaultsValidationAndSecretRoundTrip(t *testing.T) {
 	}
 	want := map[string]string{
 		core.ChannelConfigReplyScope:          core.ReplyScopeDMAndMentions,
-		core.ChannelConfigReplyMode:           core.ReplyModeStreamMessage,
+		core.ChannelConfigReplyMode:           core.ReplyModeStreamCard,
 		core.ChannelConfigAckReaction:         "true",
 		core.ChannelConfigAckReactionEmojis:   "OK,THANKS",
 		core.ChannelConfigMeetingVoice:        "false",

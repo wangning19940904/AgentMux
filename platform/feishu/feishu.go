@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	lark "github.com/larksuite/oapi-sdk-go/v3"
 	"github.com/wangning19940904/AgentMux/core"
@@ -457,32 +458,59 @@ func (p *Platform) DeleteReaction(ctx context.Context, msg *core.Message, reacti
 // textStream is a live Feishu text message: the first Update posts the
 // message, later Updates edit it in place.
 type textStream struct {
+	editExhausted  bool
+	finalOffset    int
 	client         clientAPI
 	chatID         string
 	replyMessageID string
 	messageID      string
 }
 
-func (s *textStream) Update(ctx context.Context, text string, done, failed bool) error {
-	if s.messageID == "" {
-		var id string
-		var err error
-		if s.replyMessageID != "" {
-			if client, ok := s.client.(threadReplyClient); ok {
-				id, err = client.ReplyText(ctx, s.replyMessageID, text)
-			} else {
-				id, err = s.client.SendText(ctx, s.chatID, text)
-			}
+func (s *textStream) post(ctx context.Context, text string) error {
+	var id string
+	var err error
+	if s.replyMessageID != "" {
+		if client, ok := s.client.(threadReplyClient); ok {
+			id, err = client.ReplyText(ctx, s.replyMessageID, text)
 		} else {
 			id, err = s.client.SendText(ctx, s.chatID, text)
 		}
-		if err != nil {
+	} else {
+		id, err = s.client.SendText(ctx, s.chatID, text)
+	}
+	if err != nil {
+		return err
+	}
+	s.messageID = id
+	return nil
+}
+func (s *textStream) Update(ctx context.Context, text string, done, failed bool) error {
+	if s.messageID == "" {
+		return s.post(ctx, text)
+	}
+	if !s.editExhausted {
+		err := s.client.UpdateText(ctx, s.messageID, text)
+		if err == nil || !strings.Contains(strings.ToLower(err.Error()), "has reached the number of times it can be edited") {
 			return err
 		}
-		s.messageID = id
+		s.editExhausted = true
+	}
+	if !done {
 		return nil
 	}
-	return s.client.UpdateText(ctx, s.messageID, text)
+	// Leave room for JSON escaping. Keep confirmed chunks across final retries.
+	const maxChunkBytes = 4096
+	for s.finalOffset < len(text) {
+		end := min(s.finalOffset+maxChunkBytes, len(text))
+		for end < len(text) && !utf8.RuneStart(text[end]) {
+			end--
+		}
+		if err := s.post(ctx, text[s.finalOffset:end]); err != nil {
+			return err
+		}
+		s.finalOffset = end
+	}
+	return nil
 }
 
 func (s *textStream) Close(ctx context.Context) error { return nil }

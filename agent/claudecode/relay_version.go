@@ -67,8 +67,9 @@ func parseClaudeVersion(out string) (claudeVersion, bool) {
 }
 
 type relaySupport struct {
-	ok     bool
-	reason string
+	steering bool
+	ok       bool
+	reason   string
 }
 
 var (
@@ -112,7 +113,7 @@ func probeRelaySupport(ctx context.Context, binary string, env map[string]string
 	if version.less(minRelayVersion) {
 		return relaySupport{reason: "claude " + version.String() + " is older than " + minRelayVersion.String()}
 	}
-	return relaySupport{ok: true}
+	return relaySupport{ok: true, steering: !version.less(claudeVersion{2, 1, 334})}
 }
 
 // permissionRelayRequested reads the per-agent switch from config or env.

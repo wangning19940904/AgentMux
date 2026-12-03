@@ -166,3 +166,13 @@ func TestToolProgressThinkingPreviewKeepsLatestText(t *testing.T) {
 		t.Fatalf("thinking preview was not compacted from the end:\n%s", out)
 	}
 }
+
+func TestTextProgressPreservesLiteralAnswer(t *testing.T) {
+	p := toolProgress{plain: true}
+	p.addWithID("1", "read", "input")
+	answer := "<font color=grey>literal</font>"
+	got := p.render("", answer, true)
+	if !strings.HasPrefix(got, answer) || strings.Contains(strings.TrimPrefix(got, answer), "<font") {
+		t.Fatal(got)
+	}
+}
