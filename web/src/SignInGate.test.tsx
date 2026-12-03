@@ -482,3 +482,58 @@ it("mails a sign-up code and sends it with the registration", async () => {
     await act(async () => { root.unmount(); });
   }
 });
+
+it("greets visitors of a hub's public Console with its homepage, then signs in on its own page", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("scrollTo", vi.fn());
+  document.documentElement.dataset.hosted = "true";
+  window.history.replaceState(null, "", "/");
+  const authSession = vi.spyOn(api, "authSession").mockResolvedValue(signedOut);
+  vi.spyOn(api, "identify").mockResolvedValue({ login: "ning", state: "registered", setup_required: false, registration_open: true });
+  vi.spyOn(api, "signIn").mockResolvedValue({ account: { id: "acct_1", login: "ning", role: "member" } });
+  const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+  try {
+    expect(container.querySelector(".hosted-home")).not.toBeNull();
+    expect(container.textContent).not.toContain("console");
+
+    const signInLink = Array.from(container.querySelectorAll<HTMLAnchorElement>("a")).find((link) => link.getAttribute("href") === "/sign-in")!;
+    await act(async () => { signInLink.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })); });
+    expect(window.location.pathname).toBe("/sign-in");
+    expect(container.querySelector(".hosted-auth .sign-in-card")).not.toBeNull();
+    expect(container.textContent).toContain("Sign in to AgentMux");
+
+    await act(async () => { setInput(visibleInputs(container)[0], "ning"); });
+    await act(async () => { submit(container); });
+    authSession.mockResolvedValue({ ...signedOut, sign_in_required: false, authenticated: true, account: { id: "acct_1", login: "ning", role: "member" } });
+    await act(async () => { setInput(visibleInputs(container)[0], "ning-password-1"); });
+    await act(async () => { submit(container); });
+    expect(container.textContent).toContain("console");
+    // The signed-in Console lives at /, not at the sign-in page's address.
+    expect(window.location.pathname).toBe("/");
+  } finally {
+    await act(async () => { root.unmount(); });
+    delete document.documentElement.dataset.hosted;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("opens sign-up directly at /sign-up on a hub's public Console", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("scrollTo", vi.fn());
+  document.documentElement.dataset.hosted = "true";
+  window.history.replaceState(null, "", "/sign-up");
+  vi.spyOn(api, "authSession").mockResolvedValue(signedOut);
+  const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+  try {
+    expect(container.textContent).toContain("Create account");
+    expect(container.querySelector(".hosted-auth")).not.toBeNull();
+    const home = container.querySelector<HTMLAnchorElement>(".hosted-auth-back")!;
+    await act(async () => { home.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })); });
+    expect(window.location.pathname).toBe("/");
+    expect(container.querySelector(".hosted-home")).not.toBeNull();
+  } finally {
+    await act(async () => { root.unmount(); });
+    delete document.documentElement.dataset.hosted;
+    window.history.replaceState(null, "", "/");
+  }
+});

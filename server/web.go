@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -11,10 +12,12 @@ import (
 
 // registerWeb mounts the embedded WebUI when present (release builds with the
 // `embedweb` tag); otherwise it serves a minimal placeholder so the server is
-// usable standalone during development.
-func (s *Server) registerWeb(mux *http.ServeMux) {
+// usable standalone during development. hosted marks the page as a hub's
+// public Console (hub listener with console = true), which greets people
+// who are not signed in with its own homepage and sign-in page.
+func (s *Server) registerWeb(mux *http.ServeMux, hosted bool) {
 	if dist, ok := webdist.FS(); ok {
-		s.serveSPA(mux, dist)
+		s.serveSPA(mux, dist, hosted)
 		return
 	}
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +51,7 @@ func detectDevWebServer() (string, bool) {
 
 // serveSPA serves static assets from dist and falls back to index.html for
 // client-side routes.
-func (s *Server) serveSPA(mux *http.ServeMux, dist fs.FS) {
+func (s *Server) serveSPA(mux *http.ServeMux, dist fs.FS, hosted bool) {
 	fileServer := http.FileServer(http.FS(dist))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := fs.Stat(dist, trimLeadingSlash(r.URL.Path)); err == nil && r.URL.Path != "/" {
@@ -61,6 +64,9 @@ func (s *Server) serveSPA(mux *http.ServeMux, dist fs.FS) {
 		if err != nil {
 			http.Error(w, "index.html missing", http.StatusInternalServerError)
 			return
+		}
+		if hosted {
+			index = markHostedPage(index)
 		}
 		setStaticHeaders(w.Header(), "/index.html")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -86,6 +92,23 @@ func setStaticHeaders(h http.Header, path string) {
 		h.Set("Cache-Control", "no-cache")
 	}
 }
+
+// markHostedPage sets data-hosted on the page's <html> element. The Console
+// reads it before its first render, so a hosted page never flashes the
+// local Console's look while it asks who is signed in.
+func markHostedPage(index []byte) []byte {
+	const tag = "<html"
+	at := bytes.Index(index, []byte(tag))
+	if at < 0 {
+		return index
+	}
+	marked := make([]byte, 0, len(index)+len(hostedPageAttr))
+	marked = append(marked, index[:at+len(tag)]...)
+	marked = append(marked, hostedPageAttr...)
+	return append(marked, index[at+len(tag):]...)
+}
+
+const hostedPageAttr = ` data-hosted="true"`
 
 func trimLeadingSlash(p string) string {
 	if len(p) > 0 && p[0] == '/' {

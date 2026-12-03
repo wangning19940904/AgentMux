@@ -257,7 +257,7 @@ export function App() {
 
   return (
     <I18nProvider language={language}>
-      <SignInGate>
+      <SignInGate language={language} onLanguageChange={setLanguage}>
         <Shell
           tab={tab}
           settingsSection={settingsSection}
