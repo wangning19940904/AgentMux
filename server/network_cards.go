@@ -196,6 +196,7 @@ func (s *Server) handleNetworkCardCreate(w http.ResponseWriter, r *http.Request)
 		writeNetworkError(w, err)
 		return
 	}
+	s.networkCardsChanged()
 	writeJSON(w, http.StatusOK, s.cardView(r.Context(), viewer, *card))
 }
 
@@ -246,6 +247,7 @@ func (s *Server) handleNetworkCardUpdate(w http.ResponseWriter, r *http.Request)
 		writeNetworkError(w, err)
 		return
 	}
+	s.networkCardsChanged()
 	writeJSON(w, http.StatusOK, s.cardView(r.Context(), mailViewer(r), *updated))
 }
 
@@ -262,6 +264,7 @@ func (s *Server) handleNetworkCardDelete(w http.ResponseWriter, r *http.Request)
 		writeNetworkError(w, err)
 		return
 	}
+	s.networkCardsChanged()
 	writeOK(w)
 }
 

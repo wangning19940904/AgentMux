@@ -520,7 +520,14 @@ and burst limits (they count messages between agents, and no agent could
 write), the restricted turn, and the Console page, which was never opened in a
 browser.
 
-Found by the test, not fixed:
+Found by the test, fixed on 2026-12-03 (each with a test that reproduces it):
+the failing agent now tells its own owner what failed and the other party
+only "cannot answer right now", once a day per conversation; the refusal says
+the two are not contacts yet; an import from a directory records that
+directory as the card's source; an outgoing request with no answer after 14
+days is shown as "No answer" (only the view changes, so a late acceptance
+still counts); and a card change is published to the joined directories
+within seconds. As found:
 
 1. **An agent's failure notice goes to the other owner.** When a router cannot
    run, the agent answers every message with "I could not process this request

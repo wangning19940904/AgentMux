@@ -684,3 +684,33 @@ func TestOperatorRoutesNeedADirectoryAndAnAdministrator(t *testing.T) {
 		t.Fatalf("a network route is on the management mux: %s", pattern)
 	}
 }
+
+// Seen in the network test of 2026-11-28: a card edit reached the directory
+// only at the next periodic sync. A change now asks for a sync at once.
+func TestACardChangeReachesTheDirectoryWithoutWaitingForTheTimer(t *testing.T) {
+	directory := newTestDirectory(t)
+	alice := newTestHub(t, "Alice")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hubID := alice.identity.HubID
+
+	alice.book.set(directoryCard("card_1", "reviewer", "Reviewer", 1))
+	alice.join(t, directory, directory.invite(t))
+	client := alice.server.netDirectories.client
+	go client.Run(ctx, time.Hour, time.Hour)
+
+	alice.book.set(directoryCard("card_1", "reviewer", "Reviewer v2", 2))
+	client.CardsChanged()
+	client.CardsChanged() // a burst asks once
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		card, _ := directory.store.GetDirectoryCard(ctx, hubID, "reviewer")
+		if card != nil && card.Version == 2 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the directory still has %+v", card)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}

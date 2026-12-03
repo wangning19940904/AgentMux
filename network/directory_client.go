@@ -34,6 +34,8 @@ type DirectoryClient struct {
 	log   *slog.Logger
 	// syncing keeps two syncs of one directory from racing each other.
 	syncing sync.Mutex
+	// changed asks Run for a sync soon, after a card changed.
+	changed chan struct{}
 }
 
 // DirectoryClientOptions builds a DirectoryClient. Cards returns the card
@@ -50,7 +52,7 @@ type DirectoryClientOptions struct {
 // NewDirectoryClient makes the hub's side of directories.
 func NewDirectoryClient(options DirectoryClientOptions) *DirectoryClient {
 	client := &DirectoryClient{store: options.Store, self: options.Self, cards: options.Cards, http: options.HTTP,
-		now: options.Now, log: options.Log}
+		now: options.Now, log: options.Log, changed: make(chan struct{}, 1)}
 	if client.http == nil {
 		client.http = &http.Client{Timeout: 20 * time.Second}
 	}
@@ -634,6 +636,20 @@ func (c *DirectoryClient) Import(ctx context.Context, directoryID, hubID, handle
 }
 
 // Run syncs every joined directory now and then until ctx ends.
+// directoryChangeSettle is how long Run waits after a card changed before it
+// publishes, so several edits in a row go out in one sync.
+const directoryChangeSettle = 2 * time.Second
+
+// CardsChanged tells Run that a card was created, edited or removed, so the
+// joined directories hear of it within seconds instead of at the next
+// periodic sync.
+func (c *DirectoryClient) CardsChanged() {
+	select {
+	case c.changed <- struct{}{}:
+	default:
+	}
+}
+
 func (c *DirectoryClient) Run(ctx context.Context, first, every time.Duration) {
 	timer := time.NewTimer(first)
 	defer timer.Stop()
@@ -642,6 +658,13 @@ func (c *DirectoryClient) Run(ctx context.Context, first, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+		case <-c.changed:
+			// Let a burst of edits settle, then publish them together.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(directoryChangeSettle):
+			}
 		}
 		if err := c.Sync(ctx); err != nil && ctx.Err() == nil {
 			c.log.Warn("network directory sync", "err", err)

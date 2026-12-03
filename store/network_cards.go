@@ -128,8 +128,9 @@ func (s *Store) oneNetworkCard(ctx context.Context, query, arg string) (*core.Ca
 const remoteCardColumns = `id,hub_id,handle,document,source,imported_by,created_at,updated_at`
 
 // UpsertNetworkRemoteCard keeps another hub's card. There is one row per hub
-// and handle: saving the card again replaces its document. It returns the
-// row as stored.
+// and handle: saving the card again replaces its document. A card already
+// kept keeps its source, except that an import from a directory names that
+// directory, since a person chose it there. It returns the row as stored.
 func (s *Store) UpsertNetworkRemoteCard(ctx context.Context, card core.RemoteCard) (*core.RemoteCard, error) {
 	document, err := json.Marshal(card.Document)
 	if err != nil {
@@ -137,7 +138,8 @@ func (s *Store) UpsertNetworkRemoteCard(ctx context.Context, card core.RemoteCar
 	}
 	_, err = s.writer.ExecContext(ctx, `INSERT INTO network_remote_cards (`+remoteCardColumns+`) VALUES (?,?,?,?,?,?,?,?)
 		ON CONFLICT(hub_id, handle) DO UPDATE SET document=excluded.document, updated_at=excluded.updated_at,
-			imported_by=COALESCE(network_remote_cards.imported_by, excluded.imported_by)`,
+			imported_by=COALESCE(network_remote_cards.imported_by, excluded.imported_by),
+			source=CASE WHEN excluded.source LIKE '`+core.RemoteCardFromDirectory+`:%' THEN excluded.source ELSE network_remote_cards.source END`,
 		card.ID, card.HubID, card.Handle, string(document), nullableString(card.Source), nullableString(card.ImportedBy),
 		formatControlTime(card.CreatedAt), formatControlTime(card.UpdatedAt))
 	if err != nil {

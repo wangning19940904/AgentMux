@@ -175,10 +175,11 @@ function Requests({ shared, requests, error, onChanged }: {
                   <span>
                     <strong>{t("requests.asked", { local: localName(shared, request), remote: remoteName(request, remote) })}</strong>
                     <small>{[remoteHubName(request, remote), date(request.requested_at)].filter(Boolean).join(" · ")}</small>
+                    {request.status === "expired" && request.problem && <small className="muted">{request.problem}</small>}
                   </span>
                 </div>
                 <div className="agent-list-meta">
-                  <StatusBadge tone={request.status === "accepted" ? "success" : request.status === "declined" ? "danger" : "warning"}
+                  <StatusBadge tone={request.status === "accepted" ? "success" : request.status === "declined" ? "danger" : request.status === "expired" ? "neutral" : "warning"}
                     label={t(`requests.status.${request.status}`)} />
                 </div>
               </article>

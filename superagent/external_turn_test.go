@@ -2,8 +2,10 @@ package superagent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wangning19940904/AgentMux/core"
 )
@@ -135,5 +137,50 @@ func TestADelegateContactCannotReachAnotherThreadsTicket(t *testing.T) {
 	decision := routerDecision{Actions: []routerAction{{Action: actionAttach, TicketID: tickets[0].ID}}}
 	if err := h.service.preflight(context.Background(), h.agent, trigger, decision); err == nil || !strings.Contains(err.Error(), "belongs to another thread") {
 		t.Fatalf("preflight = %v", err)
+	}
+}
+
+// Known from the network test of 2026-11-28: an agent whose router was down
+// answered every message from another hub with a failure notice, and two
+// such agents traded notices until a limit stopped them. Now the owner
+// hears the details, and the other party hears at most once a day.
+func TestARouterFailureOnAnotherOwnersMessageIsReportedOnceToTheOwner(t *testing.T) {
+	h := newHarness(t)
+	box := h.withMailbox(
+		core.MailParty{Address: externalSender, Kind: core.MailPartyAgent, Name: "reviewer", Online: true},
+		core.MailParty{Address: "person:alice", Kind: core.MailPartyPerson, Name: "Alice", Online: true},
+	)
+	h.router.answer = func(core.InvocationRequest) (string, error) { return "", errors.New("codex: not signed in") }
+
+	h.receiveExternal(externalMail("mail_fail_1", core.GrantAsk))
+	h.exhaustRetries()
+	sent := box.all()
+	if len(sent) != 2 || sent[0].to != externalSender || sent[1].to != "person:alice" {
+		t.Fatalf("sent = %+v", sent)
+	}
+	if strings.Contains(sent[0].text, "codex") || !strings.Contains(sent[0].text, "cannot answer right now") {
+		t.Fatalf("the other party hears no details: %q", sent[0].text)
+	}
+	if !strings.Contains(sent[1].text, "codex: not signed in") || !strings.Contains(sent[1].text, "Carol's reviewer (owned by Carol)") {
+		t.Fatalf("the owner hears what failed and for whom: %q", sent[1].text)
+	}
+
+	// A second message on the same thread the same day: recorded, not sent.
+	h.advance(time.Hour)
+	h.receiveExternal(externalMail("mail_fail_2", core.GrantAsk))
+	h.exhaustRetries()
+	if sent := box.all(); len(sent) != 2 {
+		t.Fatalf("nothing more is sent the same day: %+v", sent)
+	}
+	if got := h.disposition(1); got.Disposition != core.SuperAgentDispositionFailed || !strings.Contains(got.Reason, "already told today") {
+		t.Fatalf("second event = %+v", got)
+	}
+
+	// A day later it is reported again.
+	h.advance(externalFailureWindow)
+	h.receiveExternal(externalMail("mail_fail_3", core.GrantAsk))
+	h.exhaustRetries()
+	if sent := box.all(); len(sent) != 4 {
+		t.Fatalf("a day later both are told again: %+v", sent)
 	}
 }

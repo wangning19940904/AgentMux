@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/wangning19940904/AgentMux/core"
 )
 
 func TestADirectoryInviteAdmitsOneHubOnce(t *testing.T) {
@@ -156,6 +158,28 @@ func TestAHubRemembersWhatItPublishedWhereUntilItLeaves(t *testing.T) {
 		}
 		if publications, _ := st.ListDirectoryPublications(ctx, "dir-1"); len(publications) != 0 {
 			t.Fatalf("publications after leaving: %+v", publications)
+		}
+	})
+}
+
+// Seen in the network test of 2026-11-28: a card imported from a directory
+// kept the source of the link it had come by earlier. Automatic saves keep
+// the source; an import from a directory names the directory.
+func TestADirectoryImportNamesTheDirectoryAsTheCardsSource(t *testing.T) {
+	pushStores(t, func(t *testing.T, st *Store) {
+		ctx := context.Background()
+		now := time.Now().UTC()
+		card := core.RemoteCard{ID: "rcard_1", HubID: "hxaaaaaaaaaaaaaaaa", Handle: "reviewer", Source: core.RemoteCardFromLink, CreatedAt: now, UpdatedAt: now}
+		if _, err := st.UpsertNetworkRemoteCard(ctx, card); err != nil {
+			t.Fatal(err)
+		}
+		card.ID, card.Source = "rcard_2", core.RemoteCardFromRequest
+		if saved, err := st.UpsertNetworkRemoteCard(ctx, card); err != nil || saved.Source != core.RemoteCardFromLink {
+			t.Fatalf("an automatic save changed the source: %+v %v", saved, err)
+		}
+		card.ID, card.Source = "rcard_3", core.RemoteCardFromDirectory+":dir_1"
+		if saved, err := st.UpsertNetworkRemoteCard(ctx, card); err != nil || saved.Source != card.Source || saved.ID != "rcard_1" {
+			t.Fatalf("a directory import keeps the old source: %+v %v", saved, err)
 		}
 	})
 }

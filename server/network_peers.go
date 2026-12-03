@@ -356,11 +356,11 @@ func (s *Server) handleNetworkContacts(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleNetworkRequests lists requests waiting for an answer, both ways, and
-// this hub's requests the other hub turned down.
+// this hub's requests the other hub turned down or never answered.
 func (s *Server) handleNetworkRequests(w http.ResponseWriter, r *http.Request) {
 	s.viewerContacts(w, r, func(contact core.NetworkContact) bool {
 		return contact.Status == core.NetworkContactPending ||
-			(contact.Status == core.NetworkContactDeclined && contact.Direction == core.NetworkContactOut)
+			((contact.Status == core.NetworkContactDeclined || contact.Status == core.NetworkContactExpired) && contact.Direction == core.NetworkContactOut)
 	})
 }
 

@@ -523,3 +523,38 @@ func hasParty(parties []core.MailParty, address string) bool {
 	}
 	return false
 }
+
+// Seen in the network test of 2026-11-28: a request the other hub dropped
+// over its limit stayed "pending" on the asking hub for ever. After
+// NetworkContactRequestExpiry it is shown as expired, with what to do.
+func TestAnUnansweredContactRequestExpiresOnTheAskingHub(t *testing.T) {
+	a, b := newNetworkHub(t, "Hub A"), newNetworkHub(t, "Hub B")
+	a.records.addAgent(t, "rev1", "Reviewer")
+	b.records.addAgent(t, "ask1", "Asker")
+	reviewer := a.card("reviewer", "agent:rev1", core.CardVisibilityLink)
+	_, link := a.share(reviewer.ID)
+	var imported networkCardImport
+	b.must(http.MethodPost, "/api/v1/network/cards/import", map[string]string{"card": link}, &imported)
+	local := b.card("asker", "agent:ask1", core.CardVisibilityLink)
+	var contact core.NetworkContact
+	b.must(http.MethodPost, "/api/v1/network/contacts", map[string]string{"local_card": local.ID, "remote_card": imported.Card.ID}, &contact)
+
+	stored, err := b.st.GetNetworkContact(context.Background(), contact.ID)
+	if err != nil || stored == nil {
+		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	stored.RequestedAt = time.Now().Add(-core.NetworkContactRequestExpiry - time.Hour)
+	if err := b.st.SaveNetworkContact(context.Background(), *stored); err != nil {
+		t.Fatal(err)
+	}
+	var requests []core.NetworkContact
+	b.must(http.MethodGet, "/api/v1/network/requests", nil, &requests)
+	if len(requests) != 1 || requests[0].Status != core.NetworkContactExpired || !strings.Contains(requests[0].Problem, "Ask again") {
+		t.Fatalf("requests on B = %+v", requests)
+	}
+	// Only the view changes: the stored request still waits, so a late
+	// acceptance still makes the contact.
+	if again, _ := b.st.GetNetworkContact(context.Background(), contact.ID); again.Status != core.NetworkContactPending {
+		t.Fatalf("stored status = %q", again.Status)
+	}
+}

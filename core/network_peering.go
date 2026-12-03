@@ -22,7 +22,16 @@ const (
 	NetworkContactAccepted = "accepted"
 	NetworkContactDeclined = "declined"
 	NetworkContactEnded    = "ended"
+	// NetworkContactExpired is never stored: an outgoing request with no
+	// answer after NetworkContactRequestExpiry is shown so, since the other
+	// hub drops some requests without a word (its limits). A late
+	// acceptance still makes it a contact.
+	NetworkContactExpired = "expired"
 )
+
+// NetworkContactRequestExpiry is how long an outgoing contact request is
+// shown as waiting.
+const NetworkContactRequestExpiry = 14 * 24 * time.Hour
 
 // NetworkContact is a contact between a card of this hub and a card of
 // another. Once accepted it is also a mail contact between the card's

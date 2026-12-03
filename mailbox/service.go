@@ -379,7 +379,7 @@ func (s *Service) send(ctx context.Context, sender core.MailParty, to, text stri
 		// reaches it.
 		_, _, hub, _ := s.collaborators()
 		if address.Local() || hub == nil || !hub.Joined() {
-			return core.MailMessage{}, Refuse("there is no %s to write to", describeAddress(address))
+			return core.MailMessage{}, unknownRecipient(address)
 		}
 		if sender.Kind != core.MailPartyAgent {
 			return core.MailMessage{}, Refuse("use the hub's Console to write to %s", to)
@@ -484,7 +484,7 @@ func (s *Service) AcceptFromDevice(ctx context.Context, deviceID string, message
 		return err
 	}
 	if !known {
-		return Refuse("there is no %s to write to", describeAddress(to))
+		return unknownRecipient(to)
 	}
 	if err := s.check(ctx, sender, recipient, &message); err != nil {
 		return err
@@ -738,6 +738,16 @@ func viewFromHub(message core.MailMessage, deviceID string) core.MailMessage {
 func viewFromDevice(message core.MailMessage, deviceID string) core.MailMessage {
 	message.From, message.To = addressFromDevice(message.From, deviceID), addressFromDevice(message.To, deviceID)
 	return message
+}
+
+// unknownRecipient refuses a message to an address this hub does not list.
+// A party of another hub is listed only once its contact is accepted, so for
+// one of those the refusal says so rather than that it does not exist.
+func unknownRecipient(address core.MailAddress) error {
+	if core.IsHubID(address.Machine) {
+		return Refuse("%s on hub %s is not one of your contacts yet; ask for contact from its card on the Network page, and write once the request is accepted", describeAddress(address), address.Machine)
+	}
+	return Refuse("there is no %s to write to", describeAddress(address))
 }
 
 func describeAddress(address core.MailAddress) string {

@@ -86,6 +86,14 @@ func (s *Server) startNetworkDirectorySync(ctx context.Context) {
 	}
 }
 
+// networkCardsChanged has the hub's own cards published to its directories
+// soon after one was created, edited or removed.
+func (s *Server) networkCardsChanged() {
+	if s.netDirectories.client != nil {
+		s.netDirectories.client.CardsChanged()
+	}
+}
+
 func (s *Server) requireDirectoryClient(w http.ResponseWriter) bool {
 	if s.netDirectories.client == nil {
 		serviceUnavailable(w, "network directories")

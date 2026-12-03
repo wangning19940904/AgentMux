@@ -307,7 +307,7 @@ export type CardImportResult = {
 };
 
 export type ContactDirection = "out" | "in";
-export type ContactStatus = "pending" | "accepted" | "declined" | "ended";
+export type ContactStatus = "pending" | "accepted" | "declined" | "ended" | "expired";
 
 // core.NetworkContact: a contact, or a request for one, between a card of
 // this hub and a card of another. GET /contacts lists the accepted ones;

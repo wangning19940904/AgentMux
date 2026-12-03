@@ -529,3 +529,16 @@ func TestAddressesAndViews(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Seen in the network test of 2026-11-28: a message to an agent of another
+// hub with no contact was refused as if the agent did not exist.
+func TestWritingToAnotherHubsAgentWithoutAContactSaysSo(t *testing.T) {
+	f := newFixture(t, agent("planner", "ten_alice"))
+	_, err := f.send("agent:planner", "agent:reviewer@hxabcdefghijklmnop", "hi")
+	if !IsRefusal(err) || !strings.Contains(err.Error(), "not one of your contacts yet") || strings.Contains(err.Error(), "there is no") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := f.send("agent:planner", "agent:ghost", "hi"); !IsRefusal(err) || !strings.Contains(err.Error(), "there is no") {
+		t.Fatalf("a local address that does not exist: %v", err)
+	}
+}

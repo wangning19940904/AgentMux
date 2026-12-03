@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -358,6 +359,12 @@ func (p *Peering) Contact(ctx context.Context, id string) (*core.NetworkContact,
 }
 
 func (p *Peering) describe(ctx context.Context, contact *core.NetworkContact) {
+	if contact.Direction == core.NetworkContactOut && contact.Status == core.NetworkContactPending &&
+		p.now().Sub(contact.RequestedAt) > core.NetworkContactRequestExpiry {
+		contact.Status = core.NetworkContactExpired
+		contact.Problem = fmt.Sprintf("no answer in %d days; the other side may not have seen it. Ask again from the card to send a new request.",
+			int(core.NetworkContactRequestExpiry.Hours()/24))
+	}
 	if card, err := p.cards.RemoteCardByAddress(ctx, contact.RemoteHubID, contact.RemoteHandle); err == nil && card != nil {
 		contact.RemoteCardID = card.ID
 		contact.RemoteName, contact.RemoteOwnerName = card.Document.Card.Name, card.Document.Card.OwnerName

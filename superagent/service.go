@@ -690,6 +690,10 @@ func (s *Service) routerFailed(ctx context.Context, agent core.SuperAgent, trigg
 			return
 		}
 	}
+	if trigger.External != nil {
+		s.externalRouterFailed(ctx, agent, trigger, cause)
+		return
+	}
 	s.finishTrigger(ctx, trigger, core.SuperAgentDispositionFailed, "router failed: "+cause.Error(), "")
 	message := "I could not process this request because my router is unavailable. Please try again later."
 	if errors.As(cause, new(decisionError)) {
