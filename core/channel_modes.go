@@ -140,6 +140,24 @@ func (rt *channelRuntime) resolveChannelRoute(ctx context.Context, msg *Message)
 	if topicGroup {
 		msg.ChatMode = "topic"
 	}
+	// A topic split off with "run in parallel" keeps its own conversation
+	// whatever the chat's mode is.
+	if realThread {
+		for _, alias := range []string{msg.ThreadID, msg.RootID} {
+			if alias == "" {
+				continue
+			}
+			key, err := rt.chatState(ctx, parallelTopicStatePrefix+alias)
+			if err != nil {
+				return err
+			}
+			if key != "" {
+				msg.ConversationKey = key
+				msg.ReplyInThread = true
+				return nil
+			}
+		}
+	}
 	if private && mode == "chat" || !private && !topicGroup && (mode == "chat" || mode == "chat-topic" && !realThread) {
 		msg.ConversationKey = "chat:" + msg.ChatID
 		return nil

@@ -228,6 +228,9 @@ func (e *Engine) driveReplyStream(ctx context.Context, sess AgentSession, stream
 		modelRetrying = false
 	}
 	var tools toolProgress
+	if plain, ok := stream.(PlainTextReplyStream); ok && plain.PlainText() {
+		tools.plain = true
+	}
 	for ev := range events {
 		e.updateRemoteTaskFromEvent(data, ev)
 		switch ev.Type {

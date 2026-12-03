@@ -82,7 +82,7 @@ func (e *Engine) handleRemoteCommand(ctx context.Context, rt *channelRuntime, ms
 
 func (e *Engine) handleRemoteTaskAction(ctx context.Context, rt *channelRuntime, msg *Message, data map[string]string, action ChannelTaskAction) {
 	switch action.Action {
-	case ChannelTaskActionSteer, ChannelTaskActionCancel:
+	case ChannelTaskActionSteer, ChannelTaskActionCancel, ChannelTaskActionParallel:
 		if err := e.controlQueuedTask(ctx, rt, msg, action); err != nil {
 			_ = rt.platform.Reply(ctx, msg, err.Error())
 		}

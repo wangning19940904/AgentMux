@@ -161,8 +161,30 @@ func TestToolProgressSettledSuccessfullyIsStrict(t *testing.T) {
 
 func TestToolProgressThinkingPreviewKeepsLatestText(t *testing.T) {
 	thinking := strings.Repeat("旧", progressPreviewRunes) + "最新进展"
-	out := renderThinkingSummary(thinking, false)
+	out := strings.Join(renderThinkingSummary(thinking, false), "\n")
 	if !strings.Contains(out, "…") || !strings.Contains(out, "最新进展") || strings.Contains(out, strings.Repeat("旧", progressPreviewRunes)) {
 		t.Fatalf("thinking preview was not compacted from the end:\n%s", out)
+	}
+}
+
+func TestToolProgressPlainTextOmitsCardMarkup(t *testing.T) {
+	tools := toolProgress{plain: true}
+	tools.addWithID("call-1", "mcp__agentmux-worker__assign_codex", `{"task":"写 <诗> & 评"}`)
+	out := tools.render("构思中", "答案", false)
+	for _, markup := range []string{"<font", "</font>", "&lt;", "&amp;", "\n> "} {
+		if strings.Contains(out, markup) {
+			t.Fatalf("plain progress contains %q:\n%s", markup, out)
+		}
+	}
+	for _, want := range []string{"答案", "💭 思考摘要", "最新：构思中", "调用摘要：{\"task\":\"写 <诗> & 评\"}", "结果摘要：执行中…"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("plain progress missing %q:\n%s", want, out)
+		}
+	}
+
+	tools.plain = false
+	card := tools.render("构思中", "答案", false)
+	if !strings.Contains(card, "> <font color=grey>调用摘要：{\"task\":\"写 &lt;诗&gt; &amp; 评\"}</font>") {
+		t.Fatalf("card progress lost its styling or escaping:\n%s", card)
 	}
 }

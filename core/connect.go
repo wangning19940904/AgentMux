@@ -593,6 +593,11 @@ func (c *ConnectService) DecorateChannelTask(task *ChannelTask) {
 			task.Status = item.task.Status
 		}
 	}
+	for _, item := range state.queue {
+		if item.task.ID == task.ID {
+			task.CanParallel = canRunQueuedInParallel(rt, item)
+		}
+	}
 	if task.Status == ChannelTaskQueued && state.active != nil && state.active.task.ID == task.TargetTaskID && !state.steering {
 		_, task.CanSteer = state.active.session.(InteractiveAgentSession)
 		if state.active.generation != nil && state.active.generation.retired.Load() {

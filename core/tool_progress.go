@@ -29,6 +29,9 @@ type toolStep struct {
 // one compact markdown blob that the streaming card / message updates in place.
 type toolProgress struct {
 	steps []toolStep
+	// plain renders the summaries for a stream that shows text verbatim
+	// (PlainTextReplyStream): no blockquote, <font> tags or HTML escaping.
+	plain bool
 }
 
 // addWithID records a new tool invocation and returns its index so a later
@@ -103,15 +106,24 @@ func (t *toolProgress) render(thinking, answer string, done bool) string {
 		b.WriteString("\n\n---\n")
 	}
 
+	var lines []string
 	if thinking != "" {
-		b.WriteString(renderThinkingSummary(thinking, done))
+		lines = append(lines, renderThinkingSummary(thinking, done)...)
 	}
-
 	if len(t.steps) > 0 {
-		if thinking != "" {
+		lines = append(lines, renderToolSummary(t.steps, done)...)
+	}
+	for i, line := range lines {
+		if i > 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString(renderToolSummary(t.steps, done))
+		if t.plain {
+			b.WriteString(line)
+		} else {
+			// Secondary styling for markdown cards; the text is escaped so
+			// tool input cannot inject card markup.
+			b.WriteString("> <font color=grey>" + escapeProgressMarkup(line) + "</font>")
+		}
 	}
 	return b.String()
 }
@@ -119,20 +131,20 @@ func (t *toolProgress) render(thinking, answer string, done bool) string {
 // renderThinkingSummary keeps user-visible reasoning summaries visually
 // secondary to the answer. Only the latest compact preview is rendered; the
 // accumulated summary is intentionally kept out of the card.
-func renderThinkingSummary(thinking string, done bool) string {
+func renderThinkingSummary(thinking string, done bool) []string {
 	header := "💭 思考摘要（已折叠）"
 	if !done {
 		header += " · 进行中…"
 	}
 
 	preview := compactProgressText(thinking, progressPreviewRunes, true)
-	return fmt.Sprintf("> <font color=grey>%s</font>\n> <font color=grey>最新：%s</font>", header, preview)
+	return []string{header, "最新：" + preview}
 }
 
 // renderToolSummary replaces raw command lines and output with a compact
 // overview. The latest tool keeps a bounded invocation and result preview so
 // a folded card still explains what ran and what happened.
-func renderToolSummary(steps []toolStep, done bool) string {
+func renderToolSummary(steps []toolStep, done bool) []string {
 	succeeded, failed, running := 0, 0, 0
 	for _, step := range steps {
 		switch {
@@ -165,10 +177,7 @@ func renderToolSummary(steps []toolStep, done bool) string {
 			result = compactProgressText(step.result, toolResultPreviewRunes, false)
 		}
 	}
-	return fmt.Sprintf(
-		"> <font color=grey>%s</font>\n> <font color=grey>%s</font>\n> <font color=grey>调用摘要：%s</font>\n> <font color=grey>结果摘要：%s</font>",
-		header, counts, escapeProgressMarkup(input), escapeProgressMarkup(result),
-	)
+	return []string{header, counts, "调用摘要：" + input, "结果摘要：" + result}
 }
 
 func escapeProgressMarkup(value string) string {

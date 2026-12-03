@@ -44,6 +44,7 @@ func (e *Engine) refreshQueueCards(rt *channelRuntime, changed *runtimeChannelTa
 		}
 		task.QueuePosition = 0
 		task.CanSteer = false
+		task.CanParallel = canRunQueuedInParallel(rt, item)
 		for i, q := range state.queue {
 			if q == item {
 				task.QueuePosition = i + 1
@@ -106,6 +107,9 @@ func (e *Engine) controlQueuedTask(ctx context.Context, rt *channelRuntime, msg 
 	if item.task.UserID != msg.UserID && !manager {
 		rt.controlMu.Unlock()
 		return fmt.Errorf("只有消息发起人、群主或群管理员可以操作此排队项")
+	}
+	if action.Action == ChannelTaskActionParallel {
+		return e.runQueuedInParallelLocked(ctx, rt, state, item, index)
 	}
 	if action.Action == ChannelTaskActionCancel {
 		previous := item.task
@@ -231,6 +235,9 @@ func (e *Engine) handleQueueCommand(ctx context.Context, rt *channelRuntime, msg
 	if strings.HasPrefix(text, "/queue cancel ") {
 		action = ChannelTaskAction{TaskID: strings.TrimSpace(strings.TrimPrefix(text, "/queue cancel ")), Action: ChannelTaskActionCancel}
 	}
+	if strings.HasPrefix(text, "/queue parallel ") {
+		action = ChannelTaskAction{TaskID: strings.TrimSpace(strings.TrimPrefix(text, "/queue parallel ")), Action: ChannelTaskActionParallel}
+	}
 	if strings.HasPrefix(text, "/steer-task ") {
 		action = ChannelTaskAction{TaskID: strings.TrimSpace(strings.TrimPrefix(text, "/steer-task ")), Action: ChannelTaskActionSteer}
 	}
@@ -257,4 +264,77 @@ func (e *Engine) handleQueueCommand(ctx context.Context, rt *channelRuntime, msg
 		_ = rt.platform.Reply(ctx, msg, err.Error())
 	}
 	return true
+}
+
+// parallelTopicStatePrefix maps a message (and the topic Feishu opens on it)
+// to the conversation a queued item was moved into, so follow-ups posted in
+// that topic stay there even when the chat itself uses the shared "chat" mode.
+const parallelTopicStatePrefix = "parallel:"
+
+// canRunQueuedInParallel reports whether a queued item can leave its busy
+// shared conversation for a topic of its own. Only Feishu/Lark route topic
+// follow-ups back to such a split, and only chat-wide conversations queue
+// unrelated messages behind each other.
+func canRunQueuedInParallel(rt *channelRuntime, item *runtimeChannelTask) bool {
+	if rt == nil || item == nil || item.msg == nil || item.msg.ID == "" || item.task.Status != ChannelTaskQueued {
+		return false
+	}
+	if !strings.EqualFold(rt.channel.Type, "feishu") && !strings.EqualFold(rt.channel.Type, "lark") {
+		return false
+	}
+	return strings.HasPrefix(item.task.ConversationKey, "chat:")
+}
+
+// runQueuedInParallelLocked moves a queued item into a new topic rooted at its
+// own message and starts it now, alongside the task it was waiting behind.
+// The new topic is a separate conversation: it does not carry the shared
+// chat's context. Caller holds controlMu; it is released before returning.
+func (e *Engine) runQueuedInParallelLocked(ctx context.Context, rt *channelRuntime, state *channelControlState, item *runtimeChannelTask, index int) error {
+	if !canRunQueuedInParallel(rt, item) {
+		rt.controlMu.Unlock()
+		return fmt.Errorf("该排队项无法并行执行")
+	}
+	key := "root:" + item.msg.ID
+	if err := rt.setChatState(ctx, parallelTopicStatePrefix+item.msg.ID, key); err != nil {
+		rt.controlMu.Unlock()
+		return err
+	}
+	previousTask, previousMsg := item.task, *item.msg
+	item.task.ConversationKey = key
+	item.task.ReplyInThread = true
+	item.task.TargetTaskID = ""
+	item.task.ConversationID = ""
+	item.msg.ConversationKey = key
+	item.msg.ReplyInThread = true
+	state.queue = append(state.queue[:index], state.queue[index+1:]...)
+	target := rt.controlStateLocked(key)
+	target.queue = append(target.queue, item)
+	next := e.startNextRemoteLocked(rt, target)
+	if next != item {
+		// The claim was not persisted (or the topic is somehow busy): put the
+		// item back exactly where it was so it keeps its place in line.
+		for i, q := range target.queue {
+			if q == item {
+				target.queue = append(target.queue[:i], target.queue[i+1:]...)
+				break
+			}
+		}
+		item.task = previousTask
+		*item.msg = previousMsg
+		state.queue = append(state.queue[:index], append([]*runtimeChannelTask{item}, state.queue[index:]...)...)
+		rt.controlMu.Unlock()
+		return fmt.Errorf("并行执行失败，消息保留排队")
+	}
+	var remaining *runtimeChannelTask
+	if len(state.queue) > 0 {
+		remaining = state.queue[0]
+	}
+	rt.controlMu.Unlock()
+	// runRemoteTask emits HookTaskStarted, as for any queued item it claims.
+	e.refreshQueueCards(rt, item)
+	if remaining != nil {
+		e.refreshQueueCards(rt, remaining)
+	}
+	go e.runRemoteTask(rt.runCtx, rt, item, eventData(item.msg))
+	return nil
 }

@@ -327,6 +327,15 @@ type ReplyStream interface {
 	Close(ctx context.Context) error
 }
 
+// PlainTextReplyStream is an optional ReplyStream capability for streams that
+// show text verbatim, without rendering markdown or HTML (a Feishu text
+// message). The engine then renders tool and reasoning progress without card
+// markup such as "> <font color=grey>…</font>".
+type PlainTextReplyStream interface {
+	ReplyStream
+	PlainText() bool
+}
+
 // SpeechReplier is an optional Platform capability that mirrors only the
 // assistant's textual answer to a speech destination. Unlike ReplyStream it
 // never receives thinking summaries or tool progress, so those implementation
