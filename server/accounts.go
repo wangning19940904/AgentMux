@@ -54,6 +54,14 @@ var authOpenPaths = map[string]bool{
 	"/api/v1/auth/register": true,
 	"/api/v1/auth/sign-in":  true,
 	"/api/v1/auth/sign-out": true,
+	// A forgotten password, an address check, and Google sign-in
+	// (account_email.go, account_google.go).
+	"/api/v1/auth/password/forgot": true,
+	"/api/v1/auth/password/reset":  true,
+	"/api/v1/auth/email/verify":    true,
+	"/api/v1/auth/google/start":    true,
+	"/api/v1/auth/google/callback": true,
+	"/api/v1/auth/google/exchange": true,
 	// A worker's helper calls carry their Ticket's token instead
 	// (superagent_dispatch.go).
 	"/api/v1/super-agents/dispatch/start": true,
@@ -77,6 +85,8 @@ func (s *Server) registerAccountRoutes() {
 	s.mux.HandleFunc("POST /api/v1/accounts/reject", s.handleAccountReject)
 	s.registerDeviceAccountRoutes()
 	s.registerHubApprovalRoutes()
+	s.registerAccountEmailRoutes()
+	s.registerGoogleRoutes()
 }
 
 // Where accounts are kept, as /api/v1/auth/session reports it.
@@ -104,6 +114,12 @@ type authSessionResponse struct {
 	// RegistrationOpen is true when a person without an account can ask
 	// for one; an administrator approves it.
 	RegistrationOpen bool `json:"registration_open"`
+	// GoogleStartURL is where to send a browser to sign in with Google, when
+	// this AgentMux offers it (account_google.go).
+	GoogleStartURL string `json:"google_start_url,omitempty"`
+	// PasswordReset is true when a forgotten password can be reset by an
+	// emailed link (account_email.go).
+	PasswordReset bool `json:"password_reset"`
 	// AccountsAuthority is "primary" when this hub follows a primary hub
 	// that keeps the accounts, "local" otherwise.
 	AccountsAuthority string `json:"accounts_authority"`
@@ -154,6 +170,11 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	response.SetupAvailable = s.st != nil && !response.AccountsEnabled && principal != nil && principal.Admin
 	response.SignInRequired = response.AccountsEnabled && (principal == nil || anonymous)
 	response.RegistrationOpen = response.AccountsEnabled
+	response.PasswordReset = s.mailEnabled()
+	if s.googleEnabled() {
+		response.GoogleStartURL = s.googleStartURL()
+		response.SignInMethods = append(response.SignInMethods, core.SignInMethodGoogle)
+	}
 	if s.st != nil && s.machineController(r) {
 		view := s.deviceAccountView(r.Context())
 		response.Device = &view
@@ -203,6 +224,9 @@ type identifyResponse struct {
 	// administrator has to be created where AgentMux runs.
 	SetupRequired    bool `json:"setup_required"`
 	RegistrationOpen bool `json:"registration_open"`
+	// Email is set when the person typed an address; for an unregistered
+	// one, Login is a suggestion for the new account.
+	Email string `json:"email,omitempty"`
 }
 
 // handleIdentify answers the first step of sign-in: whether the name the
@@ -222,7 +246,7 @@ func (s *Server) handleIdentify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	login, addr := core.NormalizeLogin(req.Login), clientAddr(r)
-	if err := core.ValidateLogin(login); err != nil {
+	if err := validateIdentifier(login); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -237,9 +261,33 @@ func (s *Server) handleIdentify(w http.ResponseWriter, r *http.Request) {
 	if result.State == store.LoginUnregistered {
 		s.signIns.failure("identify:"+login, addr)
 	}
-	writeJSON(w, http.StatusOK, identifyResponse{
-		Login: login, State: result.State, SetupRequired: !result.AccountsExist, RegistrationOpen: result.AccountsExist,
-	})
+	writeJSON(w, http.StatusOK, identifyResponseFor(login, result))
+}
+
+// validateIdentifier accepts what a person types to sign in: a login name or
+// an email address.
+func validateIdentifier(identifier string) error {
+	if core.LooksLikeEmail(identifier) {
+		return core.ValidateEmail(identifier)
+	}
+	return core.ValidateLogin(identifier)
+}
+
+// identifyResponseFor answers identify. Asked by address, it names the
+// account's login, or, for an unknown address, suggests one and keeps the
+// address for registration.
+func identifyResponseFor(identifier string, result accountOpResult) identifyResponse {
+	response := identifyResponse{
+		Login: identifier, State: result.State, SetupRequired: !result.AccountsExist, RegistrationOpen: result.AccountsExist,
+	}
+	if core.LooksLikeEmail(identifier) {
+		response.Email = identifier
+		response.Login = core.LoginFromEmail(identifier)
+		if result.Account != nil {
+			response.Login = result.Account.Login
+		}
+	}
+	return response
 }
 
 // handleRegister asks for an account. It is created waiting for approval,
@@ -266,8 +314,14 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	// Every registration counts, so one address cannot flood the
 	// administrators' approval list.
 	s.signIns.failure("register:"+login, addr)
+	if req.Email != nil && core.NormalizeEmail(*req.Email) != "" {
+		if err := core.ValidateEmail(core.NormalizeEmail(*req.Email)); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	result, err := s.runAccountOp(r.Context(), accountOp{
-		Op: accountOpRegister, Login: login, DisplayName: req.DisplayName, Password: req.Password,
+		Op: accountOpRegister, Login: login, DisplayName: req.DisplayName, Password: req.Password, Email: req.Email,
 	})
 	if err != nil {
 		writeAccountOpError(w, err)
@@ -383,6 +437,7 @@ type accountRequest struct {
 	Role        *string `json:"role"`
 	Status      *string `json:"status"`
 	Password    string  `json:"password"`
+	Email       *string `json:"email"`
 }
 
 // handleAccountSetup creates the first administrator. Only an administrator
@@ -517,7 +572,7 @@ func (s *Server) handleAccountSave(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.runAccountOp(r.Context(), accountOp{
 		Op: accountOpSave, AccountID: strings.TrimSpace(req.ID), Login: req.Login,
-		DisplayName: req.DisplayName, Role: req.Role, Status: req.Status, Password: req.Password,
+		DisplayName: req.DisplayName, Role: req.Role, Status: req.Status, Password: req.Password, Email: req.Email,
 	})
 	if err != nil {
 		writeAccountOpError(w, err)

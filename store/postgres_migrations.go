@@ -422,6 +422,11 @@ CREATE INDEX IF NOT EXISTS idx_super_agent_timers_agent ON super_agent_timers(su
 		// Administrators' approvals of the commands a repository's
 		// agentmux.json runs in its worktrees (worktree_commands.go).
 		{version: 66, name: "worktree_command_approvals", sql: worktreeCommandApprovalSchema},
+		// Accounts' email addresses and Google links, and the one-time tokens
+		// of password resets, address checks and app handoffs
+		// (account_identity.go). account_tokens is a hub table, so a reset
+		// link works on either hub. 68 and 69 are reserved for accounts.
+		{version: 67, name: "account_identity", sql: accountIdentityPostgresMigration + hubCaptureSQL("account_tokens")},
 	}
 }
 

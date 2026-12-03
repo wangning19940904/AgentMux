@@ -401,6 +401,9 @@ func (s *Store) migrateSQLite() error {
 	if _, err := s.writer.Exec(accountSchema); err != nil {
 		return err
 	}
+	if err := s.migrateAccountIdentitySQLite(); err != nil {
+		return err
+	}
 	if _, err := s.writer.Exec(pushSchema); err != nil {
 		return err
 	}

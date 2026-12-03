@@ -54,7 +54,7 @@ const (
 	// AccountSessionTokenPrefix marks a session cookie that belongs to an
 	// account, as opposed to a one-time-link Console session held in memory.
 	AccountSessionTokenPrefix = "amxs_"
-	accountColumns            = `id,login,display_name,role,status,password_hash,created_at,updated_at,last_sign_in_at`
+	accountColumns            = `id,login,display_name,role,status,password_hash,created_at,updated_at,last_sign_in_at,email,email_verified_at,google_subject`
 	accountSessionSeenWindow  = 5 * time.Minute
 )
 
@@ -83,6 +83,12 @@ type NewAccount struct {
 	// Pending creates a registration that waits for an administrator's
 	// approval instead of an active account.
 	Pending bool
+	// Email is the account's address; EmailVerified records that its owner
+	// proved it (Google's verified address). GoogleSubject links a Google
+	// account that signs in to this one.
+	Email         string
+	EmailVerified bool
+	GoogleSubject string
 }
 
 // AccountUpdate changes the fields that are set.
@@ -117,6 +123,12 @@ func (s *Store) createAccount(ctx context.Context, input NewAccount, first bool)
 	if err := core.ValidateLogin(login); err != nil {
 		return nil, err
 	}
+	email := core.NormalizeEmail(input.Email)
+	if email != "" {
+		if err := core.ValidateEmail(email); err != nil {
+			return nil, err
+		}
+	}
 	passwordHash := ""
 	if input.Password != "" {
 		if err := core.ValidatePassword(input.Password); err != nil {
@@ -137,6 +149,8 @@ func (s *Store) createAccount(ctx context.Context, input NewAccount, first bool)
 		ID: newRecordID("acct"), Login: login, DisplayName: strings.TrimSpace(input.DisplayName),
 		Role: core.NormalizeAccountRole(input.Role), Status: status,
 		HasPassword: passwordHash != "", CreatedAt: now, UpdatedAt: now,
+		Email: email, EmailVerified: email != "" && input.EmailVerified,
+		GoogleLinked: strings.TrimSpace(input.GoogleSubject) != "",
 	}
 	tx, err := s.writer.BeginTx(ctx, nil)
 	if err != nil {
@@ -165,16 +179,29 @@ func (s *Store) createAccount(ctx context.Context, input NewAccount, first bool)
 	if taken > 0 {
 		return nil, ErrLoginTaken
 	}
+	if email != "" {
+		var emailTaken int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts WHERE email=?`, email).Scan(&emailTaken); err != nil {
+			return nil, err
+		}
+		if emailTaken > 0 {
+			return nil, ErrEmailTaken
+		}
+	}
 	stamp := now.Format(time.RFC3339Nano)
-	var passwordValue, passwordChanged any
+	var passwordValue, passwordChanged, verifiedAt any
 	if passwordHash != "" {
 		passwordValue, passwordChanged = passwordHash, stamp
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO accounts (id,login,display_name,role,status,password_hash,password_changed_at,created_at,updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?)`,
+	if account.EmailVerified {
+		verifiedAt = stamp
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO accounts (id,login,display_name,role,status,password_hash,password_changed_at,created_at,updated_at,email,email_verified_at,google_subject)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
 		account.ID, account.Login, account.DisplayName, account.Role, account.Status,
-		passwordValue, passwordChanged, stamp, stamp); err != nil {
-		return nil, err
+		passwordValue, passwordChanged, stamp, stamp,
+		nullableString(email), verifiedAt, nullableString(strings.TrimSpace(input.GoogleSubject))); err != nil {
+		return nil, uniqueEmailError(err)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -483,12 +510,15 @@ func (s *Store) DeleteAccountSessions(ctx context.Context, accountID string) err
 
 func scanAccount(sc scanner) (core.Account, string, error) {
 	var account core.Account
-	var displayName, hash, created, updated, lastSignIn sql.NullString
+	var displayName, hash, created, updated, lastSignIn, email, emailVerified, google sql.NullString
 	if err := sc.Scan(&account.ID, &account.Login, &displayName, &account.Role, &account.Status,
-		&hash, &created, &updated, &lastSignIn); err != nil {
+		&hash, &created, &updated, &lastSignIn, &email, &emailVerified, &google); err != nil {
 		return core.Account{}, "", err
 	}
 	account.DisplayName = displayName.String
+	account.Email = email.String
+	account.EmailVerified = email.String != "" && emailVerified.String != ""
+	account.GoogleLinked = google.String != ""
 	account.HasPassword = hash.String != ""
 	account.CreatedAt, _ = time.Parse(time.RFC3339Nano, created.String)
 	account.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated.String)

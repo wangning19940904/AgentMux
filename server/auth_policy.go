@@ -52,6 +52,11 @@ var memberRoutePolicy = map[string][]string{
 	"/api/v1/capabilities": {http.MethodGet},
 	// Their own account.
 	"/api/v1/auth/password": {http.MethodPost},
+	// Their address and Google link (account_email.go, account_google.go).
+	"/api/v1/auth/account":       {http.MethodGet},
+	"/api/v1/auth/email":         {http.MethodPost},
+	"/api/v1/auth/email/resend":  {http.MethodPost},
+	"/api/v1/auth/google/unlink": {http.MethodPost},
 	// Signing their machine out, from its own desktop app: the handler
 	// still requires the machine itself (device_account.go).
 	"/api/v1/auth/device/sign-out": {http.MethodPost},

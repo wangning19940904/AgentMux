@@ -133,6 +133,7 @@ import type {
   SystemDirectoryListing,
   Account,
   AccountIdentity,
+  OwnAccount,
   AccountRole,
   AuthSession,
   IdentifyResult,
@@ -482,16 +483,35 @@ export const api = {
   authSession: () => getChecked<AuthSession>("/api/v1/auth/session", { local: true }),
   identify: (login: string) =>
     postChecked<IdentifyResult>("/api/v1/auth/identify", { login }, { local: true }),
-  register: (payload: { login: string; display_name?: string; password: string }) =>
+  register: (payload: { login: string; display_name?: string; password: string; email?: string }) =>
     postChecked<{ account: AccountIdentity; status: "pending" }>("/api/v1/auth/register", payload, { local: true }),
+  // A forgotten password: a reset link goes to the account's confirmed
+  // address. The answer is the same whether or not an account matches.
+  forgotPassword: (login: string) =>
+    postChecked<{ ok: boolean; message: string }>("/api/v1/auth/password/forgot", { login }, { local: true }),
+  resetPassword: (token: string, password: string) =>
+    postChecked<{ account: AccountIdentity; signed_in: boolean }>("/api/v1/auth/password/reset", { token, password }, { local: true }),
+  verifyEmail: (token: string) =>
+    postChecked<{ email: string; email_verified: boolean }>("/api/v1/auth/email/verify", { token }, { local: true }),
+  ownAccount: () => getChecked<OwnAccount>("/api/v1/auth/account", { local: true }),
+  setOwnEmail: (email: string) =>
+    postChecked<{ account: Account; verification_sent: boolean }>("/api/v1/auth/email", { email }, { local: true }),
+  resendVerification: () => postChecked<{ account: Account }>("/api/v1/auth/email/resend", {}, { local: true }),
+  unlinkGoogle: () => postChecked<{ account: Account }>("/api/v1/auth/google/unlink", {}, { local: true }),
   signIn: (login: string, password: string) =>
     postChecked<{ account: AccountIdentity }>("/api/v1/auth/sign-in", { login, password }, { local: true }),
   // The device calls sign this machine itself in or out: one account per
   // machine, kept by its AgentMux. Only the machine's own app may make them.
   deviceIdentify: (login: string) =>
     postChecked<IdentifyResult>("/api/v1/auth/device/identify", { login }, { local: true }),
-  deviceRegister: (payload: { login: string; display_name?: string; password: string }) =>
+  deviceRegister: (payload: { login: string; display_name?: string; password: string; email?: string }) =>
     postChecked<{ account: AccountIdentity; status: "pending" }>("/api/v1/auth/device/register", payload, { local: true }),
+  deviceForgotPassword: (login: string) =>
+    postChecked<{ ok: boolean; message: string }>("/api/v1/auth/device/password/forgot", { login }, { local: true }),
+  // deviceGoogleExchange collects the Google sign-in the desktop app started
+  // in the system browser; it answers 202 until the browser part is done.
+  deviceGoogleExchange: (verifier: string) =>
+    postChecked<{ account: AccountIdentity }>("/api/v1/auth/device/google/exchange", { verifier }, { local: true }),
   deviceSignIn: (login: string, password: string) =>
     postChecked<{ account: AccountIdentity }>("/api/v1/auth/device/sign-in", { login, password }, { local: true }),
   deviceSetup: (payload: { login: string; display_name?: string; password: string }) =>
@@ -518,7 +538,7 @@ export const api = {
   changeOwnPassword: (currentPassword: string, newPassword: string) =>
     postChecked<{ ok: boolean }>("/api/v1/auth/password", { current_password: currentPassword, new_password: newPassword }, { local: true }),
   accounts: () => getChecked<Account[]>("/api/v1/accounts", { local: true }),
-  saveAccount: (payload: { id?: string; login?: string; display_name?: string; role?: AccountRole; status?: Account["status"]; password?: string }) =>
+  saveAccount: (payload: { id?: string; login?: string; display_name?: string; role?: AccountRole; status?: Account["status"]; password?: string; email?: string }) =>
     postChecked<{ account: Account; password?: string }>("/api/v1/accounts", payload, { local: true }),
   resetAccountPassword: (id: string, password?: string) =>
     postChecked<{ ok: boolean; password?: string }>("/api/v1/accounts/password", { id, password }, { local: true }),

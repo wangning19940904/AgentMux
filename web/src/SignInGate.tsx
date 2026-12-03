@@ -1,9 +1,9 @@
 import {
-  AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, ChevronRight, Clock, Eye, EyeOff, HardDrive, Info, KeyRound, Laptop,
-  Loader2, LogIn, Network, ShieldCheck, Unlink, UserPlus, UserRound, UsersRound, X,
+  AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Clock, Eye, EyeOff, HardDrive, Info, KeyRound, Laptop,
+  Loader2, LogIn, Mail, Network, ShieldCheck, Unlink, UserPlus, UserRound, UsersRound, X,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { api, type AccountIdentity, type AuthSession, type DeviceAccount, type HubAccount, type SavedAccount } from "./api";
+import { api, openExternalURL, type AccountIdentity, type AuthSession, type DeviceAccount, type HubAccount, type SavedAccount } from "./api";
 import { useI18n } from "./i18n";
 import { relativeTime } from "./panels/messagesModel";
 import {
@@ -13,13 +13,18 @@ import {
   accountInitials,
   accountLabel,
   AUTH_CHANGED_EVENT,
+  clearAuthLinks,
+  emailError,
   forgetBrowserAccount,
+  identifierError,
   identifyUnsupported,
   loadBrowserSavedAccounts,
   loadSessionWithRetry,
   MIN_PASSWORD_LENGTH,
+  newPKCE,
   nextSignInStep,
   notifyAuthChanged,
+  readAuthLinks,
   rememberBrowserAccount,
   resolveSignInGate,
   signInErrorKey,
@@ -40,6 +45,19 @@ export function SignInGate({ children }: { children: ReactNode }) {
   const [generation, setGeneration] = useState(0);
 
   const lastAccountID = useRef<string | null>(null);
+  // What an emailed link or Google's return put in the address, read once.
+  const [links] = useState(() => readAuthLinks(window.location.search));
+  const [resetToken, setResetToken] = useState(links.resetToken ?? "");
+  const [flash, setFlash] = useState<{ ok: boolean; key: string; message?: string } | null>(() =>
+    links.google === "linked" ? { ok: true, key: "auth.googleLinked" } : null);
+
+  useEffect(() => {
+    clearAuthLinks();
+    if (!links.verifyToken) return;
+    api.verifyEmail(links.verifyToken)
+      .then(() => setFlash({ ok: true, key: "auth.emailVerified" }))
+      .catch((failure) => setFlash({ ok: false, key: signInErrorKey(failure) }));
+  }, [links]);
 
   const check = useCallback(async () => {
     try {
@@ -78,9 +96,44 @@ export function SignInGate({ children }: { children: ReactNode }) {
 
   const state = resolveSignInGate(session, { nativeDesktopAdmin, failed });
   if (state === "checking") return <SignInChecking />;
-  if (state === "signed-out") return <SignInScreen setupAvailable={!session!.accounts_enabled && session!.setup_available} />;
-  if (state === "device-sign-in") return <SignInScreen device={session!.device} />;
-  return <Fragment key={generation}>{children}</Fragment>;
+  if (resetToken && !nativeDesktopAdmin) {
+    return <SignInScreen resetToken={resetToken} onResetDone={() => setResetToken("")} passwordReset={session?.password_reset} />;
+  }
+  const initial = links.google === "pending" ? { step: "pending" as SignInStep }
+    : links.googleError ? { error: links.googleError } : undefined;
+  if (state === "signed-out") {
+    return (
+      <SignInScreen setupAvailable={!session!.accounts_enabled && session!.setup_available}
+        googleStartURL={session!.google_start_url} passwordReset={session!.password_reset}
+        initial={initial} flash={flash} />
+    );
+  }
+  if (state === "device-sign-in") {
+    return (
+      <SignInScreen device={session!.device} googleStartURL={session!.device?.google_start_url}
+        passwordReset={session!.device?.password_reset} flash={flash} />
+    );
+  }
+  return (
+    <>
+      {flash && <AuthFlash flash={flash} onClose={() => setFlash(null)} />}
+      <Fragment key={generation}>{children}</Fragment>
+    </>
+  );
+}
+
+// AuthFlash says how an emailed link or a Google link went, over the Console.
+function AuthFlash({ flash, onClose }: { flash: { ok: boolean; key: string; message?: string }; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className={`auth-flash${flash.ok ? "" : " auth-flash-error"}`} role={flash.ok ? "status" : "alert"}>
+      {flash.ok ? <CheckCircle2 size={15} aria-hidden="true" /> : <AlertCircle size={15} aria-hidden="true" />}
+      <span>{flash.message ?? t(flash.key)}</span>
+      <button type="button" className="sign-in-forget" aria-label={t("auth.dismiss")} title={t("auth.dismiss")} onClick={onClose}>
+        <X size={13} />
+      </button>
+    </div>
+  );
 }
 
 function SignInFrame({ children, busy }: { children: ReactNode; busy?: boolean }) {
@@ -110,19 +163,35 @@ function SignInChecking() {
 
 // The calls a sign-in screen makes: a browser's own, or the machine's when
 // the desktop app signs its machine in.
-type AccountForm = { login: string; display_name?: string; password: string };
+type AccountForm = { login: string; display_name?: string; password: string; email?: string };
 const browserCalls = {
   identify: (login: string) => api.identify(login),
   register: (payload: AccountForm) => api.register(payload),
   signIn: (login: string, password: string) => api.signIn(login, password),
   setup: (payload: AccountForm) => api.setupFirstAdmin(payload),
+  forgot: (login: string) => api.forgotPassword(login),
 };
 const deviceCalls = {
   identify: (login: string) => api.deviceIdentify(login),
   register: (payload: AccountForm) => api.deviceRegister(payload),
   signIn: (login: string, password: string) => api.deviceSignIn(login, password),
   setup: (payload: AccountForm) => api.deviceSetup(payload),
+  forgot: (login: string) => api.deviceForgotPassword(login),
 };
+
+// How long the desktop app waits for a Google sign-in in the browser.
+const GOOGLE_WAIT_MS = 10 * 60 * 1000;
+
+function GoogleMark() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
+  );
+}
 
 function AccountAvatar({ account, size = 34 }: { account: SavedAccount; size?: number }) {
   return (
@@ -169,7 +238,23 @@ function PasswordField({ label, autoComplete, value, onChange, autoFocus }: {
 // which an administrator approves. "Create account" starts there directly.
 // With device set it signs this machine in, and where no account exists yet
 // and the machine may, it creates the first administrator instead.
-export function SignInScreen({ device, setupAvailable = false }: { device?: DeviceAccount; setupAvailable?: boolean } = {}) {
+export function SignInScreen({
+  device, setupAvailable = false, googleStartURL, passwordReset = false, resetToken, onResetDone, initial, flash,
+}: {
+  device?: DeviceAccount;
+  setupAvailable?: boolean;
+  // googleStartURL: where to sign in with Google, when it is offered.
+  googleStartURL?: string;
+  // passwordReset: a forgotten password can be reset by email.
+  passwordReset?: boolean;
+  // resetToken: the screen chooses a new password from a reset link.
+  resetToken?: string;
+  onResetDone?: () => void;
+  // initial: where Google's return left off (a pending registration or an
+  // error); flash: how an emailed link went.
+  initial?: { step?: SignInStep; error?: string };
+  flash?: { ok: boolean; key: string; message?: string } | null;
+} = {}) {
   const { t, language } = useI18n();
   const calls = device ? deviceCalls : browserCalls;
   // node: a machine linked to a hub, which signs in with the hub's account
@@ -179,16 +264,19 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
   const setupAllowed = device ? device.setup_allowed : setupAvailable;
   const [saved, setSaved] = useState<SavedAccount[]>(() => (node ? [] : device ? device.saved_accounts ?? [] : loadBrowserSavedAccounts()));
   const entry: SignInStep = node ? "hub" : setupAvailable ? "create" : saved.length ? "choose" : "identify";
-  const [step, setStep] = useState<SignInStep>(entry);
+  const [step, setStep] = useState<SignInStep>(resetToken ? "reset" : initial?.step ?? entry);
   const [login, setLogin] = useState("");
+  const [email, setEmail] = useState("");
   // chosen: the saved account being signed in to, for its name and avatar.
   const [chosen, setChosen] = useState<SavedAccount | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [error, setError] = useState(initial?.error ? t("auth.googleFailed", { message: initial.error }) : "");
+  const [notice, setNotice] = useState(flash?.ok ? t(flash.key) : "");
+  // googleVerifier: the desktop app waits for this Google sign-in.
+  const [googleVerifier, setGoogleVerifier] = useState("");
   const [approvalID, setApprovalID] = useState("");
   const [leaveConfirmed, setLeaveConfirmed] = useState(false);
 
@@ -216,6 +304,90 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
       window.clearInterval(timer);
     };
   }, [step, approvalID, t]);
+
+  // While the browser finishes a Google sign-in, ask every two seconds
+  // whether the machine may collect it.
+  useEffect(() => {
+    if (step !== "google" || !googleVerifier) return;
+    let stopped = false;
+    const started = Date.now();
+    const timer = window.setInterval(async () => {
+      if (Date.now() - started > GOOGLE_WAIT_MS) {
+        window.clearInterval(timer);
+        setGoogleVerifier("");
+        setStep(entry);
+        setError(t("auth.googleTimedOut"));
+        return;
+      }
+      try {
+        const result = await api.deviceGoogleExchange(googleVerifier);
+        if (stopped || !result?.account) return;
+        window.clearInterval(timer);
+        notifyAuthChanged();
+      } catch (failure) {
+        if (stopped) return;
+        window.clearInterval(timer);
+        setGoogleVerifier("");
+        if (accountErrorCode(failure) === "pending") {
+          setStep("pending");
+          return;
+        }
+        setStep(entry);
+        setError(t(signInErrorKey(failure)));
+      }
+    }, 2000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [step, googleVerifier, entry, t]);
+
+  // signInWithGoogle goes to Google. A browser goes there itself and comes
+  // back signed in; the desktop app opens the system browser and collects
+  // the sign-in with a verifier only it holds.
+  function signInWithGoogle() {
+    if (!googleStartURL) return;
+    if (!device) {
+      window.location.assign(googleStartURL);
+      return;
+    }
+    void run(async () => {
+      const { verifier, challenge } = await newPKCE();
+      const url = new URL(googleStartURL);
+      url.searchParams.set("app_challenge", challenge);
+      await openExternalURL(url.toString());
+      setGoogleVerifier(verifier);
+      goTo("google");
+    });
+  }
+
+  function forgot(event: FormEvent) {
+    event.preventDefault();
+    const name = login.trim().toLowerCase();
+    const problem = identifierError(name);
+    if (problem) {
+      setError(t(problem));
+      return;
+    }
+    void run(async () => {
+      await calls.forgot(name);
+      setNotice(t("auth.forgotSent"));
+    });
+  }
+
+  function resetPassword(event: FormEvent) {
+    event.preventDefault();
+    const problem = accountFormError({ login: "reset", password, confirm }, { passwordRequired: true });
+    if (problem) {
+      setError(t(problem, { min: String(MIN_PASSWORD_LENGTH) }));
+      return;
+    }
+    void run(async () => {
+      const result = await api.resetPassword(resetToken ?? "", password);
+      onResetDone?.();
+      signedIn(result?.account);
+    });
+  }
 
   function goTo(next: SignInStep) {
     setStep(next);
@@ -321,7 +493,7 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
   function identify(event: FormEvent) {
     event.preventDefault();
     const name = login.trim().toLowerCase();
-    const problem = accountFormError({ login: name, password: "" }, { passwordRequired: false });
+    const problem = identifierError(name);
     if (problem) {
       setError(t(problem));
       return;
@@ -331,6 +503,7 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
       try {
         const result = await calls.identify(name);
         setLogin(result.login || name);
+        if (result.email) setEmail(result.email);
         setChosen(saved.find((entry) => entry.login === (result.login || name)) ?? null);
         goTo(nextSignInStep(result, { setupAllowed }));
       } catch (failure) {
@@ -361,7 +534,12 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
       setError(t(problem, { min: String(MIN_PASSWORD_LENGTH) }));
       return;
     }
-    const payload = { login: name, display_name: displayName.trim() || undefined, password };
+    const address = email.trim().toLowerCase();
+    if (address && emailError(address)) {
+      setError(t("auth.emailInvalid"));
+      return;
+    }
+    const payload = { login: name, display_name: displayName.trim() || undefined, password, email: address || undefined };
     void run(async () => {
       let kind: SignInStep = step;
       if (step === "create") {
@@ -419,6 +597,17 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
       : t(relative.key, { count: String(relative.count ?? "") });
     return t("auth.savedLastUsed", { time });
   }
+
+  const googleButton = googleStartURL ? (
+    <button type="button" className="ghost-action sign-in-secondary sign-in-google" disabled={busy} onClick={signInWithGoogle}>
+      <GoogleMark /> {t("auth.continueWithGoogle")}
+    </button>
+  ) : null;
+  const forgotLink = passwordReset ? (
+    <button className="sign-in-link" type="button" disabled={busy} onClick={() => { setNotice(""); goTo("forgot"); }}>
+      {t("auth.forgotPassword")}
+    </button>
+  ) : null;
 
   let title = t(device ? "auth.deviceTitle" : "auth.title");
   let subtitle = t(device ? "auth.deviceSubtitle" : "auth.identifySubtitle");
@@ -582,6 +771,7 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
               <UserPlus size={14} /> {t("auth.createAccount")}
             </button>
           </div>
+          {googleButton}
         </>
       );
       break;
@@ -592,9 +782,9 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
           {alert}
           {status}
           <label className="sign-in-field">
-            <span>{t("auth.login")}</span>
-            <input autoFocus autoCapitalize="none" autoComplete="username" spellCheck={false}
-              placeholder={t("auth.loginPlaceholder")}
+            <span>{t("auth.identifier")}</span>
+            <input autoFocus autoCapitalize="none" autoComplete="username" spellCheck={false} inputMode="email"
+              placeholder={t("auth.identifierPlaceholder")}
               value={login} onChange={(event) => setLogin(event.target.value)} />
           </label>
           <button className="action sign-in-submit" type="submit" disabled={busy || !login.trim()}>
@@ -602,6 +792,8 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
             {t(busy ? "auth.checking" : "auth.continue")}
             {busy ? null : <ArrowRight size={15} />}
           </button>
+          {googleButton && <div className="sign-in-divider"><span>{t("auth.or")}</span></div>}
+          {googleButton}
           <div className="sign-in-divider"><span>{t("auth.noAccountPrompt")}</span></div>
           <button className="ghost-action sign-in-secondary" type="button" onClick={() => startOver("create")}>
             <UserPlus size={14} /> {t("auth.createAccount")}
@@ -631,6 +823,73 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
           <button className="action sign-in-submit" type="submit" disabled={busy || !password}>
             {busy ? <Loader2 size={15} className="sign-in-spin" /> : <LogIn size={15} />}
             {t(busy ? "auth.signingIn" : "auth.signIn")}
+          </button>
+          {forgotLink && <p className="sign-in-footer">{forgotLink}</p>}
+        </>
+      );
+      break;
+    case "forgot":
+      title = t("auth.forgotTitle");
+      subtitle = t("auth.forgotSubtitle");
+      icon = <Mail size={18} />;
+      onSubmit = forgot;
+      body = (
+        <>
+          {alert}
+          {status}
+          <label className="sign-in-field">
+            <span>{t("auth.identifier")}</span>
+            <input autoFocus autoCapitalize="none" autoComplete="username" spellCheck={false} inputMode="email"
+              placeholder={t("auth.identifierPlaceholder")}
+              value={login} onChange={(event) => setLogin(event.target.value)} />
+          </label>
+          <button className="action sign-in-submit" type="submit" disabled={busy || !login.trim()}>
+            {busy ? <Loader2 size={15} className="sign-in-spin" /> : <Mail size={15} />}
+            {t(busy ? "auth.forgotSending" : "auth.forgotSubmit")}
+          </button>
+        </>
+      );
+      footer = (
+        <button className="sign-in-link sign-in-back" type="button" onClick={() => startOver()}>
+          <ArrowLeft size={13} /> {t("auth.backToSignIn")}
+        </button>
+      );
+      break;
+    case "reset":
+      title = t("auth.resetTitle");
+      subtitle = t("auth.resetSubtitle");
+      icon = <KeyRound size={18} />;
+      onSubmit = resetPassword;
+      body = (
+        <>
+          {alert}
+          <PasswordField autoFocus label={t("auth.newPassword")} autoComplete="new-password" value={password} onChange={setPassword} />
+          <PasswordField label={t("auth.confirmPassword")} autoComplete="new-password" value={confirm} onChange={setConfirm} />
+          <button className="action sign-in-submit" type="submit" disabled={busy || !password || !confirm}>
+            {busy ? <Loader2 size={15} className="sign-in-spin" /> : <KeyRound size={15} />}
+            {t(busy ? "auth.signingIn" : "auth.resetSubmit")}
+          </button>
+        </>
+      );
+      footer = (
+        <button className="sign-in-link sign-in-back" type="button" onClick={() => { onResetDone?.(); startOver(); }}>
+          <ArrowLeft size={13} /> {t("auth.backToSignIn")}
+        </button>
+      );
+      break;
+    case "google":
+      title = t("auth.googleWaitingTitle");
+      subtitle = t("auth.googleWaiting");
+      icon = <GoogleMark />;
+      body = (
+        <>
+          {alert}
+          <div className="sign-in-waiting" role="status">
+            <Loader2 size={18} className="sign-in-spin" aria-hidden="true" />
+            <span>{t("auth.googleWaitingHint")}</span>
+          </div>
+          <button type="button" className="ghost-action sign-in-secondary" onClick={() => { setGoogleVerifier(""); startOver(); }}>
+            <ArrowLeft size={14} /> {t("auth.cancel")}
           </button>
         </>
       );
@@ -667,6 +926,14 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
             <span>{t("accounts.displayName")} <em>{t("auth.optional")}</em></span>
             <input autoFocus={!creating} autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
           </label>
+          {step !== "setup" && !first && (
+            <label className="sign-in-field">
+              <span>{t("auth.email")} <em>{t("auth.optional")}</em></span>
+              <input type="email" autoCapitalize="none" autoComplete="email" spellCheck={false}
+                value={email} onChange={(event) => setEmail(event.target.value)} />
+              <small>{t("auth.emailHint")}</small>
+            </label>
+          )}
           <PasswordField label={t("auth.password")} autoComplete="new-password" value={password} onChange={setPassword} />
           <PasswordField label={t("auth.confirmPassword")} autoComplete="new-password" value={confirm} onChange={setConfirm} />
           <button className="action sign-in-submit" type="submit" disabled={busy || !password || !confirm || (creating && !login.trim())}>
@@ -679,6 +946,15 @@ export function SignInScreen({ device, setupAvailable = false }: { device?: Devi
           </p>
         </>
       );
+      if (creating && !first && googleButton) {
+        body = (
+          <>
+            {body}
+            <div className="sign-in-divider"><span>{t("auth.or")}</span></div>
+            {googleButton}
+          </>
+        );
+      }
       footer = creating && !first ? (
         <p className="sign-in-footer">
           {t("auth.haveAccountPrompt")}{" "}

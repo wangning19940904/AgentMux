@@ -86,6 +86,9 @@ var deviceAccountOps = map[string]bool{
 	accountOpOwnPassword: true,
 	// Signing in with the hub's account, by password or a hub's approval.
 	accountOpHubAccounts: true, accountOpRequestApproval: true, accountOpApprovalStatus: true,
+	// A forgotten password, and signing in with Google through the hub's
+	// address (account_email.go, account_google.go).
+	accountOpForgotPassword: true, accountOpHandoffExchange: true, accountOpAuthConfig: true,
 }
 
 // deviceSessionTTL is how long a machine stays signed in. The account's
@@ -128,6 +131,20 @@ type accountOp struct {
 	ApprovalID     string `json:"approval_id,omitempty"`
 	ApprovalSecret string `json:"approval_secret,omitempty"`
 	Approve        bool   `json:"approve,omitempty"`
+	// Email is an address to set, register or reset by
+	// (account_email.go); Token is a reset or address-check link's token.
+	Email *string `json:"email,omitempty"`
+	Token string  `json:"token,omitempty"`
+	// Google is a verified Google account (account_google.go);
+	// LinkAccountID links it to that account, and AppChallenge leaves the
+	// sign-in for the app holding its verifier, which Verifier collects.
+	Google        *googleIdentity `json:"google,omitempty"`
+	LinkAccountID string          `json:"link_account_id,omitempty"`
+	AppChallenge  string          `json:"app_challenge,omitempty"`
+	Verifier      string          `json:"verifier,omitempty"`
+	// Method records how a new session's person proved who they are, when
+	// not by password.
+	Method string `json:"method,omitempty"`
 }
 
 // accountOpResult is what an operation produced.
@@ -155,6 +172,10 @@ type accountOpResult struct {
 	Approvals      []deviceApprovalView `json:"approvals,omitempty"`
 	// Head is the primary's change-log position after the operation.
 	Head int64 `json:"head,omitempty"`
+	// GoogleStartURL and MailEnabled say how the authority lets people
+	// sign in besides a password (auth-config).
+	GoogleStartURL string `json:"google_start_url,omitempty"`
+	MailEnabled    bool   `json:"mail_enabled,omitempty"`
 }
 
 type accountOpError struct {
@@ -178,6 +199,8 @@ func accountStoreError(err error) error {
 		return accountFailure(http.StatusNotFound, "", err.Error())
 	case errors.Is(err, store.ErrLoginTaken):
 		return accountFailure(http.StatusConflict, accountCodeRegistered, err.Error())
+	case errors.Is(err, store.ErrEmailTaken):
+		return accountFailure(http.StatusConflict, "email_taken", err.Error())
 	case errors.Is(err, store.ErrAccountsExist):
 		return accountFailure(http.StatusConflict, accountCodeAccountsExist, err.Error())
 	case errors.Is(err, store.ErrLastAdmin), errors.Is(err, store.ErrAccountNotPending):
@@ -191,7 +214,7 @@ func accountStoreError(err error) error {
 		return accountFailure(http.StatusServiceUnavailable, accountCodeNoAuthority,
 			"this hub cannot change accounts right now: it is waiting for the relay to confirm which hub is primary; try again in a few seconds")
 	}
-	if strings.HasPrefix(err.Error(), "a login name") || strings.HasPrefix(err.Error(), "a password") {
+	if strings.HasPrefix(err.Error(), "a login name") || strings.HasPrefix(err.Error(), "a password") || strings.HasPrefix(err.Error(), "enter a valid email") {
 		return accountFailure(http.StatusBadRequest, "", err.Error())
 	}
 	return accountFailure(http.StatusInternalServerError, "", err.Error())
@@ -399,11 +422,26 @@ func (s *Server) applyAccountOp(ctx context.Context, op accountOp) (accountOpRes
 		if err != nil {
 			return accountOpResult{}, err
 		}
+		if core.LooksLikeEmail(op.Login) {
+			// An address signs in to the account that uses it.
+			account, err := st.GetAccountByEmail(ctx, op.Login)
+			if err != nil {
+				return accountOpResult{}, err
+			}
+			if account == nil {
+				return accountOpResult{State: store.LoginUnregistered, AccountsExist: count > 0}, nil
+			}
+			login = account.Login
+		}
 		state, err := st.AccountLoginState(ctx, login)
 		if err != nil {
 			return accountOpResult{}, err
 		}
-		return accountOpResult{State: state, AccountsExist: count > 0}, nil
+		result := accountOpResult{State: state, AccountsExist: count > 0}
+		if core.LooksLikeEmail(op.Login) {
+			result.Account = &core.Account{Login: login}
+		}
+		return result, nil
 
 	case accountOpSetup:
 		if err := validateNewAccount(login, op.Password); err != nil {
@@ -459,13 +497,28 @@ func (s *Server) applyAccountOp(ctx context.Context, op accountOp) (accountOpRes
 		}
 		account, err := st.CreateAccount(ctx, store.NewAccount{
 			Login: login, DisplayName: derefString(op.DisplayName), Password: op.Password, Pending: true,
+			Email: derefString(op.Email),
 		})
 		if err != nil {
 			return accountOpResult{}, err
 		}
+		if account.Email != "" && s.mailEnabled() {
+			// The check waits for no one: an administrator sees whether
+			// the address was confirmed before approving.
+			if err := s.sendVerification(ctx, account); err != nil && s.log != nil {
+				s.log.Warn("address check not sent", "login", account.Login, "err", err)
+			}
+		}
 		return accountOpResult{Account: account}, nil
 
 	case accountOpSignIn:
+		if core.LooksLikeEmail(op.Login) {
+			resolved, err := st.LoginForIdentifier(ctx, op.Login)
+			if err != nil {
+				return accountOpResult{}, err
+			}
+			login = resolved
+		}
 		account, err := st.CheckAccountPassword(ctx, login, op.Password)
 		if err != nil {
 			return accountOpResult{}, err
@@ -516,9 +569,20 @@ func (s *Server) applyAccountOp(ctx context.Context, op accountOp) (accountOpRes
 		if err := core.ValidatePassword(op.Password); err != nil {
 			return accountOpResult{}, accountFailure(http.StatusBadRequest, "", err.Error())
 		}
-		account, err := st.VerifyAccountPassword(ctx, login, op.CurrentPassword)
+		current, err := st.GetAccount(ctx, op.AccountID)
 		if err != nil {
 			return accountOpResult{}, err
+		}
+		var account *core.Account
+		if current != nil && current.Active() && !current.HasPassword {
+			// An account that signs in only with Google sets its first
+			// password from its signed-in session.
+			account = current
+		} else {
+			account, err = st.VerifyAccountPassword(ctx, login, op.CurrentPassword)
+			if err != nil {
+				return accountOpResult{}, err
+			}
 		}
 		if account == nil || account.ID != op.AccountID {
 			return accountOpResult{}, accountFailure(http.StatusForbidden, accountCodeWrongPassword, "the current password is wrong")
@@ -535,6 +599,9 @@ func (s *Server) applyAccountOp(ctx context.Context, op accountOp) (accountOpRes
 			})
 			if err != nil {
 				return accountOpResult{}, err
+			}
+			if op.Email != nil && core.NormalizeEmail(*op.Email) != account.Email {
+				return s.applyAccountEmailOp(ctx, accountOp{Op: accountOpSetEmail, AccountID: id, Email: op.Email})
 			}
 			return accountOpResult{Account: account}, nil
 		}
@@ -555,9 +622,15 @@ func (s *Server) applyAccountOp(ctx context.Context, op accountOp) (accountOpRes
 		}
 		account, err := st.CreateAccount(ctx, store.NewAccount{
 			Login: login, DisplayName: derefString(op.DisplayName), Role: derefString(op.Role), Password: password,
+			Email: derefString(op.Email),
 		})
 		if err != nil {
 			return accountOpResult{}, err
+		}
+		if account.Email != "" && s.mailEnabled() {
+			if err := s.sendVerification(ctx, account); err != nil && s.log != nil {
+				s.log.Warn("address check not sent", "login", account.Login, "err", err)
+			}
 		}
 		return accountOpResult{Account: account, Generated: generated}, nil
 
@@ -606,12 +679,21 @@ func (s *Server) applyAccountOp(ctx context.Context, op accountOp) (accountOpRes
 			return accountOpResult{}, err
 		}
 		return accountOpResult{Handover: &handover}, nil
+
+	case accountOpForgotPassword, accountOpResetWithToken, accountOpVerifyEmail, accountOpSetEmail, accountOpSendVerification:
+		return s.applyAccountEmailOp(ctx, op)
+
+	case accountOpGoogle, accountOpHandoffExchange, accountOpGoogleUnlink, accountOpAuthConfig:
+		return s.applyGoogleOp(ctx, op)
 	}
 	return accountOpResult{}, accountFailure(http.StatusBadRequest, "", "unknown account operation "+op.Op)
 }
 
 func (s *Server) newAccountSession(ctx context.Context, account *core.Account, op accountOp) (string, error) {
 	method, ttl := core.SignInMethodPassword, accountSessionTTL
+	if op.Method != "" {
+		method = op.Method
+	}
 	if op.Device {
 		method, ttl = core.SignInMethodDevice, deviceSessionTTL
 	}
@@ -649,13 +731,29 @@ func (s *Server) handleUplinkAccounts(w http.ResponseWriter, r *http.Request) {
 		// the node, says which machine asks.
 		op.Machine = source.Name
 		if op.Op == accountOpSignIn {
-			if err := s.requireHubAccount(ctx, core.NormalizeLogin(op.Login)); err != nil {
+			login := core.NormalizeLogin(op.Login)
+			if core.LooksLikeEmail(op.Login) {
+				resolved, err := s.st.LoginForIdentifier(ctx, op.Login)
+				if err != nil {
+					writeAccountOpError(w, err)
+					return
+				}
+				login = resolved
+			}
+			if err := s.requireHubAccount(ctx, login); err != nil {
 				writeAccountOpError(w, err)
 				return
 			}
 		}
 	}
 	result, err := s.applyAccountOp(ctx, op)
+	if err == nil && !standby && op.Op == accountOpHandoffExchange && result.Account != nil {
+		// A node signs in with the hub's account only, by Google too; the
+		// account is known only once the handoff is collected.
+		if err = s.requireHubAccount(ctx, result.Account.Login); err != nil {
+			_ = s.st.DeleteAccountSession(ctx, result.Token)
+		}
+	}
 	if err != nil {
 		writeAccountOpError(w, err)
 		return

@@ -550,6 +550,11 @@ export type AccountStatus = "active" | "disabled" | "pending";
 export interface Account extends AccountIdentity {
   status: AccountStatus;
   has_password: boolean;
+  // email: where reset links go once email_verified; google_linked: a
+  // Google account signs in to this one. Older daemons leave them out.
+  email?: string;
+  email_verified?: boolean;
+  google_linked?: boolean;
   created_at: string;
   updated_at: string;
   last_sign_in_at?: string;
@@ -573,6 +578,11 @@ export interface AuthSession {
   // pending_registrations: registrations waiting for approval
   // (administrators only).
   pending_registrations?: number;
+  // google_start_url: where a browser goes to sign in with Google, when this
+  // AgentMux offers it. password_reset: a forgotten password can be reset
+  // by an emailed link.
+  google_start_url?: string;
+  password_reset?: boolean;
   // device: this machine's own sign-in, reported to the machine itself (its
   // desktop app) only. Older daemons leave it out.
   device?: DeviceAccount;
@@ -597,6 +607,9 @@ export interface DeviceAccount {
   // could not ask its hub just now.
   hub_accounts?: HubAccount[];
   hub_unreachable?: boolean;
+  // How the account authority lets this machine sign in besides a password.
+  google_start_url?: string;
+  password_reset?: boolean;
 }
 
 // HubAccount is an account a hub machine is signed in as.
@@ -633,6 +646,17 @@ export interface IdentifyResult {
   // setup_required: no account exists anywhere yet.
   setup_required: boolean;
   registration_open: boolean;
+  // email: the person typed an address; for an unregistered one, login is
+  // a suggested login name for the new account.
+  email?: string;
+}
+
+// OwnAccount answers GET /api/v1/auth/account: the signed-in person's
+// account as its settings show it.
+export interface OwnAccount {
+  account: Account;
+  google_start_url?: string;
+  mail_enabled?: boolean;
 }
 
 // PhoneDevice is a phone app signed in to an account, as

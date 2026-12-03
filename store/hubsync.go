@@ -36,6 +36,8 @@ var HubTables = []string{
 	// What the hub needs to dial a device that listens (devices_passive.go),
 	// so a standby that takes over can dial it too.
 	"device_passive_links",
+	// Password resets, address checks and app handoffs (account_identity.go).
+	"account_tokens",
 }
 
 // hubTablesAtReplication are the hub tables that existed when replication

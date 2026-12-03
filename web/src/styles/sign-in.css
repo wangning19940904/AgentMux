@@ -729,3 +729,46 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* Sign in with Google: the same button as the others, with Google's mark. */
+.sign-in-google {
+  gap: 8px;
+}
+
+.sign-in-google > svg {
+  flex: none;
+}
+
+/* How an emailed link or a Google link went, over the Console. */
+.auth-flash {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 8px 8px 8px 12px;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-floating);
+  transform: translateX(-50%);
+}
+
+.auth-flash > svg {
+  flex: none;
+  color: var(--green);
+}
+
+.auth-flash-error > svg {
+  color: var(--red);
+}
+
+.auth-flash .sign-in-forget {
+  flex: none;
+}

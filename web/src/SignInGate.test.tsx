@@ -131,7 +131,7 @@ it("guides an unknown name through registration to waiting for approval", async 
     expect(container.textContent).toContain("Create your account");
     expect(container.textContent).toContain("There is no account named carol yet");
 
-    const [name, password, confirm] = visibleInputs(container);
+    const [name, , password, confirm] = visibleInputs(container);
     await act(async () => {
       setInput(name, "Carol");
       setInput(password, "carol-password-1");
@@ -141,7 +141,7 @@ it("guides an unknown name through registration to waiting for approval", async 
     expect(register).not.toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("The two passwords differ.");
 
-    await act(async () => { setInput(visibleInputs(container)[2], "carol-password-1"); });
+    await act(async () => { setInput(visibleInputs(container)[3], "carol-password-1"); });
     await act(async () => { submit(container); });
     expect(register).toHaveBeenCalledWith({ login: "carol", display_name: "Carol", password: "carol-password-1" });
     expect(container.textContent).toContain("Waiting for approval");
@@ -277,7 +277,7 @@ it("creates an account from the first screen, asking for approval when accounts 
   try {
     await act(async () => { button(container, "Create account").click(); });
     expect(container.textContent).toContain("Create your account");
-    const [login, name, password, confirm] = visibleInputs(container);
+    const [login, name, , password, confirm] = visibleInputs(container);
     await act(async () => {
       setInput(login, "Erin");
       setInput(name, "Erin");
@@ -303,7 +303,7 @@ it("sends a new account that is already registered to its password instead", asy
   const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
   try {
     await act(async () => { button(container, "Create account").click(); });
-    const [login, , password, confirm] = visibleInputs(container);
+    const [login, , , password, confirm] = visibleInputs(container);
     await act(async () => {
       setInput(login, "bob");
       setInput(password, "bob-password-1");
@@ -379,5 +379,68 @@ it("leaves the hub only after the person confirms, and explains a taken name", a
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("already has an account with this login name");
   } finally {
     await act(async () => { root.unmount(); });
+  }
+});
+
+it("signs in by email, offers Google, and asks for a reset link", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(api, "authSession").mockResolvedValue({
+    ...signedOut, google_start_url: "https://hub.example.com/api/v1/auth/google/start", password_reset: true,
+  });
+  const identify = vi.spyOn(api, "identify").mockResolvedValue({
+    login: "alice", email: "alice@example.com", state: "registered", setup_required: false, registration_open: true,
+  });
+  const forgot = vi.spyOn(api, "forgotPassword").mockResolvedValue({ ok: true, message: "sent" });
+  const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+  try {
+    expect(button(container, "Continue with Google")).toBeTruthy();
+    await act(async () => { setInput(visibleInputs(container)[0], "Alice@Example.com"); });
+    await act(async () => { submit(container); });
+    expect(identify).toHaveBeenCalledWith("alice@example.com");
+    expect(container.textContent).toContain("alice");
+    await act(async () => { button(container, "Forgot password?").click(); });
+    expect(container.textContent).toContain("Reset your password");
+    expect(visibleInputs(container)[0].value).toBe("alice");
+    await act(async () => { submit(container); });
+    expect(forgot).toHaveBeenCalledWith("alice");
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("reset link is on its way");
+  } finally {
+    await act(async () => { root.unmount(); });
+  }
+});
+
+it("chooses a new password from a reset link and signs in", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  window.history.replaceState(null, "", "/?reset_token=amxt_abc");
+  vi.spyOn(api, "authSession").mockResolvedValue({ ...signedOut, password_reset: true });
+  const reset = vi.spyOn(api, "resetPassword").mockResolvedValue({ account: { id: "acct_1", login: "alice", role: "member" }, signed_in: true });
+  const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+  try {
+    expect(window.location.search).toBe("");
+    expect(container.textContent).toContain("Choose a new password");
+    const [password, confirm] = visibleInputs(container);
+    await act(async () => {
+      setInput(password, "new-password-1");
+      setInput(confirm, "new-password-1");
+    });
+    await act(async () => { submit(container); });
+    expect(reset).toHaveBeenCalledWith("amxt_abc", "new-password-1");
+  } finally {
+    await act(async () => { root.unmount(); });
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("says why a Google sign-in did not finish", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  window.history.replaceState(null, "", "/?google_error=" + encodeURIComponent("Google sign-in was cancelled."));
+  vi.spyOn(api, "authSession").mockResolvedValue(signedOut);
+  const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+  try {
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Google sign-in was cancelled.");
+    expect(window.location.search).toBe("");
+  } finally {
+    await act(async () => { root.unmount(); });
+    window.history.replaceState(null, "", "/");
   }
 });

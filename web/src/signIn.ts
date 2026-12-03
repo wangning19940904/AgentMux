@@ -110,6 +110,75 @@ export function accountFormError(
   return "";
 }
 
+const EMAIL_PATTERN = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;".]+$/;
+
+// emailError checks an email address and returns an i18n key, or "".
+export function emailError(value: string): string {
+  const email = value.trim();
+  return email.length <= 254 && EMAIL_PATTERN.test(email) ? "" : "auth.emailInvalid";
+}
+
+// identifierError checks what a person types to sign in: an email address
+// or a login name. It returns an i18n key, or "".
+export function identifierError(value: string): string {
+  const identifier = value.trim().toLowerCase();
+  if (identifier.includes("@")) return emailError(identifier) ? "auth.identifierInvalid" : "";
+  return LOGIN_PATTERN.test(identifier) ? "" : "auth.identifierInvalid";
+}
+
+// AuthLinks are what an emailed link or Google's return put in the Console's
+// address: a password reset, an address check, or how a Google sign-in went.
+export interface AuthLinks {
+  resetToken?: string;
+  verifyToken?: string;
+  google?: "pending" | "linked";
+  googleError?: string;
+}
+
+export function readAuthLinks(search: string): AuthLinks {
+  const params = new URLSearchParams(search);
+  const links: AuthLinks = {};
+  const reset = params.get("reset_token");
+  const verify = params.get("verify_token");
+  const google = params.get("google");
+  const googleError = params.get("google_error");
+  if (reset) links.resetToken = reset;
+  if (verify) links.verifyToken = verify;
+  if (google === "pending" || google === "linked") links.google = google;
+  if (googleError) links.googleError = googleError;
+  return links;
+}
+
+// clearAuthLinks takes the link's parameters out of the address, so a token
+// is not left in the history or sent on with a later request.
+export function clearAuthLinks() {
+  const url = new URL(window.location.href);
+  let changed = false;
+  for (const key of ["reset_token", "verify_token", "google", "google_error"]) {
+    if (url.searchParams.has(key)) {
+      url.searchParams.delete(key);
+      changed = true;
+    }
+  }
+  if (changed) window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+}
+
+function base64url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// newPKCE makes the verifier an app keeps and the S256 challenge it sends
+// with a Google sign-in started in another browser (RFC 7636).
+export async function newPKCE(): Promise<{ verifier: string; challenge: string }> {
+  const random = new Uint8Array(48);
+  crypto.getRandomValues(random);
+  const verifier = base64url(random);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return { verifier, challenge: base64url(new Uint8Array(digest)) };
+}
+
 function errorStatus(error: unknown): number {
   return typeof error === "object" && error && "status" in error ? Number((error as { status: unknown }).status) : 0;
 }
@@ -137,6 +206,9 @@ export function signInErrorKey(error: unknown): string {
   if (code === "not_hub_account") return "auth.notHubAccount";
   if (code === "approval_denied") return "auth.approvalDenied";
   if (code === "approval_expired") return "auth.approvalExpired";
+  if (code === "token_invalid") return "auth.linkInvalid";
+  if (code === "mail_unavailable") return "auth.mailUnavailable";
+  if (code === "email_taken") return "auth.emailTaken";
   if (status === 401) return "auth.wrongCredentials";
   if (status === 429) return "auth.tooManyAttempts";
   return "auth.failed";
@@ -158,9 +230,12 @@ export function signInErrorKey(error: unknown): string {
 //   hub       → a node: sign in with its hub's account, or leave the hub
 //   approval  → a node waits for a hub to approve its sign-in
 //   leave     → a node leaves its hub for an account of its own
+//   forgot    → ask for a password reset link by email
+//   reset     → choose a new password from a reset link
+//   google    → the desktop app waits for a Google sign-in in the browser
 export type SignInStep =
   | "identify" | "password" | "register" | "pending" | "closed" | "setup" | "choose" | "create"
-  | "hub" | "approval" | "leave";
+  | "hub" | "approval" | "leave" | "forgot" | "reset" | "google";
 
 export function nextSignInStep(
   result: Pick<IdentifyResult, "state" | "registration_open"> & { setup_required?: boolean },

@@ -31,6 +31,47 @@ type Config struct {
 	Observability ObservabilityConfig `toml:"observability"`
 	PhoneCalls    PhoneCallsConfig    `toml:"phone_calls"`
 	Worktrees     WorktreesConfig     `toml:"worktrees"`
+	Mail          MailConfig          `toml:"mail"`
+	Auth          AuthConfig          `toml:"auth"`
+}
+
+// MailConfig is the SMTP server AgentMux sends its own email through:
+// password reset links and address checks. Without a host it sends none, and
+// "Forgot password" is not offered.
+type MailConfig struct {
+	Host string `toml:"host"`
+	// Port defaults to 587 (STARTTLS); 465 means TLS from the start.
+	Port     int    `toml:"port"`
+	Username string `toml:"username"`
+	// Password is best given as "${ENV_VAR}", which is expanded at load.
+	Password string `toml:"password"`
+	// From is the sender, e.g. "AgentMux <no-reply@example.com>".
+	From string `toml:"from"`
+	// Security is "starttls" (the default), "tls", or "none" for a relay on
+	// this machine only.
+	Security string `toml:"security"`
+}
+
+// Enabled reports whether AgentMux can send email.
+func (m MailConfig) Enabled() bool { return strings.TrimSpace(m.Host) != "" && strings.TrimSpace(m.From) != "" }
+
+// AuthConfig holds the ways besides a password that people sign in.
+type AuthConfig struct {
+	Google GoogleAuthConfig `toml:"google"`
+}
+
+// GoogleAuthConfig is a Google OAuth client of the "Web application" type.
+// Its authorized redirect URI must be <server.console_url>/api/v1/auth/google/callback,
+// so Google sign-in needs console_url to be the address people use.
+type GoogleAuthConfig struct {
+	ClientID string `toml:"client_id"`
+	// ClientSecret is best given as "${ENV_VAR}".
+	ClientSecret string `toml:"client_secret"`
+}
+
+// Enabled reports whether Google sign-in is configured.
+func (g GoogleAuthConfig) Enabled() bool {
+	return strings.TrimSpace(g.ClientID) != "" && strings.TrimSpace(g.ClientSecret) != ""
 }
 
 // WorktreesConfig controls the removal of conversation worktrees
@@ -380,6 +421,17 @@ func (c *Config) validateHub() error {
 		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 			return fmt.Errorf("hub.public_url %q must look like https://host:port", c.Hub.PublicURL)
 		}
+	}
+	switch strings.ToLower(strings.TrimSpace(c.Mail.Security)) {
+	case "", "starttls", "tls", "none":
+	default:
+		return fmt.Errorf("mail.security must be starttls, tls or none")
+	}
+	if strings.TrimSpace(c.Mail.Host) != "" && strings.TrimSpace(c.Mail.From) == "" {
+		return fmt.Errorf("mail.from is required with mail.host")
+	}
+	if c.Auth.Google.Enabled() && strings.TrimSpace(c.Server.ConsoleURL) == "" {
+		return fmt.Errorf("auth.google needs server.console_url: Google sends people back to <console_url>/api/v1/auth/google/callback")
 	}
 	return nil
 }

@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"fmt"
+	mailerpkg "github.com/wangning19940904/AgentMux/mailer"
 	"log/slog"
 	"net"
 	"net/http"
@@ -122,6 +123,12 @@ type Server struct {
 	httpSrv            *http.Server
 	netPolicy          networkPolicyState // the Agent Network's controls; see network_policy.go
 	rooms              *mailbox.Rooms     // the Agent Network's rooms; see network_rooms.go
+	// mailer sends reset links and address checks, nil without [mail]
+	// (account_email.go); googleFlows are Google sign-ins on their way and
+	// googleEndpoints stands in for Google in tests (account_google.go).
+	mailer          mailerpkg.Sender
+	googleFlows     googleFlows
+	googleEndpoints googleEndpointsConfig
 }
 
 // UsageReporter produces an aggregated usage report for the API. The query's
@@ -204,6 +211,9 @@ func New(deps Dependencies) *Server {
 	}
 	if strings.TrimSpace(deps.Version) != "" {
 		s.version = strings.TrimSpace(deps.Version)
+	}
+	if cfg != nil && cfg.Mail.Enabled() {
+		s.mailer = mailerpkg.New(cfg.Mail)
 	}
 	if s.orchestrations == nil && st != nil && deps.Invoker != nil {
 		s.orchestrations = orchestrationpkg.New(st, deps.Invoker)

@@ -1,9 +1,9 @@
-import { Check, Copy, KeyRound, Laptop, LogOut, Plus, RefreshCw, Trash2, UserRound, UserPlus, X } from "lucide-react";
+import { Check, Copy, KeyRound, Laptop, Link2, LogOut, Mail, Plus, RefreshCw, Trash2, Unlink, UserRound, UserPlus, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api, type Account, type AccountRole, type AuthSession, type DevicePairingCode } from "../api";
 import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
-import { accountFormError, accountLabel, MIN_PASSWORD_LENGTH, notifyAuthChanged, signInErrorKey } from "../signIn";
+import { accountFormError, accountLabel, emailError, MIN_PASSWORD_LENGTH, notifyAuthChanged, signInErrorKey } from "../signIn";
 import { confirmAction } from "../components/ConfirmDialog";
 import { Drawer, HeaderActions } from "../components/ui";
 
@@ -58,6 +58,11 @@ function SignedInCard({ session }: { session: AuthSession }) {
   // device: the desktop app shows its machine's account; signing out signs
   // the machine out, and the app goes back to sign-in.
   const device = session.device?.signed_in && session.device.account?.id === account.id;
+  // own: the account's address, Google link and whether it has a password.
+  // Older daemons answer 404 and the card shows what it always did.
+  const own = useAsync(() => api.ownAccount().catch(() => null), [account.id]);
+  const details = own.data?.account;
+  const hasPassword = details ? details.has_password : true;
 
   async function signOut() {
     if (device && !(await confirmAction(t("auth.deviceSignOutConfirm", { name: accountLabel(account) }), { danger: true }))) return;
@@ -84,7 +89,8 @@ function SignedInCard({ session }: { session: AuthSession }) {
       await api.changeOwnPassword(form.current, form.next);
       setForm({ current: "", next: "", confirm: "" });
       setChanging(false);
-      setNotice(t("auth.passwordChanged"));
+      setNotice(t(hasPassword ? "auth.passwordChanged" : "auth.passwordSet"));
+      void own.reload();
     } catch (error) {
       setNotice(errorText(error));
     } finally {
@@ -107,7 +113,7 @@ function SignedInCard({ session }: { session: AuthSession }) {
         </div>
         <div className="table-actions">
           <button className="ghost-action" disabled={busy} onClick={() => setChanging((value) => !value)}>
-            <KeyRound size={14} /> {t("auth.changePassword")}
+            <KeyRound size={14} /> {t(hasPassword ? "auth.changePassword" : "auth.setPassword")}
           </button>
           <button className="ghost-action" disabled={busy} onClick={() => void signOut()}>
             <LogOut size={14} /> {t("auth.signOut")}
@@ -115,13 +121,19 @@ function SignedInCard({ session }: { session: AuthSession }) {
         </div>
       </div>
       {notice && <div className="surface-body"><p className="muted" role="status">{notice}</p></div>}
-      <Drawer open={changing} onClose={() => setChanging(false)} className="agent-drawer" title={t("auth.changePassword")}>
+      {details && (
+        <SignInMethods details={details} googleStartURL={own.data?.google_start_url} mailEnabled={Boolean(own.data?.mail_enabled)}
+          onChanged={() => void own.reload()} />
+      )}
+      <Drawer open={changing} onClose={() => setChanging(false)} className="agent-drawer" title={t(hasPassword ? "auth.changePassword" : "auth.setPassword")}>
         <form className="drawer-form" onSubmit={(event) => void changePassword(event)}>
-          <label className="field">
-            <span>{t("auth.currentPassword")}</span>
-            <input type="password" autoComplete="current-password" value={form.current}
-              onChange={(event) => setForm({ ...form, current: event.target.value })} />
-          </label>
+          {hasPassword ? (
+            <label className="field">
+              <span>{t("auth.currentPassword")}</span>
+              <input type="password" autoComplete="current-password" value={form.current}
+                onChange={(event) => setForm({ ...form, current: event.target.value })} />
+            </label>
+          ) : <p className="muted">{t("auth.noPasswordYet")}</p>}
           <label className="field">
             <span>{t("auth.newPassword")}</span>
             <input type="password" autoComplete="new-password" value={form.next}
@@ -136,13 +148,95 @@ function SignedInCard({ session }: { session: AuthSession }) {
             <button className="ghost-action" type="button" onClick={() => setChanging(false)}>
               {t("common.cancel")}
             </button>
-            <button className="action" type="submit" disabled={busy || !form.current || !form.next}>
+            <button className="action" type="submit" disabled={busy || (hasPassword && !form.current) || !form.next}>
               {t("common.save")}
             </button>
           </div>
         </form>
       </Drawer>
     </section>
+  );
+}
+
+// SignInMethods is the signed-in person's address and Google link: where a
+// reset link goes, and whether Google signs in to the account.
+function SignInMethods({ details, googleStartURL, mailEnabled, onChanged }: {
+  details: Account;
+  googleStartURL?: string;
+  mailEnabled: boolean;
+  onChanged: () => void;
+}) {
+  const { t } = useI18n();
+  const [email, setEmail] = useState(details.email ?? "");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  async function act(action: () => Promise<string>) {
+    setBusy(true);
+    setNotice("");
+    try {
+      setNotice(await action());
+      onChanged();
+    } catch (error) {
+      const key = signInErrorKey(error);
+      setNotice(key === "auth.failed" ? errorText(error) : t(key));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function saveEmail(event: FormEvent) {
+    event.preventDefault();
+    const address = email.trim().toLowerCase();
+    if (address && emailError(address)) {
+      setNotice(t("auth.emailInvalid"));
+      return;
+    }
+    void act(async () => {
+      const result = await api.setOwnEmail(address);
+      return result.verification_sent ? t("auth.emailCheckSent", { email: address }) : "";
+    });
+  }
+
+  const changed = email.trim().toLowerCase() !== (details.email ?? "");
+  return (
+    <div className="surface-body account-sign-in-methods" aria-label={t("auth.emailSection")}>
+      <form className="control-row" onSubmit={saveEmail}>
+        <label className="field">
+          <span>
+            <Mail size={13} aria-hidden="true" /> {t("auth.email")}
+            {details.email && !changed ? ` · ${t(details.email_verified ? "auth.emailConfirmed" : "auth.emailUnconfirmed")}` : ""}
+          </span>
+          <input type="email" autoCapitalize="none" autoComplete="email" spellCheck={false} value={email}
+            placeholder="you@example.com" onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <button className="ghost-action" type="submit" disabled={busy || !changed}>{t("auth.emailSave")}</button>
+        {details.email && !details.email_verified && !changed && mailEnabled && (
+          <button className="ghost-action" type="button" disabled={busy}
+            onClick={() => void act(async () => { await api.resendVerification(); return t("auth.emailCheckSent", { email: details.email ?? "" }); })}>
+            {t("auth.emailResend")}
+          </button>
+        )}
+      </form>
+      {!details.email && <p className="muted">{t("auth.emailNone")}</p>}
+      {((googleStartURL && window.location.protocol !== "wails:") || details.google_linked) && (
+        <div className="control-row">
+          <span className="muted">{t(details.google_linked ? "auth.googleLinkedStatus" : "auth.googleNotLinked")}</span>
+          {details.google_linked ? (
+            <button className="ghost-action" type="button" disabled={busy || !details.has_password}
+              title={details.has_password ? undefined : t("auth.noPasswordYet")}
+              onClick={() => void act(async () => { await api.unlinkGoogle(); return t("auth.googleUnlinked"); })}>
+              <Unlink size={14} /> {t("auth.googleUnlink")}
+            </button>
+          ) : (
+            <a className="ghost-action" href={`${googleStartURL}?mode=link`}>
+              <Link2 size={14} /> {t("auth.googleLink")}
+            </a>
+          )}
+        </div>
+      )}
+      {notice && <p className="muted" role="status">{notice}</p>}
+    </div>
   );
 }
 
@@ -347,6 +441,7 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
                   <small>
                     {account.login} · {t("accounts.requested")} {new Date(account.created_at).toLocaleString()}
                   </small>
+                  <AccountEmail account={account} />
                 </span>
               </div>
               <div className="agent-list-meta">
@@ -386,6 +481,7 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
                     {account.login} · {t("accounts.lastSignIn")}{" "}
                     {account.last_sign_in_at ? new Date(account.last_sign_in_at).toLocaleString() : t("accounts.never")}
                   </small>
+                  <AccountEmail account={account} />
                 </span>
               </div>
               <div className="agent-list-meta">
@@ -506,4 +602,17 @@ function Devices() {
       )}
     </section>
   );
+}
+
+// AccountEmail shows an account's address and how it signs in, so an
+// administrator approving a registration sees whether the address was
+// confirmed and whether it came from Google.
+function AccountEmail({ account }: { account: Account }) {
+  const { t } = useI18n();
+  if (!account.email && !account.google_linked) return null;
+  const parts = [
+    account.email ? `${account.email} (${t(account.email_verified ? "auth.emailConfirmed" : "auth.emailUnconfirmed")})` : "",
+    account.google_linked ? "Google" : "",
+  ].filter(Boolean);
+  return <small>{parts.join(" · ")}</small>;
 }

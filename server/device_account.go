@@ -226,6 +226,8 @@ func (s *Server) registerDeviceAccountRoutes() {
 	s.mux.HandleFunc("POST /api/v1/auth/device/approval", s.handleDeviceApprovalRequest)
 	s.mux.HandleFunc("GET /api/v1/auth/device/approval", s.handleDeviceApprovalStatus)
 	s.mux.HandleFunc("POST /api/v1/auth/device/leave-hub", s.handleDeviceLeaveHub)
+	s.mux.HandleFunc("POST /api/v1/auth/device/google/exchange", s.handleDeviceGoogleExchange)
+	s.mux.HandleFunc("POST /api/v1/auth/device/password/forgot", s.handleDeviceForgotPassword)
 }
 
 // deviceAccountView answers GET /api/v1/auth/device and rides along in
@@ -247,6 +249,11 @@ type deviceAccountView struct {
 	HubAccounts []hubAccount `json:"hub_accounts,omitempty"`
 	// HubUnreachable: a node could not ask its hub just now.
 	HubUnreachable bool `json:"hub_unreachable,omitempty"`
+	// GoogleStartURL and PasswordReset are how the account authority lets
+	// this machine sign in besides a password: Google in a browser, and a
+	// reset link by email.
+	GoogleStartURL string `json:"google_start_url,omitempty"`
+	PasswordReset  bool   `json:"password_reset"`
 }
 
 func (s *Server) deviceAccountView(ctx context.Context) deviceAccountView {
@@ -267,7 +274,79 @@ func (s *Server) deviceAccountView(ctx context.Context) deviceAccountView {
 			view.HubAccounts = []hubAccount{}
 		}
 	}
+	if !view.SignedIn {
+		if result, err := s.runDeviceAccountOp(ctx, accountOp{Op: accountOpAuthConfig}); err == nil {
+			view.GoogleStartURL, view.PasswordReset = result.GoogleStartURL, result.MailEnabled
+		}
+	}
 	return view
+}
+
+// handleDeviceGoogleExchange signs this machine in with the Google sign-in
+// its desktop app started in the system browser. 202 means the browser part
+// has not finished yet.
+func (s *Server) handleDeviceGoogleExchange(w http.ResponseWriter, r *http.Request) {
+	if !s.requireMachineController(w, r) {
+		return
+	}
+	var req struct {
+		Verifier string `json:"verifier"`
+	}
+	if !decodeJSONInto(w, r, &req) {
+		return
+	}
+	addr := clientAddr(r)
+	if s.limitedAuthRequest(w, "handoff", addr) {
+		return
+	}
+	result, err := s.runDeviceAccountOp(r.Context(), accountOp{
+		Op: accountOpHandoffExchange, Verifier: req.Verifier, UserAgent: deviceUserAgent(), RemoteAddr: addr,
+	})
+	if err != nil {
+		writeAccountOpError(w, err)
+		return
+	}
+	s.finishDeviceSignIn(w, r, result)
+}
+
+// handleDeviceForgotPassword asks the account authority to email a reset
+// link, as the browser's forgot-password does.
+func (s *Server) handleDeviceForgotPassword(w http.ResponseWriter, r *http.Request) {
+	if !s.requireMachineController(w, r) {
+		return
+	}
+	var req struct {
+		Login string `json:"login"`
+	}
+	if !decodeJSONInto(w, r, &req) {
+		return
+	}
+	identifier, addr := strings.TrimSpace(req.Login), clientAddr(r)
+	op := accountOp{Op: accountOpForgotPassword}
+	key := ""
+	if core.LooksLikeEmail(identifier) {
+		email := core.NormalizeEmail(identifier)
+		op.Email, key = &email, email
+	} else {
+		op.Login = core.NormalizeLogin(identifier)
+		key = op.Login
+	}
+	if key == "" {
+		writeErr(w, http.StatusBadRequest, "enter your email address or login name")
+		return
+	}
+	if s.limitedAuthRequest(w, "forgot:"+key, addr) {
+		return
+	}
+	s.signIns.failure("forgot:"+key, addr)
+	if _, err := s.runDeviceAccountOp(r.Context(), op); err != nil {
+		writeAccountOpError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": "If an account with a confirmed email address matches, a reset link is on its way. It works for an hour.",
+	})
 }
 
 func (s *Server) requireMachineController(w http.ResponseWriter, r *http.Request) bool {
@@ -301,7 +380,7 @@ func (s *Server) handleDeviceIdentify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	login := core.NormalizeLogin(req.Login)
-	if err := core.ValidateLogin(login); err != nil {
+	if err := validateIdentifier(login); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -310,9 +389,7 @@ func (s *Server) handleDeviceIdentify(w http.ResponseWriter, r *http.Request) {
 		writeAccountOpError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, identifyResponse{
-		Login: login, State: result.State, SetupRequired: !result.AccountsExist, RegistrationOpen: result.AccountsExist,
-	})
+	writeJSON(w, http.StatusOK, identifyResponseFor(login, result))
 }
 
 func (s *Server) handleDeviceRegister(w http.ResponseWriter, r *http.Request) {
@@ -334,7 +411,7 @@ func (s *Server) handleDeviceRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := s.runDeviceAccountOp(r.Context(), accountOp{
-		Op: accountOpRegister, Login: login, DisplayName: req.DisplayName, Password: req.Password,
+		Op: accountOpRegister, Login: login, DisplayName: req.DisplayName, Password: req.Password, Email: req.Email,
 	})
 	if err != nil {
 		writeAccountOpError(w, err)

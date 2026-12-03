@@ -39,16 +39,26 @@ const (
 	// SignInMethodDevice is a machine's own sign-in: one account per device,
 	// kept by that machine's AgentMux rather than a browser.
 	SignInMethodDevice = "device"
+	// SignInMethodGoogle is a sign-in through the person's Google account.
+	SignInMethodGoogle = "google"
+	// SignInMethodResetLink is a session started by a password reset link.
+	SignInMethodResetLink = "reset-link"
 )
 
 // Account is one person. The password hash never leaves the store.
 type Account struct {
-	ID           string     `json:"id"`
-	Login        string     `json:"login"`
-	DisplayName  string     `json:"display_name,omitempty"`
-	Role         string     `json:"role"`
-	Status       string     `json:"status"`
-	HasPassword  bool       `json:"has_password"`
+	ID          string `json:"id"`
+	Login       string `json:"login"`
+	DisplayName string `json:"display_name,omitempty"`
+	Role        string `json:"role"`
+	Status      string `json:"status"`
+	HasPassword bool   `json:"has_password"`
+	// Email is where password resets go; EmailVerified says its owner
+	// proved they read it (a link, or Google's verified address).
+	Email         string `json:"email,omitempty"`
+	EmailVerified bool   `json:"email_verified,omitempty"`
+	// GoogleLinked is true when a Google account signs in to this one.
+	GoogleLinked bool       `json:"google_linked,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
 	LastSignInAt *time.Time `json:"last_sign_in_at,omitempty"`
@@ -149,4 +159,55 @@ func ValidatePassword(password string) error {
 		return fmt.Errorf("a password must be at most %d characters", MaxPasswordLength)
 	}
 	return nil
+}
+
+// NormalizeEmail lowercases and trims an email address.
+func NormalizeEmail(email string) string {
+	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// ValidateEmail accepts a plain address: one '@' with something on both
+// sides, a dot in the domain, no spaces, at most 254 characters. Whether it
+// receives mail is proved by a link, not by this check.
+func ValidateEmail(email string) error {
+	if len(email) == 0 || len(email) > 254 || strings.ContainsAny(email, " \t\r\n<>,;\"") {
+		return fmt.Errorf("enter a valid email address")
+	}
+	local, domain, found := strings.Cut(email, "@")
+	if !found || local == "" || domain == "" || strings.Contains(domain, "@") ||
+		!strings.Contains(domain, ".") || strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") {
+		return fmt.Errorf("enter a valid email address")
+	}
+	return nil
+}
+
+// LooksLikeEmail tells an email address apart from a login name, which
+// never contains '@'.
+func LooksLikeEmail(value string) bool {
+	return strings.Contains(value, "@")
+}
+
+// LoginFromEmail suggests a login name for an account made from an email
+// address: the part before '@', kept to the characters a login allows.
+func LoginFromEmail(email string) string {
+	local, _, _ := strings.Cut(NormalizeEmail(email), "@")
+	var b strings.Builder
+	for _, char := range local {
+		switch {
+		case char >= 'a' && char <= 'z', char >= '0' && char <= '9':
+			b.WriteRune(char)
+		case char == '.' || char == '_' || char == '-':
+			if b.Len() > 0 {
+				b.WriteRune(char)
+			}
+		}
+		if b.Len() >= 48 {
+			break
+		}
+	}
+	login := strings.TrimRight(b.String(), ".-_")
+	if len(login) < 2 {
+		login = "user"
+	}
+	return login
 }
