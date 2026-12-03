@@ -144,3 +144,17 @@ func cleanInfo(info core.DeviceInfo) core.DeviceInfo {
 		MachineUID: core.NormalizeMachineUID(info.MachineUID),
 	}
 }
+
+// MuxClient wraps a WebSocket in the multiplexer as the side that opens
+// streams: the side that accepted the connection. The Agent Network's relay
+// (network.Relay) uses it as the hub does for its devices.
+func MuxClient(ws *websocket.Conn) (*yamux.Session, error) {
+	return yamux.Client(&wsStream{ws: ws}, muxConfig())
+}
+
+// MuxServer wraps a WebSocket in the multiplexer as the side that answers
+// streams: the side that dialed. The session is a net.Listener, so an
+// http.Server can serve the streams the other side opens.
+func MuxServer(ws *websocket.Conn) (*yamux.Session, error) {
+	return yamux.Server(&wsStream{ws: ws}, muxConfig())
+}

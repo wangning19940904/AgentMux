@@ -1,4 +1,4 @@
-import { LogOut, Pencil, Plus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { LogOut, Pencil, Plus, RadioTower, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
   DEFAULT_NETWORK_LIMITS,
@@ -325,10 +325,22 @@ function Directories({ shared }: { shared: NetworkShared }) {
                     {directory.last_sync_at ? ` · ${t("hubs.synced", { date: date(directory.last_sync_at) })}` : ""}
                   </small>
                   {directory.last_error && <small className="network-failed">{directory.last_error}</small>}
+                  {directory.relay && (
+                    <small>
+                      {directory.relay.connected && directory.relay.since
+                        ? t("hubs.relayConnected", { date: date(directory.relay.since) })
+                        : t("hubs.relayWaiting")}
+                    </small>
+                  )}
+                  {directory.relay?.last_error && !directory.relay.connected && <small className="network-failed">{directory.relay.last_error}</small>}
                 </span>
               </div>
               {shared.admin && (
                 <div className="table-actions">
+                  <button className="ghost-action" type="button" disabled={Boolean(busy)} title={t("hubs.relayHint")}
+                    onClick={() => void run(`relay:${directory.id}`, async () => { await networkAPI.setDirectoryRelay(directory.id, !directory.relay); await directories.reload(); })}>
+                    <RadioTower size={14} /> {directory.relay ? t("hubs.relayOff") : t("hubs.relayOn")}
+                  </button>
                   <button className="ghost-action" type="button" disabled={Boolean(busy)}
                     onClick={() => void run(`sync:${directory.id}`, async () => { await networkAPI.syncDirectory(directory.id); await directories.reload(); })}>
                     <RefreshCw size={14} /> {t("hubs.sync")}

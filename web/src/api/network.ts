@@ -431,6 +431,17 @@ export type NetworkDirectory = {
   joined_at: string;
   last_sync_at?: string;
   last_error?: string;
+  // Set on the directory whose relay this hub receives mail through.
+  relay?: RelayStatus;
+};
+
+// network.RelayStatus: the relay a hub behind NAT receives through.
+export type RelayStatus = {
+  directory_id?: string;
+  endpoint?: string;
+  connected: boolean;
+  since?: string;
+  last_error?: string;
 };
 
 // network.DirectorySyncResult: what one sync changed.
@@ -601,6 +612,10 @@ export const networkAPI = {
   joinDirectory: (join: { url: string; invite: string }) => call<DirectoryJoinResult>("POST", `${BASE}/directories`, join),
   leaveDirectory: (directoryID: string) => call<unknown>("DELETE", `${BASE}/directories/${id(directoryID)}`),
   syncDirectory: (directoryID: string) => call<DirectorySyncResult>("POST", `${BASE}/directories/${id(directoryID)}/sync`),
+  // Receive mail through a joined directory's relay, for a hub other hubs
+  // cannot reach; one relay at a time.
+  setDirectoryRelay: (directoryID: string, enabled: boolean) =>
+    call<NetworkDirectory>("PUT", `${BASE}/directories/${id(directoryID)}/relay`, { enabled }),
   // The server also takes hub, directory, limit and after.
   searchDirectories: (query: string, skill: string): Promise<DirectorySearch> =>
     call<Partial<DirectorySearch>>("GET", `${BASE}/directory/search?q=${id(query)}&skill=${id(skill)}`).then((body) => ({

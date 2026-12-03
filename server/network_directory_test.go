@@ -29,6 +29,11 @@ type testDirectory struct {
 
 func newTestDirectory(t *testing.T) *testDirectory {
 	t.Helper()
+	return newTestDirectoryWith(t, func(*config.Config) {})
+}
+
+func newTestDirectoryWith(t *testing.T, configure func(*config.Config)) *testDirectory {
+	t.Helper()
 	st, err := store.OpenLegacySQLite(filepath.Join(t.TempDir(), "directory.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +42,7 @@ func newTestDirectory(t *testing.T) *testDirectory {
 	cfg := config.Default()
 	cfg.Remote.HostsFile = filepath.Join(t.TempDir(), "missing-remotes.json")
 	cfg.Network.Directory = true
+	configure(cfg)
 	s := New(Dependencies{Config: cfg, Store: st})
 	// GET /network/v1/hub is package A's; this stands in for it on the
 	// test's own mux.

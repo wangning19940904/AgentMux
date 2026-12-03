@@ -35,6 +35,8 @@ connect_timeout_seconds = 10
 # listen = "0.0.0.0:8768"
 # endpoints = []          # what other hubs dial, when it is not listen
 # directory = false       # also be a directory hubs publish cards to
+# relay = false           # with directory: forward mail to joined hubs that
+#                         # cannot listen (behind NAT), over a connection they hold
 
 # ---- Hub ----
 # Other machines can connect to this one as their hub with `amux join`. They

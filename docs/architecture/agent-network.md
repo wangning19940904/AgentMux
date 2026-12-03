@@ -254,9 +254,38 @@ for its `answer`.
 
 A hub behind NAT with no address joins a directory's relay: it holds an
 outbound connection to the directory and receives its envelopes there. Bodies
-are sealed, so the relay sees who writes to whom and nothing else. Wave 1 does
-not build the relay; both hubs must be able to reach each other, or one of them
-must.
+are sealed, so the relay sees who writes to whom and nothing else.
+
+Built on 2026-12-03 ([network/relay.go](../../network/relay.go),
+[network/relay_client.go](../../network/relay_client.go)):
+
+- **Directory side.** `[network] relay = true` (with `directory = true`) adds
+  two routes to the network listener. `GET /network/v1/relay/connect` takes a
+  signed request (as for every directory route) from a hub that joined and is
+  not banned, and upgrades it to a WebSocket carrying a yamux session, the
+  same transport as the node link. Any request to
+  `/network/v1/relay/<hub id>/<path>` is forwarded down that hub's session as
+  a request for `/<path>`, and the hub's answer comes back unchanged.
+- **Nothing is stored.** A hub that is not connected is answered 503, which
+  is not a refusal, so the sender keeps the envelope in its outbox and retries
+  on its usual schedule. A refusal (422) from the hub reaches the sender as
+  if the two had talked directly.
+- **Hub side.** `PUT /api/v1/network/directories/{id}/relay
+  {"enabled":true}` (the Console: Hubs → a joined directory → *Receive
+  through relay*) picks one joined directory's relay. The hub then keeps a
+  connection to it, reconnecting with backoff, and serves its own network
+  routes over it whether or not it also listens. Its descriptor gains the
+  endpoint `<directory URL>/network/v1/relay/<hub id>`, after its own
+  endpoints. Senders need no change: they post to `<endpoint>/network/v1/inbox`
+  as for any endpoint, and senders on older builds work too.
+- **Limits.** One connection per hub (a new one replaces the old), at most 16
+  requests in flight per hub, 30 seconds per request, 1 MB per request and
+  4 MB per answer. A ban closes the hub's connection, and the next connect is
+  refused.
+- **Not done yet:** a hub's peers learn its relay endpoint from the next
+  descriptor they see (an envelope or a card), so a contact made before the
+  hub turned the relay on reaches it once the hub has sent that contact
+  something.
 
 ---
 

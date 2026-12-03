@@ -95,6 +95,11 @@ type NetworkConfig struct {
 	// Directory makes this server a directory as well: hubs join it and
 	// publish cards to it, and it serves search on the same listener.
 	Directory bool `toml:"directory"`
+	// Relay lets the hubs that joined this directory receive their mail
+	// through it when they cannot listen themselves (behind NAT): each holds
+	// one connection to the directory, and the directory forwards what other
+	// hubs send them. Only with Directory.
+	Relay bool `toml:"relay"`
 }
 
 // RemoteConfig controls the local SSH control-plane client. Remote host

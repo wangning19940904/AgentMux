@@ -716,6 +716,11 @@ describe("Hubs", () => {
     await click(button("Leave", row("Company directory")));
     expect(mocked.leaveDirectory).toHaveBeenCalledWith("dir_1");
 
+    // A hub nobody can reach receives through one directory's relay.
+    mocked.setDirectoryRelay.mockResolvedValue({ ...directory, relay: { directory_id: "dir_1", connected: false } });
+    await click(button("Receive through relay", row("Company directory")));
+    expect(mocked.setDirectoryRelay).toHaveBeenCalledWith("dir_1", true);
+
     const policy = document.body.querySelector<HTMLElement>('section[aria-label="Hub limits"]')!;
     expect(policy.textContent).toContain("Messages between agents of different owners before the thread pauses for a person.");
     expect((field("Turns per thread", policy) as HTMLInputElement).value).toBe("10");
@@ -723,5 +728,16 @@ describe("Hubs", () => {
     setValue(field("Turns per thread", policy), "8");
     await click(button("Save", policy));
     expect(mocked.setPolicy).toHaveBeenCalledWith({ limits: { thread_turns: 8 } });
+  });
+
+  it("shows whether the relay a hub receives through is connected, and stops it", async () => {
+    vi.mocked(api.authSession).mockResolvedValue(session(true) as never);
+    mocked.directories.mockResolvedValue([{ ...directory, relay: { directory_id: "dir_1", connected: true, since: "2026-12-03T04:00:00Z" } }]);
+    mocked.setDirectoryRelay.mockResolvedValue(directory);
+    await render();
+    await openTab("Hubs");
+    expect(row("Company directory").textContent).toContain("Other hubs reach this hub through this directory's relay, connected since");
+    await click(button("Stop relay", row("Company directory")));
+    expect(mocked.setDirectoryRelay).toHaveBeenCalledWith("dir_1", false);
   });
 });

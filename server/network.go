@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -82,6 +83,13 @@ func (s *Server) NetworkDescriptor(ctx context.Context) (core.HubDescriptor, err
 	endpoints := record.Endpoints
 	if len(s.cfg.Network.Endpoints) > 0 {
 		endpoints = s.cfg.Network.Endpoints
+	}
+	// A hub that receives through a relay gives its relay address after its
+	// own, which senders try first.
+	if client := s.netDirectories.relayClient; client != nil {
+		if relayed := client.Endpoint(ctx, identity.HubID); relayed != "" && !slices.Contains(endpoints, relayed) {
+			endpoints = append(slices.Clone(endpoints), relayed)
+		}
 	}
 	return identity.Descriptor(record.Name, endpoints, time.Now()), nil
 }
