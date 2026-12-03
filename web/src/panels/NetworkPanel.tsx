@@ -1,6 +1,7 @@
 import { Network, RefreshCw } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { api } from "../api";
+import { isLocalDesktop } from "../api/desktop";
 import { networkAPI, type Card, type NetworkHub, type Peer, type RemoteCard } from "../api/network";
 import { SegmentedTabs } from "../components/ui";
 import { consoleRole } from "../signIn";
@@ -50,7 +51,7 @@ export function NetworkPanel() {
   const hub = useAsync(() => networkAPI.hubState(), []);
   const [tab, setTab] = useState<NetworkTab>("directory");
   // Until the session says otherwise, show only what a member may do.
-  const nativeDesktopAdmin = typeof window !== "undefined" && window.location.protocol === "wails:";
+  const nativeDesktopAdmin = typeof window !== "undefined" && isLocalDesktop();
   const admin = session.data || nativeDesktopAdmin ? consoleRole(session.data, nativeDesktopAdmin) === "admin" : false;
 
   if (!hub.data) {

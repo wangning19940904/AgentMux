@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/wangning19940904/AgentMux/config"
+	"github.com/wangning19940904/AgentMux/internal/desktophost"
 	"github.com/wangning19940904/AgentMux/store"
 )
 
@@ -35,7 +37,7 @@ func TestDesktopAssetMiddlewareProxiesAPIOnSameOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := newApp()
+	app := newLocalTestApp()
 	app.apiTarget.Store(target)
 	app.setAPIToken("admin-secret")
 	handler := app.assetServerMiddleware(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
@@ -83,7 +85,7 @@ func TestDesktopAssetMiddlewareMarksObservabilitySession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := newApp()
+	app := newLocalTestApp()
 	app.apiTarget.Store(target)
 	handler := app.assetServerMiddleware(http.NotFoundHandler())
 	for _, path := range []string{
@@ -109,7 +111,7 @@ func TestDesktopAPITargetUsesLoopbackForWildcardListener(t *testing.T) {
 }
 
 func TestLocalWebUIURLFollowsConfiguredDesktopTarget(t *testing.T) {
-	app := newApp()
+	app := newLocalTestApp()
 	app.setAPITarget("0.0.0.0:9123")
 	if got := app.localWebUIURL(); got != "http://127.0.0.1:9123" {
 		t.Fatalf("localWebUIURL() = %q", got)
@@ -128,7 +130,7 @@ func TestLocalWebUIEntryCreatesBrowserSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := newApp()
+	app := newLocalTestApp()
 	app.apiTarget.Store(target)
 	app.setAPIToken("admin-secret")
 	entry, err := app.localWebUIEntryURL(context.Background())
@@ -193,7 +195,7 @@ func TestWaitForDesktopStoreStopsWhenDesktopShutsDown(t *testing.T) {
 }
 
 func TestDesktopDatabaseSetupFailureIsActionableAndNotRetriedAsStartup(t *testing.T) {
-	app := newApp()
+	app := newLocalTestApp()
 	app.setAPITarget("127.0.0.1:1")
 	app.databaseSetupError.Store("Homebrew installation needs administrator access")
 	response := httptest.NewRecorder()
@@ -251,5 +253,67 @@ func TestDesktopDatabaseSetupMessageSaysHowToStartPostgres(t *testing.T) {
 	}
 	if message := databaseSetupMessage(errors.New("timeout"), "linux"); !strings.Contains(message, "systemctl start postgresql") {
 		t.Fatalf("linux: %s", message)
+	}
+}
+
+// newLocalTestApp is an app that runs AgentMux on this machine.
+func newLocalTestApp() *App {
+	app := newApp()
+	app.hostingMode.Store(desktophost.ModeLocal)
+	return app
+}
+
+func TestDesktopHostedModeSendsAPIToHostedServer(t *testing.T) {
+	var seen http.Header
+	hosted := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		seen = request.Header.Clone()
+		http.SetCookie(response, &http.Cookie{Name: "agentmux_console", Value: "amxs_hosted", Path: "/"})
+		_, _ = io.WriteString(response, `{"hosted":true}`)
+	}))
+	defer hosted.Close()
+	t.Setenv(desktophost.EnvHostedURL, hosted.URL)
+	dir := t.TempDir()
+
+	app := newApp()
+	app.setAPIToken("admin-secret")
+	app.hosting.statePath = filepath.Join(dir, desktophost.StateFile)
+	app.prepareHostedLocked(slog.New(slog.NewTextHandler(io.Discard, nil)), dir)
+	handler := app.assetServerMiddleware(http.NotFoundHandler())
+
+	// Before the first choice nothing answers /api.
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://wails.localhost/api/v1/auth/session", nil))
+	if response.Code != http.StatusConflict {
+		t.Fatalf("unchosen status = %d", response.Code)
+	}
+
+	status, err := app.SetHosting("hosted")
+	if err != nil || status.Mode != "hosted" || status.HostedURL != hosted.URL || status.LocalRunning {
+		t.Fatalf("SetHosting = %+v, %v", status, err)
+	}
+	if saved, exists, err := desktophost.LoadState(app.hosting.statePath); err != nil || !exists || saved.Mode != desktophost.ModeHosted {
+		t.Fatalf("saved choice = %+v, %v, %v", saved, exists, err)
+	}
+
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://wails.localhost/api/v1/auth/session", nil))
+	if response.Code != http.StatusOK || response.Body.String() != `{"hosted":true}` {
+		t.Fatalf("hosted response = %d %q", response.Code, response.Body.String())
+	}
+	if seen.Get("Authorization") != "" || seen.Get("X-AgentMux-Desktop") != "" {
+		t.Fatalf("local credentials reached the hosted server: %v", seen)
+	}
+	if response.Header().Get("Set-Cookie") != "" {
+		t.Fatal("hosted cookie reached the WebView")
+	}
+
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://wails.localhost/api/v1/auth/session", nil))
+	if got := seen.Get("Cookie"); got != "agentmux_console=amxs_hosted" {
+		t.Fatalf("hosted session cookie = %q", got)
+	}
+
+	if _, err := app.SetHosting("cloud"); err == nil {
+		t.Fatal("unknown mode accepted")
 	}
 }

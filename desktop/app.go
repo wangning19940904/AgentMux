@@ -15,6 +15,7 @@ import (
 
 	"github.com/wangning19940904/AgentMux/bootstrap"
 	"github.com/wangning19940904/AgentMux/config"
+	"github.com/wangning19940904/AgentMux/internal/desktophost"
 	"github.com/wangning19940904/AgentMux/internal/postgressetup"
 	"github.com/wangning19940904/AgentMux/store"
 
@@ -25,21 +26,30 @@ import (
 )
 
 // startup boots the in-process daemon (HTTP API on 127.0.0.1:8765) that the
-// embedded WebView talks to, mirroring the CLI's `serve`.
+// embedded WebView talks to, mirroring the CLI's `serve`, when AgentMux runs
+// on this machine. In hosted mode nothing runs locally (hosting.go).
 func (a *App) startup(ctx context.Context) {
 	a.ctx, a.cancel = context.WithCancel(ctx)
 	configureDesktopDock()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	a.ensureLaunchAtLoginDefault(log)
+	a.log = log
 
 	cfg, _, err := config.LoadResolved("")
 	if err != nil {
 		cfg = config.Default()
 	}
+	// Read before the launch-at-login default is saved: that file is one of
+	// the signs that this app has run here before.
+	a.loadHosting(log, desktopUsedBefore(cfg))
+	a.ensureLaunchAtLoginDefault(log)
+
+	a.localConfig = cfg
 	a.setAPITarget(cfg.Server.Addr)
 	a.setAPIToken(cfg.Bridge.Token)
 	a.startMenuBar(log, cfg.Server.Addr)
-	go a.runDesktopBackend(log, cfg)
+	if a.currentHostingMode() == desktophost.ModeLocal {
+		a.startLocalBackend()
+	}
 }
 
 const desktopStoreRetryInterval = 2 * time.Second
@@ -58,34 +68,38 @@ const (
 // AgentMux are both launched at login. Service startup order is not stable on
 // macOS, so a failed first connection must not permanently strand the WebView
 // behind the asset proxy's "desktop API is starting" response.
-func (a *App) runDesktopBackend(log *slog.Logger, cfg *config.Config) {
+//
+// ctx ends when the app quits or switches to hosted mode.
+func (a *App) runDesktopBackend(ctx context.Context, log *slog.Logger, cfg *config.Config) {
+	a.databaseReady.Store(false)
 	a.databaseSetupError.Store("")
 	setup := func(ctx context.Context) error { return postgressetup.Ensure(ctx, cfg.Database.URL, os.Stderr) }
-	if err := retryDatabaseSetup(a.ctx, log, desktopDatabaseSetupAttempts, desktopDatabaseSetupRetryDelay, setup); err != nil {
-		if a.ctx.Err() != nil {
+	if err := retryDatabaseSetup(ctx, log, desktopDatabaseSetupAttempts, desktopDatabaseSetupRetryDelay, setup); err != nil {
+		if ctx.Err() != nil {
 			return
 		}
 		log.Error("prepare desktop database", "err", err)
 		a.databaseSetupError.Store(databaseSetupMessage(err, goruntime.GOOS))
 		// The dialog blocks until the user answers; keep connecting meanwhile so
 		// a database that comes up on its own is picked up without a click.
-		go a.offerDatabaseStart(log, setup)
+		go a.offerDatabaseStart(ctx, log, setup)
 	}
-	st, err := waitForDesktopStore(a.ctx, cfg, desktopStoreRetryInterval, log, openDesktopStore)
+	st, err := waitForDesktopStore(ctx, cfg, desktopStoreRetryInterval, log, openDesktopStore)
 	if err != nil {
 		return
 	}
 	defer st.Close()
 	a.databaseReady.Store(true)
 	a.databaseSetupError.Store("")
+	defer a.databaseReady.Store(false)
 
-	runtime, err := bootstrap.NewRuntime(a.ctx, log, cfg, st, version, false)
+	runtime, err := bootstrap.NewRuntime(ctx, log, cfg, st, version, false)
 	if err != nil {
 		log.Error("build runtime", "err", err)
 		return
 	}
 	defer runtime.Stop()
-	if err := runtime.Run(); err != nil && a.ctx.Err() == nil {
+	if err := runtime.Run(); err != nil && ctx.Err() == nil {
 		log.Error("serve desktop API", "err", err)
 	}
 }
@@ -93,10 +107,10 @@ func (a *App) runDesktopBackend(log *slog.Logger, cfg *config.Config) {
 // offerDatabaseStart shows the setup failure with a button that runs the
 // start-up again (launchd kickstart / brew services start) until it works or
 // the user closes the dialog. waitForDesktopStore keeps polling either way.
-func (a *App) offerDatabaseStart(log *slog.Logger, setup func(context.Context) error) {
+func (a *App) offerDatabaseStart(ctx context.Context, log *slog.Logger, setup func(context.Context) error) {
 	for {
 		message, _ := a.databaseSetupError.Load().(string)
-		if message == "" || a.ctx.Err() != nil || a.databaseReady.Load() {
+		if message == "" || ctx.Err() != nil || a.databaseReady.Load() {
 			return
 		}
 		choice, err := wailsruntime.MessageDialog(a.ctx, wailsruntime.MessageDialogOptions{
@@ -106,11 +120,11 @@ func (a *App) offerDatabaseStart(log *slog.Logger, setup func(context.Context) e
 			DefaultButton: startDatabaseButton,
 			CancelButton:  closeDatabaseDialogButton,
 		})
-		if err != nil || choice != startDatabaseButton || a.ctx.Err() != nil || a.databaseReady.Load() {
+		if err != nil || choice != startDatabaseButton || ctx.Err() != nil || a.databaseReady.Load() {
 			return
 		}
-		if err := setup(a.ctx); err != nil {
-			if a.ctx.Err() != nil {
+		if err := setup(ctx); err != nil {
+			if ctx.Err() != nil {
 				return
 			}
 			log.Error("start desktop database", "err", err)

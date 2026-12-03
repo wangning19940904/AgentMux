@@ -1,9 +1,10 @@
 import {
   AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Clock, Eye, EyeOff, HardDrive, Info, KeyRound, Laptop,
-  Loader2, LogIn, Mail, Network, ShieldCheck, Unlink, UserPlus, UserRound, UsersRound, X,
+  Loader2, LogIn, Mail, Network, RefreshCw, ShieldCheck, Unlink, UserPlus, UserRound, UsersRound, X,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { api, openExternalURL, type AccountIdentity, type AuthSession, type DeviceAccount, type HubAccount, type SavedAccount } from "./api";
+import { api, hostedServerName, isHostedDesktop, isLocalDesktop, openExternalURL, type AccountIdentity, type AuthSession, type DeviceAccount, type HubAccount, type SavedAccount } from "./api";
+import { HostingSwitchNote } from "./DesktopHosting";
 import { useI18n } from "./i18n";
 import { relativeTime } from "./panels/messagesModel";
 import {
@@ -35,9 +36,12 @@ import {
 // exist and this browser has no credential of its own. With no accounts it
 // renders the Console straight away, exactly as before accounts existed.
 // The desktop app is its machine's own app: it shows sign-in, or the first
-// administrator's setup, until the machine is signed in to an account.
+// administrator's setup, until the machine is signed in to an account. In
+// hosted mode it signs in to the central server like a browser
+// (DesktopHosting.tsx).
 export function SignInGate({ children }: { children: ReactNode }) {
-  const nativeDesktopAdmin = window.location.protocol === "wails:";
+  const nativeDesktopAdmin = isLocalDesktop();
+  const hostedDesktop = isHostedDesktop();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [failed, setFailed] = useState(false);
   // A new identity remounts the Console so nothing cached for the previous
@@ -66,7 +70,9 @@ export function SignInGate({ children }: { children: ReactNode }) {
       // opening the Console unchecked.
       const next = nativeDesktopAdmin
         ? await loadSessionWithRetry(() => api.authSession(), { attempts: 1200 })
-        : await api.authSession();
+        : hostedDesktop
+          ? await loadSessionWithRetry(() => api.authSession(), { attempts: 5 })
+          : await api.authSession();
       const accountID = next.account?.id ?? "";
       if (lastAccountID.current !== null && lastAccountID.current !== accountID) {
         setGeneration((value) => value + 1);
@@ -77,7 +83,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
     } catch {
       setFailed(true);
     }
-  }, [nativeDesktopAdmin]);
+  }, [nativeDesktopAdmin, hostedDesktop]);
 
   useEffect(() => {
     void check();
@@ -94,6 +100,9 @@ export function SignInGate({ children }: { children: ReactNode }) {
     };
   }, [check]);
 
+  // The hosted server cannot be reached: say so rather than opening a
+  // Console whose every call fails.
+  if (hostedDesktop && failed) return <HostedUnreachable onRetry={() => { setFailed(false); setSession(null); void check(); }} />;
   const state = resolveSignInGate(session, { nativeDesktopAdmin, failed });
   if (state === "checking") return <SignInChecking />;
   if (resetToken && !nativeDesktopAdmin) {
@@ -136,7 +145,9 @@ function AuthFlash({ flash, onClose }: { flash: { ok: boolean; key: string; mess
   );
 }
 
-function SignInFrame({ children, busy }: { children: ReactNode; busy?: boolean }) {
+// SignInFrame is the page around a sign-in card. In the desktop app it also
+// says where AgentMux runs, with a way to switch (hostingNote).
+export function SignInFrame({ children, busy, hostingNote = false }: { children: ReactNode; busy?: boolean; hostingNote?: boolean }) {
   const desktop = window.location.protocol === "wails:";
   return (
     <div className={`sign-in-screen${desktop ? " sign-in-desktop" : ""}`}>
@@ -148,8 +159,31 @@ function SignInFrame({ children, busy }: { children: ReactNode; busy?: boolean }
         <section className="sign-in-card" aria-busy={busy || undefined}>
           {children}
         </section>
+        {hostingNote && <HostingSwitchNote />}
       </div>
     </div>
+  );
+}
+
+// HostedUnreachable is the desktop app in hosted mode when the server does
+// not answer.
+function HostedUnreachable({ onRetry }: { onRetry: () => void }) {
+  const { t } = useI18n();
+  return (
+    <SignInFrame hostingNote>
+      <div role="group" aria-labelledby="sign-in-title">
+        <header className="sign-in-header">
+          <span className="sign-in-icon" aria-hidden="true"><AlertTriangle size={18} /></span>
+          <h1 id="sign-in-title">{t("hosting.unreachableTitle")}</h1>
+          <p>{t("hosting.unreachableSubtitle", { server: hostedServerName() })}</p>
+        </header>
+        <div className="sign-in-body">
+          <button type="button" className="action sign-in-submit" onClick={onRetry}>
+            <RefreshCw size={15} /> {t("hosting.retry")}
+          </button>
+        </div>
+      </div>
+    </SignInFrame>
   );
 }
 
@@ -259,6 +293,10 @@ export function SignInScreen({
 } = {}) {
   const { t, language } = useI18n();
   const calls = device ? deviceCalls : browserCalls;
+  // appGoogle: the desktop app signs in with Google in the system browser and
+  // collects the result, for this machine or for the hosted server.
+  const hostedDesktop = !device && isHostedDesktop();
+  const appGoogle = Boolean(device) || hostedDesktop;
   // node: a machine linked to a hub, which signs in with the hub's account
   // or leaves the hub.
   const node = device?.authority === "hub";
@@ -326,7 +364,7 @@ export function SignInScreen({
         return;
       }
       try {
-        const result = await api.deviceGoogleExchange(googleVerifier);
+        const result = device ? await api.deviceGoogleExchange(googleVerifier) : await api.googleExchange(googleVerifier);
         if (stopped || !result?.account) return;
         window.clearInterval(timer);
         notifyAuthChanged();
@@ -346,14 +384,14 @@ export function SignInScreen({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [step, googleVerifier, entry, t]);
+  }, [step, googleVerifier, entry, t, device]);
 
   // signInWithGoogle goes to Google. A browser goes there itself and comes
   // back signed in; the desktop app opens the system browser and collects
   // the sign-in with a verifier only it holds.
   function signInWithGoogle() {
     if (!googleStartURL) return;
-    if (!device) {
+    if (!appGoogle) {
       window.location.assign(googleStartURL);
       return;
     }
@@ -617,7 +655,7 @@ export function SignInScreen({
   );
   const alert = error ? <p className="sign-in-message sign-in-error" role="alert"><AlertCircle size={14} aria-hidden="true" />{error}</p> : null;
   const status = notice ? <p className="sign-in-message" role="status"><Info size={14} aria-hidden="true" />{notice}</p> : null;
-  const where = t(device ? "auth.savedOnMachine" : "auth.savedInBrowser");
+  const where = t(device ? "auth.savedOnMachine" : hostedDesktop ? "hosting.savedInApp" : "auth.savedInBrowser");
   const hubMachine = hubAccounts.find((entry) => entry.account.login === login)?.machine || "hub";
 
   function lastUsed(account: SavedAccount): string {
@@ -640,8 +678,9 @@ export function SignInScreen({
     </button>
   ) : null;
 
-  let title = t(device ? "auth.deviceTitle" : "auth.title");
-  let subtitle = t(device ? "auth.deviceSubtitle" : "auth.identifySubtitle");
+  let title = t(device ? "auth.deviceTitle" : hostedDesktop ? "hosting.signInTitle" : "auth.title");
+  let subtitle = device ? t("auth.deviceSubtitle")
+    : hostedDesktop ? t("hosting.signInSubtitle", { server: hostedServerName() }) : t("auth.identifySubtitle");
   let icon: ReactNode = <LogIn size={18} />;
   let body: ReactNode;
   let footer: ReactNode = null;
@@ -1049,7 +1088,7 @@ export function SignInScreen({
     </>
   );
   return (
-    <SignInFrame busy={busy}>
+    <SignInFrame busy={busy} hostingNote>
       {onSubmit ? (
         <form key={step} onSubmit={onSubmit} aria-labelledby="sign-in-title" noValidate>{content}</form>
       ) : (

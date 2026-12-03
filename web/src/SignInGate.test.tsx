@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
-import { api, APIError, type AuthSession } from "./api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, APIError, loadDesktopHosting, type AuthSession } from "./api";
+import { HostingGate } from "./DesktopHosting";
 import { I18nProvider } from "./i18n";
 import { SignInGate } from "./SignInGate";
 
@@ -481,4 +482,96 @@ it("mails a sign-up code and sends it with the registration", async () => {
   } finally {
     await act(async () => { root.unmount(); });
   }
+});
+
+describe("the desktop app in hosted mode", () => {
+  afterEach(async () => {
+    delete (window as { go?: unknown }).go;
+    await loadDesktopHosting();
+  });
+
+  async function hosted(extra: Record<string, unknown> = {}) {
+    window.go = { main: { App: {
+      GetHosting: vi.fn().mockResolvedValue({ mode: "hosted", hosted_url: "https://hub.example", local_running: false }),
+      ...extra,
+    } } };
+    await loadDesktopHosting();
+  }
+
+  it("signs in to the hosted server and offers to run on this Mac instead", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    await hosted();
+    vi.spyOn(api, "authSession").mockResolvedValue(signedOut);
+    const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+    try {
+      expect(container.textContent).not.toContain("console");
+      expect(container.textContent).toContain("Sign in to hosted AgentMux");
+      expect(container.textContent).toContain("hub.example");
+      expect(container.textContent).toContain("Run on this Mac instead");
+    } finally {
+      await act(async () => { root.unmount(); });
+    }
+  });
+
+  it("signs in with Google in the system browser and collects it from the server", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const OpenExternalURL = vi.fn().mockResolvedValue(undefined);
+    await hosted({ OpenExternalURL });
+    vi.spyOn(api, "authSession").mockResolvedValue({ ...signedOut, google_start_url: "https://hub.example/api/v1/auth/google/start" });
+    const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+    try {
+      const google = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("Google"))!;
+      await act(async () => { google.click(); });
+      // The PKCE challenge is computed with WebCrypto before the browser opens.
+      await act(async () => { await vi.waitFor(() => expect(OpenExternalURL).toHaveBeenCalledTimes(1)); });
+      const opened = new URL(OpenExternalURL.mock.calls[0][0]);
+      expect(opened.host).toBe("hub.example");
+      expect(opened.searchParams.get("app_challenge")).toBeTruthy();
+    } finally {
+      await act(async () => { root.unmount(); });
+    }
+  });
+
+  it("says when the hosted server cannot be reached", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    await hosted();
+    vi.spyOn(api, "authSession").mockRejectedValue(new Error("unauthorized"));
+    const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+    try {
+      expect(container.textContent).not.toContain("console");
+      expect(container.textContent).toContain("Hosted AgentMux cannot be reached");
+    } finally {
+      await act(async () => { root.unmount(); });
+    }
+  });
+});
+
+describe("the desktop app's first start", () => {
+  afterEach(async () => {
+    delete (window as { go?: unknown }).go;
+    await loadDesktopHosting();
+  });
+
+  it("asks where AgentMux runs before anything else", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const SetHosting = vi.fn().mockResolvedValue({ mode: "hosted", hosted_url: "https://hub.example", local_running: false });
+    window.go = { main: { App: {
+      GetHosting: vi.fn().mockResolvedValue({ mode: "", hosted_url: "https://hub.example", local_running: false }),
+      SetHosting,
+    } } };
+    await loadDesktopHosting();
+    const { container, root } = await render(<HostingGate><p>console</p></HostingGate>);
+    try {
+      expect(container.textContent).toContain("Where should AgentMux run?");
+      expect(container.textContent).not.toContain("console");
+      const hostedOption = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("Hosted AgentMux"))!;
+      await act(async () => { hostedOption.click(); });
+      const go = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("Continue"))!;
+      await act(async () => { go.click(); });
+      expect(SetHosting).toHaveBeenCalledWith("hosted");
+      expect(container.textContent).toContain("console");
+    } finally {
+      await act(async () => { root.unmount(); });
+    }
+  });
 });

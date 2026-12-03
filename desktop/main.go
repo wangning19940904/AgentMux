@@ -21,6 +21,7 @@ import (
 	"embed"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -33,7 +34,9 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wangning19940904/AgentMux/config"
 	"github.com/wangning19940904/AgentMux/internal/consolelogin"
+	"github.com/wangning19940904/AgentMux/internal/desktophost"
 )
 
 //go:embed all:frontend/dist
@@ -95,6 +98,12 @@ type App struct {
 	databaseReady      atomic.Bool  // the desktop store connected; stale setup dialogs stop
 	apiProxy           *httputil.ReverseProxy
 	updateMu           sync.Mutex
+
+	log         *slog.Logger
+	localConfig *config.Config
+	// hostingMode is the desktophost.Mode in use; hosting holds the rest.
+	hostingMode atomic.Value
+	hosting     desktopHosting
 }
 
 func newApp() *App {
@@ -102,6 +111,7 @@ func newApp() *App {
 	app.apiTarget.Store(desktopAPITarget("127.0.0.1:8765"))
 	app.apiToken.Store("")
 	app.databaseSetupError.Store("")
+	app.hostingMode.Store(desktophost.ModeUnset)
 	app.apiProxy = &httputil.ReverseProxy{
 		Director: func(request *http.Request) {
 			target := app.apiTarget.Load().(*url.URL)
@@ -126,16 +136,8 @@ func newApp() *App {
 func (a *App) assetServerMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/api" || strings.HasPrefix(request.URL.Path, "/api/") {
-			// This middleware is the native trust boundary. Every request
-			// carries the desktop marker, so the daemon answers as the
-			// account this machine is signed in to (server/device_account.go).
-			request.Header.Set("X-AgentMux-Desktop", "1")
-			if isDesktopObservationSessionPath(request.URL.Path) {
-				if strings.TrimSpace(request.Header.Get("Origin")) == "" {
-					request.Header.Set("Origin", "wails://wails.localhost")
-				}
-			}
-			a.apiProxy.ServeHTTP(response, request)
+			// Local or hosted AgentMux, whichever this app uses (hosting.go).
+			a.serveHostingAPI(response, request)
 			return
 		}
 		next.ServeHTTP(response, request)
@@ -160,10 +162,19 @@ func (a *App) setAPIToken(token string) {
 
 // OpenLocalWebUI opens the in-process daemon's Web UI in the user's default
 // browser. The target follows the configured server address and is normalized
-// to loopback when the daemon listens on a wildcard interface.
+// to loopback when the daemon listens on a wildcard interface. In hosted mode
+// it opens the hosted server's Console.
 func (a *App) OpenLocalWebUI() error {
 	if a.ctx == nil {
 		return fmt.Errorf("desktop app is not ready")
+	}
+	if a.currentHostingMode() == desktophost.ModeHosted {
+		hosted := a.GetHosting().HostedURL
+		if hosted == "" {
+			return fmt.Errorf("hosted AgentMux is unavailable")
+		}
+		wailsruntime.BrowserOpenURL(a.ctx, hosted)
+		return nil
 	}
 	entryURL, err := a.localWebUIEntryURL(a.ctx)
 	if err != nil {

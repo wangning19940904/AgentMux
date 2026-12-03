@@ -788,3 +788,95 @@
   flex: none;
   white-space: nowrap;
 }
+
+/* Where AgentMux runs (DesktopHosting.tsx). */
+.hosting-options {
+  display: grid;
+  gap: 10px;
+}
+
+.hosting-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.hosting-option:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.hosting-option.selected {
+  border-color: var(--text);
+  box-shadow: 0 0 0 1px var(--text);
+}
+
+.hosting-option:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.hosting-option-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--text-soft);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.hosting-option-text {
+  display: grid;
+  gap: 3px;
+}
+
+.hosting-option-text strong {
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.hosting-option-text small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.hosting-later {
+  text-align: center;
+}
+
+.hosting-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.hosting-note > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hosting-note .sign-in-link {
+  font-size: 12px;
+}
+
+.sign-in-desktop .hosting-note button {
+  --wails-draggable: no-drag;
+}

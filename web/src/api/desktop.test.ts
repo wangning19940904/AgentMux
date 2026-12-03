@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkDesktopUpdate } from "./desktop";
+import {
+  checkDesktopUpdate,
+  desktopHostingStatus,
+  hostedServerName,
+  isHostedDesktop,
+  isLocalDesktop,
+  loadDesktopHosting,
+  setDesktopHosting,
+} from "./desktop";
 
 afterEach(() => {
   localStorage.clear();
@@ -77,5 +85,41 @@ describe("checkDesktopUpdate", () => {
     const fallback = await checkDesktopUpdate("0.1.14");
     expect(fallback.latest_version).toBe("0.2.0");
     expect(fallback.update_available).toBe(true);
+  });
+});
+
+describe("desktop hosting", () => {
+  afterEach(async () => {
+    delete (window as { go?: unknown }).go;
+    await loadDesktopHosting();
+  });
+
+  it("is nothing in a browser", async () => {
+    expect(await loadDesktopHosting()).toBeNull();
+    expect(isHostedDesktop()).toBe(false);
+    expect(desktopHostingStatus()).toBeNull();
+  });
+
+  it("reads the app's choice once and answers synchronously after", async () => {
+    const GetHosting = vi.fn().mockResolvedValue({ mode: "hosted", hosted_url: "https://hub.example", local_running: false });
+    const SetHosting = vi.fn().mockResolvedValue({ mode: "local", hosted_url: "https://hub.example", local_running: true });
+    window.go = { main: { App: { GetHosting, SetHosting } } };
+
+    await loadDesktopHosting();
+    expect(isHostedDesktop()).toBe(true);
+    expect(isLocalDesktop()).toBe(false);
+    expect(hostedServerName()).toBe("hub.example");
+
+    await setDesktopHosting("local");
+    expect(SetHosting).toHaveBeenCalledWith("local");
+    expect(isHostedDesktop()).toBe(false);
+    expect(GetHosting).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats an app from before hosting modes as local", async () => {
+    window.go = { main: { App: { GetHosting: vi.fn().mockRejectedValue(new Error("no such method")) } } };
+    const status = await loadDesktopHosting();
+    expect(status?.mode).toBe("local");
+    expect(isHostedDesktop()).toBe(false);
   });
 });

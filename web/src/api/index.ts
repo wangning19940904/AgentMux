@@ -514,6 +514,11 @@ export const api = {
     postChecked<{ account: AccountIdentity; status: "pending" }>("/api/v1/auth/device/register", payload, { local: true }),
   deviceForgotPassword: (login: string) =>
     postChecked<{ ok: boolean; message: string }>("/api/v1/auth/device/password/forgot", { login }, { local: true }),
+  // googleExchange collects a Google sign-in an app started in the system
+  // browser (the desktop app in hosted mode); it answers 202 until the
+  // browser part is done.
+  googleExchange: (verifier: string) =>
+    postChecked<{ account: AccountIdentity }>("/api/v1/auth/google/exchange", { verifier }, { local: true }),
   // deviceGoogleExchange collects the Google sign-in the desktop app started
   // in the system browser; it answers 202 until the browser part is done.
   deviceGoogleExchange: (verifier: string) =>

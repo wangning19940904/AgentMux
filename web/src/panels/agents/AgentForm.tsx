@@ -4,6 +4,7 @@ import {
   activeMachineScope,
   api,
   isDesktopApp,
+  isHostedDesktop,
   openExternalURL,
   type AgentInstance,
   type AgentSession,
@@ -368,7 +369,9 @@ export function AgentForm({
   async function selectWorkDir() {
     setDirectoryNotice("");
     const targetID = draft.target_id || activeMachineScope();
-    if (targetID !== "local" || !isDesktopApp()) {
+    // The native picker sees this Mac, which is "local" only when AgentMux
+    // runs here.
+    if (targetID !== "local" || !isDesktopApp() || isHostedDesktop()) {
       setRemoteDirectoryPickerOpen(true);
       return;
     }
