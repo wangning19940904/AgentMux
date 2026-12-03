@@ -138,7 +138,7 @@ func (e *Engine) streamTurnMessage(ctx context.Context, mr StreamMessageReplier,
 	if speech != nil {
 		defer func() { _ = speech.Close(ctx) }()
 	}
-	e.driveReplyStream(ctx, sess, stream, speech, events, data)
+	e.driveReplyStream(ctx, sess, plainReplyStream{stream}, speech, events, data)
 }
 
 // streamTurnCard drives a single turn onto a StreamReplier, rendering the whole
@@ -215,6 +215,8 @@ func (e *Engine) beginSpeechReply(ctx context.Context, renderer any, msg *Messag
 	return speech
 }
 
+type plainReplyStream struct{ ReplyStream }
+
 func (e *Engine) driveReplyStream(ctx context.Context, sess AgentSession, stream ReplyStream, speech SpeechReply, events <-chan *Event, data map[string]string) {
 	var answer, completedAnswer, thinking, rendered string
 	var failed bool
@@ -227,7 +229,8 @@ func (e *Engine) driveReplyStream(ctx context.Context, sess AgentSession, stream
 		}
 		modelRetrying = false
 	}
-	var tools toolProgress
+	_, plain := stream.(plainReplyStream)
+	tools := toolProgress{plain: plain}
 	for ev := range events {
 		e.updateRemoteTaskFromEvent(data, ev)
 		switch ev.Type {

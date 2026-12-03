@@ -1686,15 +1686,15 @@ func TestFeishuLikeChannelReplyScopeFiltersMessages(t *testing.T) {
 
 	plat.push(&Message{ID: "m1", ChatID: "chat-1", ChatType: "group", Text: "group", Platform: "fake"})
 	time.Sleep(150 * time.Millisecond)
-	if got := currentMessageDoneCalls(plat); got != 0 {
+	if got := currentReplyDoneCalls(plat); got != 0 {
 		t.Fatalf("group without mention replies = %d, want 0", got)
 	}
 
 	plat.push(&Message{ID: "m2", ChatID: "chat-2", ChatType: "p2p", Text: "dm", Platform: "fake"})
-	waitFor(t, "dm accepted", func() bool { return currentMessageDoneCalls(plat) == 1 })
+	waitFor(t, "dm accepted", func() bool { return currentReplyDoneCalls(plat) == 1 })
 
 	plat.push(&Message{ID: "m3", ChatID: "chat-3", ChatType: "topic_group", Text: "topic", MentionedBot: true, Platform: "fake"})
-	waitFor(t, "topic mention accepted", func() bool { return currentMessageDoneCalls(plat) == 2 })
+	waitFor(t, "topic mention accepted", func() bool { return currentReplyDoneCalls(plat) == 2 })
 
 	eng.DetachChannel("c1")
 
@@ -1709,7 +1709,7 @@ func TestFeishuLikeChannelReplyScopeFiltersMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	platAll.push(&Message{ID: "m4", ChatID: "chat-4", ChatType: "group", Text: "all", Platform: "fake"})
-	waitFor(t, "all scope accepted", func() bool { return currentMessageDoneCalls(platAll) == 1 })
+	waitFor(t, "all scope accepted", func() bool { return currentReplyDoneCalls(platAll) == 1 })
 	eng.DetachChannel("c2")
 
 	platMentions := newStreamingPlatform("fake")
@@ -1724,11 +1724,11 @@ func TestFeishuLikeChannelReplyScopeFiltersMessages(t *testing.T) {
 	}
 	platMentions.push(&Message{ID: "m5", ChatID: "chat-5", ChatType: "p2p", Text: "dm", Platform: "fake"})
 	time.Sleep(150 * time.Millisecond)
-	if got := currentMessageDoneCalls(platMentions); got != 0 {
+	if got := currentReplyDoneCalls(platMentions); got != 0 {
 		t.Fatalf("mentions_only dm replies = %d, want 0", got)
 	}
 	platMentions.push(&Message{ID: "m6", ChatID: "chat-6", ChatType: "group", Text: "mention", MentionedBot: true, Platform: "fake"})
-	waitFor(t, "mentions_only accepted", func() bool { return currentMessageDoneCalls(platMentions) == 1 })
+	waitFor(t, "mentions_only accepted", func() bool { return currentReplyDoneCalls(platMentions) == 1 })
 }
 
 func TestFeishuLikeChannelAckReactionLifecycle(t *testing.T) {
@@ -1799,12 +1799,12 @@ func TestFeishuLikeChannelAckReactionErrorDoesNotBlockReply(t *testing.T) {
 	}
 
 	plat.push(&Message{ID: "m1", ChatID: "chat-1", ChatType: "group", Text: "hello", Platform: "fake"})
-	waitFor(t, "reply despite reaction error", func() bool { return currentMessageDoneCalls(plat) == 1 })
+	waitFor(t, "reply despite reaction error", func() bool { return currentReplyDoneCalls(plat) == 1 })
 
 	plat.mu.Lock()
 	added := len(plat.addedReactions)
 	deleted := len(plat.deletedReactions)
-	messageDoneText := plat.messageDoneText
+	messageDoneText := plat.cardDoneText
 	plat.mu.Unlock()
 	if added != 0 || deleted != 0 {
 		t.Fatalf("reaction lifecycle = added %d deleted %d, want no stored reaction", added, deleted)
@@ -1814,10 +1814,10 @@ func TestFeishuLikeChannelAckReactionErrorDoesNotBlockReply(t *testing.T) {
 	}
 }
 
-func currentMessageDoneCalls(p *streamingPlatform) int {
+func currentReplyDoneCalls(p *streamingPlatform) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.messageDoneCalls
+	return p.messageDoneCalls + p.cardDoneCalls
 }
 
 func TestExecuteTriggerPushesToChannel(t *testing.T) {

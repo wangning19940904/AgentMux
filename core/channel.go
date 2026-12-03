@@ -123,7 +123,7 @@ func SupportsRichChannelFeatures(platformType string) bool {
 }
 
 func DefaultReplyModeFor(platformType string) string {
-	if platformType == "slack" {
+	if SupportsRichChannelFeatures(platformType) {
 		return ReplyModeStreamCard
 	}
 	return ReplyModeStreamMessage

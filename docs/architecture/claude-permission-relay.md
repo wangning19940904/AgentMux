@@ -164,22 +164,18 @@ Questions can be declined as well.
   `--dangerously-skip-permissions`). AgentMux never answers in place of a
   person; only the guard or the engine's decline-when-unroutable answer for
   one.
-- **Session interface:** the relay session is a `core.InteractionResolver`
-  (cards, Console, guards and the decline fallback can answer it). It is
-  deliberately not a `core.InteractiveAgentSession`, so queue cards offer no
-  steer control it could not honour.
-- **Stopping:** channel `/stop`, Console stop and the turn timeout cancel the
-  turn's context, which kills the `claude` process tree, as with the
-  one-shot transport. For an `InteractiveAgentSession` core sends `Interrupt`
-  first, but cancels the context right after, so a graceful interrupt would
-  rarely finish anyway. Pending requests die with the process, and a later
-  `ResolveInteraction` for them fails. Claude's own interrupt is reached only
-  through the `cancel` decision.
+- **Steering:** with the relay enabled, Claude Code 2.1.334+ accepts queue-card
+  follow-ups as UUID-tagged `priority: next` inputs on the current process.
+  This preserves in-flight tools. Claude can answer the original input first;
+  the relay keeps stdin open for the correlated follow-up result. Without a
+  native acknowledgement the queue reports uncertain delivery rather than
+  resending. Older clients retain approval-only sessions.
+- **Stopping:** the interactive relay sends a native interrupt; the engine
+  also cancels the turn context, as for other channel sessions.
 - **Other control requests from Claude** (`hook_callback`, `mcp_message`, …)
   get an error `control_response` straight away. AgentMux registers neither
   hooks nor SDK MCP servers.
-- **Steering:** not offered. A user message written mid-turn would start a
-  second Claude turn after the current one instead of joining it.
+
 
 ## Settling rows when a task ends (core, shared with Codex)
 

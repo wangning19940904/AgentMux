@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/wangning19940904/AgentMux/core"
 )
 
@@ -25,13 +26,7 @@ import (
 // Claude, and every request it forwards waits for a person, the guard, or the
 // engine's decline when nobody can be asked.
 //
-// It is a core.InteractionResolver, deliberately not an
-// InteractiveAgentSession: it cannot steer, because a message written
-// mid-turn would start a second Claude turn after this one. AgentMux stops a
-// turn by cancelling its context, which kills the claude process tree as with
-// the one-shot transport; pending requests die with it and endTurn drops
-// them. Claude's own interrupt is reached only through the "cancel" decision
-// (deny with interrupt).
+// Newer clients also correlate priority user inputs with native results.
 type relaySession struct {
 	*session
 
@@ -43,6 +38,9 @@ type relaySession struct {
 	active      bool
 	interrupted bool
 	seq         int
+	finishing   bool
+	steers      map[string]chan error
+	turnDone    chan struct{}
 	pending     map[string]*claudePendingRequest // by interaction id
 	// Rules and directories a person allowed "for this session". Claude keeps
 	// session-scoped grants only for the life of one process, so later turns
@@ -115,6 +113,9 @@ func (r *relaySession) Send(ctx context.Context, text string) (<-chan *core.Even
 	r.stdin = stdin
 	r.turnID = fmt.Sprintf("%s-turn-%d", r.id, r.seq)
 	r.active = true
+	r.finishing = false
+	r.steers = make(map[string]chan error)
+	r.turnDone = make(chan struct{})
 	r.interrupted = false
 	r.pending = map[string]*claudePendingRequest{}
 	r.turnMu.Unlock()
@@ -149,12 +150,19 @@ func (r *relaySession) pump(stdout io.Reader, requestedModel string, emit func(*
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
 	m := &streamMapper{requestedModel: requestedModel}
+	var previous string
 	for sc.Scan() {
 		line := sc.Bytes()
 		var envelope struct {
-			Type      string          `json:"type"`
-			RequestID string          `json:"request_id"`
-			Request   json.RawMessage `json:"request"`
+			Type           string          `json:"type"`
+			RequestID      string          `json:"request_id"`
+			State          string          `json:"state"`
+			CommandID      string          `json:"command_uuid"`
+			PromptID       string          `json:"user_message_uuid"`
+			PromptIDs      []string        `json:"user_message_uuids"`
+			TerminalReason string          `json:"terminal_reason"`
+			Subtype        string          `json:"subtype"`
+			Request        json.RawMessage `json:"request"`
 		}
 		if json.Unmarshal(line, &envelope) != nil {
 			continue
@@ -177,13 +185,51 @@ func (r *relaySession) pump(stdout io.Reader, requestedModel string, emit func(*
 			r.resumeID = sid
 			r.mu.Unlock()
 		}
+		if envelope.Type == "command_lifecycle" {
+			if r.steerLifecycle(envelope.CommandID, envelope.State, previous != "") {
+				emit(&core.Event{Type: core.EventFinal, Final: true, Text: strings.TrimSuffix(previous, "\n\n")})
+				r.closeStdin()
+				return true
+			}
+			continue
+		}
+		more := false
+		if envelope.Type == "result" {
+			ids := append(envelope.PromptIDs, envelope.PromptID)
+			r.turnMu.Lock()
+			aborted := envelope.TerminalReason == "aborted_streaming" || envelope.TerminalReason == "aborted_tools"
+			if !aborted {
+				for _, id := range ids {
+					if ack, ok := r.steers[id]; ok {
+						if ack != nil {
+							close(ack)
+						}
+						delete(r.steers, id)
+					}
+				}
+			}
+			more = len(r.steers) > 0 && (aborted || (envelope.Subtype == "success" && (len(envelope.PromptIDs) > 0 || envelope.PromptID != "")))
+			r.finishing = !more
+			r.turnMu.Unlock()
+		}
 		for _, ev := range m.map_(line) {
 			if ev != nil {
+				if ev.Type == core.EventOutput || ev.Type == core.EventFinal {
+					ev.Text = previous + ev.Text
+					if more {
+						ev.Type = core.EventOutput
+						ev.Final = false
+						if ev.Text != "" {
+							previous = ev.Text + "\n\n"
+						}
+						m.buf = ""
+					}
+				}
 				emit(ev)
 			}
 		}
-		if envelope.Type == "result" {
-			// One prompt per process: closing stdin lets Claude exit.
+		if envelope.Type == "result" && !more {
+			// The input and all correlated follow-ups have settled.
 			r.closeStdin()
 			return true
 		}
@@ -191,6 +237,91 @@ func (r *relaySession) pump(stdout io.Reader, requestedModel string, emit func(*
 	return false
 }
 
+// The relay accepts a priority follow-up at Claude's next input boundary.
+type steerableRelay struct{ *relaySession }
+
+var _ core.InteractiveAgentSession = (*steerableRelay)(nil)
+
+func (r *steerableRelay) ActiveTurnID() string {
+	r.turnMu.Lock()
+	defer r.turnMu.Unlock()
+	return r.turnID
+}
+func (r *steerableRelay) Interrupt(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return r.writeJSON(map[string]any{"type": "control_request", "request_id": uuid.NewString(), "request": map[string]string{"subtype": "interrupt"}})
+}
+
+// A queued frame confirms receipt only. A started frame confirms Claude
+// picked up the follow-up; refusals are safe for the engine to keep queued.
+func (r *relaySession) steerLifecycle(id, state string, heldResult bool) bool {
+	r.turnMu.Lock()
+	defer r.turnMu.Unlock()
+	ack, ok := r.steers[id]
+	if !ok {
+		return false
+	}
+	switch state {
+	case "started":
+		if ack != nil {
+			close(ack)
+			r.steers[id] = nil
+		}
+	case "refused", "discarded", "cancelled":
+		if ack != nil {
+			ack <- &core.SteerRejectedError{Reason: "Claude follow-up " + state}
+			close(ack)
+		}
+		delete(r.steers, id)
+		if heldResult && len(r.steers) == 0 {
+			r.finishing = true
+			return true
+		}
+	}
+	return false
+}
+
+func (r *steerableRelay) Steer(ctx context.Context, text string) error {
+	r.turnMu.Lock()
+	if !r.active || r.finishing || r.stdin == nil || ctx.Err() != nil {
+		r.turnMu.Unlock()
+		return &core.SteerRejectedError{Reason: "Claude turn is no longer accepting input"}
+	}
+	id := uuid.NewString()
+	ack := make(chan error, 1)
+	done := r.turnDone
+	stdin := r.stdin
+	r.steers[id] = ack
+	r.turnMu.Unlock()
+	data, err := json.Marshal(map[string]any{"type": "user", "session_id": "", "parent_tool_use_id": nil, "uuid": id, "priority": "next", "message": map[string]string{"role": "user", "content": text}})
+	if err != nil {
+		return err
+	}
+	r.writeMu.Lock()
+	_, err = stdin.Write(append(data, '\n'))
+	r.writeMu.Unlock()
+	if err != nil {
+		r.turnMu.Lock()
+		delete(r.steers, id)
+		r.turnMu.Unlock()
+		return err
+	}
+	select {
+	case err := <-ack:
+		return err
+	case <-done:
+		select {
+		case err := <-ack:
+			return err
+		default:
+			return fmt.Errorf("Claude ended before confirming the follow-up")
+		}
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 func (r *relaySession) writeTurnStart(text string) error {
 	if err := r.writeJSON(map[string]any{
 		"type": "control_request", "request_id": r.id + "-init",
@@ -199,7 +330,7 @@ func (r *relaySession) writeTurnStart(text string) error {
 		return err
 	}
 	return r.writeJSON(map[string]any{
-		"type": "user", "session_id": "", "parent_tool_use_id": nil,
+		"type": "user", "uuid": uuid.NewString(), "session_id": "", "parent_tool_use_id": nil,
 		"message": map[string]any{
 			"role":    "user",
 			"content": []map[string]string{{"type": "text", "text": text}},
@@ -242,6 +373,10 @@ func (r *relaySession) closeStdin() {
 func (r *relaySession) endTurn() {
 	r.closeStdin()
 	r.turnMu.Lock()
+	if r.turnDone != nil {
+		close(r.turnDone)
+		r.turnDone = nil
+	}
 	r.active = false
 	r.turnID = ""
 	r.pending = map[string]*claudePendingRequest{}
