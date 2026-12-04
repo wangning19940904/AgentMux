@@ -773,6 +773,26 @@
   flex: none;
 }
 
+/* The desktop app's Google sign-in signed this browser in as well. */
+.auth-app-return-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  background: var(--fill-2, var(--bg-subtle));
+  border-radius: 7px;
+}
+
+.auth-app-return-open:hover {
+  background: var(--fill-3, var(--border));
+}
+
 /* An address and the button that mails its sign-up code, side by side. */
 .sign-in-code-row {
   display: flex;

@@ -13,6 +13,13 @@
   "info": {
     "productName": "AgentMux",
     "productVersion": "0.1.0",
-    "comments": "One control plane for chat-driven coding agents"
+    "comments": "One control plane for chat-driven coding agents",
+    "protocols": [
+      {
+        "scheme": "agentmux",
+        "description": "AgentMux",
+        "role": "Viewer"
+      }
+    ]
   }
 }

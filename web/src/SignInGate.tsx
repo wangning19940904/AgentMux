@@ -1,5 +1,5 @@
 import {
-  AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Clock, Eye, EyeOff, HardDrive, Info, KeyRound, Laptop,
+  AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Clock, ExternalLink, Eye, EyeOff, HardDrive, Info, KeyRound, Laptop,
   Loader2, LogIn, Mail, Network, RefreshCw, ShieldCheck, Unlink, UserPlus, UserRound, UsersRound, X,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
@@ -156,8 +156,40 @@ export function SignInGate({ children, language = "en", onLanguageChange }: {
   return (
     <>
       {flash && <AuthFlash flash={flash} onClose={() => setFlash(null)} />}
+      {links.google === "app" && <BackToAppNotice />}
       <Fragment key={generation}>{children}</Fragment>
     </>
+  );
+}
+
+// The Mac app answers this link by coming to the front (desktop/main.go).
+export const DESKTOP_APP_LINK = "agentmux://auth/google?status=ok";
+// Following an app link leaves the page where it is; tests stand in for it.
+export const appLink = { open: (link: string) => window.location.assign(link) };
+
+// BackToAppNotice greets a browser that a Google sign-in started in the
+// desktop app has just signed in: the app is signed in as well. It tries once
+// to switch to the app; browsers may only follow an app link after a click,
+// so the button stays for that.
+function BackToAppNotice() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => appLink.open(DESKTOP_APP_LINK), 700);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!open) return null;
+  return (
+    <div className="auth-flash auth-app-return" role="status">
+      <CheckCircle2 size={15} aria-hidden="true" />
+      <span>{t("auth.appSignedInToo")}</span>
+      <a className="auth-app-return-open" href={DESKTOP_APP_LINK}>
+        <ExternalLink size={13} aria-hidden="true" /> {t("auth.openDesktopApp")}
+      </a>
+      <button type="button" className="sign-in-forget" aria-label={t("auth.dismiss")} title={t("auth.dismiss")} onClick={() => setOpen(false)}>
+        <X size={13} />
+      </button>
+    </div>
   );
 }
 
@@ -464,6 +496,8 @@ export function SignInScreen({
       const { verifier, challenge } = await newPKCE();
       const url = new URL(googleStartURL);
       url.searchParams.set("app_challenge", challenge);
+      // The browser that finishes it signs in too and offers the way back.
+      url.searchParams.set("app_return", "desktop");
       await openExternalURL(url.toString());
       setGoogleVerifier(verifier);
       goTo("google");

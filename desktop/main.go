@@ -53,7 +53,7 @@ func main() {
 		Width:             1100,
 		Height:            720,
 		HideWindowOnClose: true,
-		Mac:               agentMuxMacOptions(),
+		Mac:               agentMuxMacOptions(app.showWindow),
 		AssetServer: &assetserver.Options{
 			Assets:     assets,
 			Middleware: app.assetServerMiddleware,
@@ -64,11 +64,7 @@ func main() {
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "com.agentmux.desktop",
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
-				if app.ctx == nil {
-					return
-				}
-				wailsruntime.WindowShow(app.ctx)
-				wailsruntime.WindowUnminimise(app.ctx)
+				app.showWindow()
 			},
 		},
 	})
@@ -77,8 +73,30 @@ func main() {
 	}
 }
 
-func agentMuxMacOptions() *mac.Options {
-	return &mac.Options{TitleBar: mac.TitleBarHiddenInset()}
+// agentMuxMacOptions sets the window's title bar and what an agentmux:// link
+// does (wails.json registers the scheme). The only such link today ends a
+// Google sign-in the app started in the browser: the browser's last page
+// opens it so the person lands back in the app, which then finishes the
+// sign-in by itself, so the link only has to bring the window forward.
+func agentMuxMacOptions(show func()) *mac.Options {
+	return &mac.Options{
+		TitleBar: mac.TitleBarHiddenInset(),
+		OnUrlOpen: func(link string) {
+			if strings.HasPrefix(strings.ToLower(link), "agentmux:") && show != nil {
+				show()
+			}
+		},
+	}
+}
+
+// showWindow brings the window back: from a second launch, or from an
+// agentmux:// link.
+func (a *App) showWindow() {
+	if a.ctx == nil {
+		return
+	}
+	wailsruntime.WindowShow(a.ctx)
+	wailsruntime.WindowUnminimise(a.ctx)
 }
 
 // App holds desktop lifecycle state. The daemon runs in-process so the WebView

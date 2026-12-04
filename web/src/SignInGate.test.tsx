@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, APIError, loadDesktopHosting, type AuthSession } from "./api";
 import { HostingGate } from "./DesktopHosting";
 import { I18nProvider } from "./i18n";
-import { SignInGate } from "./SignInGate";
+import { appLink, DESKTOP_APP_LINK, SignInGate } from "./SignInGate";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -446,6 +446,30 @@ it("says why a Google sign-in did not finish", async () => {
   }
 });
 
+it("opens the Console in a browser the desktop app's Google sign-in signed in, and switches to the app", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  window.history.replaceState(null, "", "/?google=app");
+  const open = vi.spyOn(appLink, "open").mockImplementation(() => undefined);
+  vi.spyOn(api, "authSession").mockResolvedValue({
+    ...signedOut, sign_in_required: false, authenticated: true, account: { id: "acct_1", login: "ning", role: "member" },
+  });
+  const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+  try {
+    expect(container.textContent).toContain("console");
+    expect(container.textContent).toContain("The AgentMux app is signed in, and so is this browser");
+    expect(window.location.search).toBe("");
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(open).toHaveBeenCalledWith(DESKTOP_APP_LINK);
+    const link = Array.from(container.querySelectorAll("a")).find((anchor) => anchor.textContent?.includes("Open the AgentMux app"));
+    expect(link?.getAttribute("href")).toBe(DESKTOP_APP_LINK);
+  } finally {
+    vi.useRealTimers();
+    await act(async () => { root.unmount(); });
+    window.history.replaceState(null, "", "/");
+  }
+});
+
 it("mails a sign-up code and sends it with the registration", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(api, "authSession").mockResolvedValue({ ...signedOut, password_reset: true });
@@ -533,6 +557,7 @@ describe("the desktop app in hosted mode", () => {
       const opened = new URL(OpenExternalURL.mock.calls[0][0]);
       expect(opened.host).toBe("hub.example");
       expect(opened.searchParams.get("app_challenge")).toBeTruthy();
+      expect(opened.searchParams.get("app_return")).toBe("desktop");
     } finally {
       await act(async () => { root.unmount(); });
     }
