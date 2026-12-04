@@ -3,14 +3,38 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { DesktopUpdateBanner } from "./components/DesktopUpdateBanner";
+import { Info, Settings, SlidersHorizontal } from "lucide-react";
+import { SidebarGroup } from "./components/SidebarGroup";
 import {
   checkAppUpdate,
   resetAppUpdateStateForTest,
   startAutoAppUpdateChecks,
+  useAppUpdateAvailable,
 } from "./desktopUpdate";
 import { I18nProvider } from "./i18n";
 import { AboutSettings } from "./panels/AboutSettings";
+
+// SettingsNav mirrors how App passes the update dot to the Settings group.
+function SettingsNav({ expanded }: { expanded: boolean }) {
+  const updateAvailable = useAppUpdateAvailable();
+  return (
+    <SidebarGroup
+      id="settings"
+      label="Settings"
+      icon={Settings}
+      items={[
+        { id: "general", label: "General", icon: SlidersHorizontal },
+        { id: "about", label: "About", icon: Info },
+      ]}
+      current=""
+      expanded={expanded}
+      disabled={false}
+      onToggle={() => {}}
+      onSelect={() => {}}
+      badges={updateAvailable ? { about: "Update available" } : undefined}
+    />
+  );
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -21,8 +45,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("startup auto update checks and banner", () => {
-  it("checks automatically after startup delay and shows the update banner alongside AboutSettings", async () => {
+describe("startup auto update checks", () => {
+  it("checks automatically after startup delay and offers the update only in AboutSettings", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const nativeCheck = vi.fn().mockResolvedValue({
@@ -65,22 +89,24 @@ describe("startup auto update checks and banner", () => {
       await act(async () => {
         root.render(
           <I18nProvider language="en">
-            <DesktopUpdateBanner />
+            <SettingsNav expanded />
             <AboutSettings />
           </I18nProvider>,
         );
       });
-      expect(container.querySelector(".connection-banner.update")).toBeNull();
+      expect(container.querySelector(".nav-badge-dot")).toBeNull();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(120);
       });
       expect(nativeCheck).toHaveBeenCalledTimes(1);
-      const banner = container.querySelector(".connection-banner.update");
-      expect(banner?.textContent).toContain("AgentMux v0.2.0 is available");
-      expect(container.textContent).toContain("Update now");
+      expect(container.querySelector(".connection-banner")).toBeNull();
+      const about = container.querySelector<HTMLButtonElement>('button[title^="About"]');
+      expect(about?.querySelector(".nav-badge-dot")).not.toBeNull();
+      expect(about?.getAttribute("aria-label")).toBe("About · Update available");
+      expect(container.textContent).toContain("AgentMux v0.2.0 is available");
 
-      const updateButton = banner?.querySelector<HTMLButtonElement>("button.action");
+      const updateButton = container.querySelector<HTMLButtonElement>("button.software-update-action");
       expect(updateButton).not.toBeNull();
       await act(async () => {
         updateButton!.click();
@@ -92,7 +118,7 @@ describe("startup auto update checks and banner", () => {
     }
   });
 
-  it("suppresses errors during silent startup checks and remembers dismissed versions", async () => {
+  it("suppresses errors during silent startup checks and marks the collapsed Settings group", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const nativeCheck = vi.fn()
       .mockRejectedValueOnce(new Error("offline"))
@@ -112,25 +138,19 @@ describe("startup auto update checks and banner", () => {
       await act(async () => {
         root.render(
           <I18nProvider language="en">
-            <DesktopUpdateBanner />
+            <SettingsNav expanded={false} />
           </I18nProvider>,
         );
       });
-      expect(container.querySelector(".connection-banner.update")).toBeNull();
+      expect(container.querySelector(".nav-badge-dot")).toBeNull();
 
       await act(async () => {
         await checkAppUpdate("0.1.14", { force: true });
       });
-      const banner = container.querySelector(".connection-banner.update");
-      expect(banner?.textContent).toContain("v0.2.0");
-
-      const closeButton = Array.from(banner!.querySelectorAll("button")).find((button) => button.textContent === "Close");
-      expect(closeButton).toBeDefined();
-      await act(async () => {
-        closeButton!.click();
-      });
-      expect(container.querySelector(".connection-banner.update")).toBeNull();
-      expect(localStorage.getItem("agentmux:dismissed-update-version")).toBe("0.2.0");
+      const group = container.querySelector<HTMLButtonElement>(".sidebar-group-button");
+      expect(group?.querySelector(".nav-badge-dot")).not.toBeNull();
+      expect(group?.getAttribute("aria-label")).toBe("Settings · Update available");
+      expect(container.querySelector(".connection-banner")).toBeNull();
     } finally {
       act(() => root.unmount());
     }

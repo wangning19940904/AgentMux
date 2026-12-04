@@ -9,7 +9,6 @@ import {
 
 export const STARTUP_UPDATE_CHECK_DELAY_MS = 3_000;
 export const AUTO_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
-const DISMISSED_UPDATE_VERSION_KEY = "agentmux:dismissed-update-version";
 
 export type AppUpdatePhase = "idle" | "checking" | "installing" | "error";
 
@@ -17,27 +16,6 @@ export interface AppUpdateState {
   status: DesktopUpdateStatus | null;
   phase: AppUpdatePhase;
   error: string;
-  dismissedVersion: string;
-}
-
-function readDismissedVersion(): string {
-  try {
-    return (localStorage.getItem(DISMISSED_UPDATE_VERSION_KEY) ?? "").replace(/^v/, "").trim();
-  } catch {
-    return "";
-  }
-}
-
-function writeDismissedVersion(version: string): void {
-  try {
-    if (version) {
-      localStorage.setItem(DISMISSED_UPDATE_VERSION_KEY, version);
-    } else {
-      localStorage.removeItem(DISMISSED_UPDATE_VERSION_KEY);
-    }
-  } catch {
-    // Ignore storage errors in restricted environments.
-  }
 }
 
 const listeners = new Set<() => void>();
@@ -45,7 +23,6 @@ let state: AppUpdateState = {
   status: null,
   phase: "idle",
   error: "",
-  dismissedVersion: readDismissedVersion(),
 };
 let lastCheckedAt = 0;
 let inFlightCheck: Promise<DesktopUpdateStatus | null> | null = null;
@@ -68,10 +45,12 @@ export function useAppUpdate(): AppUpdateState {
   return useSyncExternalStore(subscribeAppUpdate, getAppUpdateState, getAppUpdateState);
 }
 
-export function dismissAppUpdate(version: string): void {
-  const normalized = version.replace(/^v/, "").trim();
-  writeDismissedVersion(normalized);
-  setState({ ...state, dismissedVersion: normalized });
+// useAppUpdateAvailable is whether a newer release is known. The sidebar
+// shows it as a small dot on Settings > About; the release itself is offered
+// only there, never as a banner over every page.
+export function useAppUpdateAvailable(): boolean {
+  const { status } = useAppUpdate();
+  return Boolean(status?.update_available && status.latest_version?.trim());
 }
 
 export async function checkAppUpdate(
@@ -212,7 +191,6 @@ export function resetAppUpdateStateForTest(): void {
     status: null,
     phase: "idle",
     error: "",
-    dismissedVersion: readDismissedVersion(),
   };
   listeners.forEach((listener) => listener());
 }

@@ -19,11 +19,16 @@ HOOK_BINARY := agentmux-hook
 HOOK_CMD    := ./cmd/agentmux-hook
 DIST        := dist
 REMOTE_ASSETS := desktop/build/remote-assets
-# Local builds are dev builds of the next patch release, numbered by the date
-# and commit count of HEAD (0.1.1-dev.YYYYMMDD.N), so every machine reports
-# which build it runs and the Console can tell an older one from a newer one.
-# Tagged releases pass their own VERSION through GoReleaser.
-BASE_VERSION := 0.1.1
+# Local builds are dev builds of the patch release after the newest vX.Y.Z tag,
+# numbered by the date and commit count of HEAD (0.1.15-dev.YYYYMMDD.N after
+# v0.1.14), so every machine reports which build it runs, the Console can tell
+# an older one from a newer one, and the desktop updater never offers a
+# published release older than the build. Tagged releases pass their own
+# VERSION through GoReleaser. FALLBACK_BASE_VERSION is used only where no tag
+# is reachable (a shallow clone); keep it at or above the newest release.
+FALLBACK_BASE_VERSION := 0.1.15
+LATEST_TAG   := $(shell git tag --list 'v[0-9]*' --sort=-v:refname 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | head -n 1)
+BASE_VERSION := $(or $(shell echo '$(LATEST_TAG)' | awk -F. '/^v[0-9]+\.[0-9]+\.[0-9]+$$/ { sub(/^v/, "", $$1); printf "%d.%d.%d", $$1, $$2, $$3 + 1 }'),$(FALLBACK_BASE_VERSION))
 ifeq ($(origin VERSION),undefined)
 BUILD_DATE  := $(shell TZ=UTC git log -1 --date=format-local:%Y%m%d --format=%cd 2>/dev/null)
 BUILD_COUNT := $(shell git rev-list --count HEAD 2>/dev/null)

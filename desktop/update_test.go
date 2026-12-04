@@ -44,6 +44,12 @@ func TestVersionLessHandlesDevelopmentSuffixes(t *testing.T) {
 		{"v0.1.3", "v0.1.4", true},
 		{"0.2.0", "0.1.9", false},
 		{"development", "0.1.0", true},
+		// Local builds are dev builds of the release after the newest tag.
+		{"0.1.15-dev.20261203.483", "0.1.14", false},
+		{"0.1.15-dev.20261203.483", "v0.1.15", true},
+		{"0.1.15-dev.20261203.483", "0.1.16", true},
+		// The old fixed 0.1.1 base made every local build look outdated.
+		{"0.1.1-dev.20261203.483", "0.1.14", true},
 	}
 	for _, test := range tests {
 		if got := versionLess(test.current, test.latest); got != test.want {

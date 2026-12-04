@@ -341,7 +341,15 @@ func versionLess(current, latest string) bool {
 			return currentParts[index] < latestParts[index]
 		}
 	}
-	return false
+	// Local builds are X.Y.Z-dev.DATE.N builds made before release X.Y.Z, so
+	// the release supersedes them. A git-describe suffix (X.Y.Z-N-gSHA) marks a
+	// build after X.Y.Z and stays current.
+	return isDevBuildVersion(current) && !isDevBuildVersion(latest)
+}
+
+func isDevBuildVersion(value string) bool {
+	_, suffix, found := strings.Cut(strings.TrimSpace(value), "-")
+	return found && strings.HasPrefix(suffix, "dev.")
 }
 
 func installDesktopRelease(ctx context.Context, client *http.Client, release desktopRelease) error {
