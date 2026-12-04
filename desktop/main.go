@@ -90,11 +90,14 @@ func agentMuxMacOptions(show func()) *mac.Options {
 }
 
 // showWindow brings the window back: from a second launch, or from an
-// agentmux:// link.
+// agentmux:// link. Closing the window hides the whole application, which
+// showing the window alone does not undo, so the application is unhidden and
+// activated first.
 func (a *App) showWindow() {
 	if a.ctx == nil {
 		return
 	}
+	wailsruntime.Show(a.ctx)
 	wailsruntime.WindowShow(a.ctx)
 	wailsruntime.WindowUnminimise(a.ctx)
 }
