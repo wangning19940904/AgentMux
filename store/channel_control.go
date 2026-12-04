@@ -38,10 +38,10 @@ func (s *Store) CreateChannelTask(ctx context.Context, task core.ChannelTask) er
 func (s *Store) UpdateChannelTask(ctx context.Context, task core.ChannelTask) error {
 	task.UpdatedAt = time.Now().UTC()
 	_, err := s.writer.ExecContext(ctx, `UPDATE channel_tasks SET
-		conversation_id=?,controller_id=?,native_thread_id=?,turn_id=?,status=?,error=?,prompt=?,
+		conversation_id=?,conversation_key=?,controller_id=?,native_thread_id=?,turn_id=?,status=?,error=?,prompt=?,
 		delivery_key=?,delivery_status=?,delivery_attempts=?,delivery_error=?,delivered_at=?,feedback_nonce=?,control_json=?,
 		started_at=?,finished_at=?,updated_at=? WHERE id=?`,
-		task.ConversationID, task.ControllerID, task.NativeThreadID, task.TurnID, task.Status, task.Error,
+		task.ConversationID, task.ConversationKey, task.ControllerID, task.NativeThreadID, task.TurnID, task.Status, task.Error,
 		task.Prompt, task.DeliveryKey, task.DeliveryStatus, task.DeliveryAttempts, task.DeliveryError,
 		formatControlTime(task.DeliveredAt), task.FeedbackNonce, taskControlJSON(task), formatControlTime(task.StartedAt), formatControlTime(task.FinishedAt),
 		formatControlTime(task.UpdatedAt), task.ID)

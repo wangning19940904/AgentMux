@@ -141,6 +141,8 @@ func fakeClaudeMain() int {
 		RequestID string          `json:"request_id"`
 		Request   map[string]any  `json:"request"`
 		Response  json.RawMessage `json:"response"`
+		UUID      string          `json:"uuid"`
+		Message   map[string]any  `json:"message"`
 	}
 	next := func() (message, bool) {
 		if !in.Scan() {
@@ -184,6 +186,44 @@ func fakeClaudeMain() int {
 		}
 	}
 
+	// nextUser reads until the host writes a user message and returns its
+	// uuid and text.
+	nextUser := func() (string, string, bool) {
+		for {
+			msg, ok := next()
+			if !ok {
+				return "", "", false
+			}
+			if msg.Type != "user" {
+				continue
+			}
+			var text string
+			if content, _ := msg.Message["content"].([]any); len(content) > 0 {
+				part, _ := content[0].(map[string]any)
+				text, _ = part["text"].(string)
+			}
+			return msg.UUID, text, true
+		}
+	}
+	// lifecycle reports a uuid-tagged stdin message's progress.
+	lifecycle := func(id, state string) {
+		emit(`{"type":"command_lifecycle","command_uuid":"` + id + `","state":"` + state + `","session_id":"native-1"}`)
+	}
+	steerResult := func(text string, index int, uuids ...string) {
+		data, _ := json.Marshal(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": text,
+			"result_index": index, "user_message_uuids": uuids, "session_id": "native-1"})
+		emit(string(data))
+	}
+	toolUse := `{"type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_s","name":"Bash","input":{"command":"sleep 6"}}]},"session_id":"native-1"}`
+	toolResult := func(isError bool) {
+		emit(fmt.Sprintf(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"slept","is_error":%v,"tool_use_id":"toolu_s"}]},"session_id":"native-1"}`, isError))
+	}
+	answer := func(text, userUUID string) {
+		data, _ := json.Marshal(map[string]any{"type": "assistant", "uuid": "a-" + text, "user_message_uuid": userUUID, "session_id": "native-1",
+			"message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": text}}}})
+		emit(string(data))
+	}
+
 	for {
 		msg, ok := next()
 		if !ok {
@@ -197,7 +237,71 @@ func fakeClaudeMain() int {
 			continue
 		}
 		emit(`{"type":"system","subtype":"init","session_id":"native-1","permissionMode":"default"}`)
+		first := msg.UUID
 		switch scenario {
+		case "steer-tool":
+			// Verified on 2.1.334: a steer written while a tool runs is
+			// appended to the tool result and answered in the same turn.
+			emit(toolUse)
+			steer, text, ok := nextUser()
+			if !ok {
+				return 1
+			}
+			lifecycle(steer, "queued")
+			toolResult(false)
+			lifecycle(steer, "started")
+			answer("saw: "+text, steer)
+			lifecycle(steer, "completed")
+			steerResult("saw: "+text, 0, steer)
+			return waitEOF()
+		case "steer-text":
+			// Verified on 2.1.334: a steer written while the final text
+			// streams gets a second native turn after the first result.
+			emit(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"first"}},"session_id":"native-1"}`)
+			answer("first answer", first)
+			steer, text, ok := nextUser()
+			if !ok {
+				return 1
+			}
+			lifecycle(steer, "queued")
+			steerResult("first answer", 0, first)
+			lifecycle(steer, "started")
+			emit(`{"type":"system","subtype":"init","session_id":"native-1","permissionMode":"default"}`)
+			emit(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"saw"}},"session_id":"native-1"}`)
+			answer("saw: "+text, steer)
+			steerResult("saw: "+text, 1, steer)
+			lifecycle(steer, "completed")
+			return waitEOF()
+		case "steer-dropped":
+			emit(toolUse)
+			steer, _, ok := nextUser()
+			if !ok {
+				return 1
+			}
+			lifecycle(steer, "queued")
+			toolResult(false)
+			answer("done", first)
+			steerResult("done", 0, first)
+			lifecycle(steer, "discarded")
+			return waitEOF()
+		case "interrupt":
+			// Verified on 2.1.334: interrupting a running tool aborts the turn
+			// with an error result; claude exits 1 once stdin closes.
+			emit(toolUse)
+			for {
+				msg, ok := next()
+				if !ok {
+					return 1
+				}
+				if msg.Type == "control_request" && msg.Request["subtype"] == "interrupt" {
+					emit(`{"type":"control_response","response":{"subtype":"success","request_id":"` + msg.RequestID + `","response":{"still_queued":[]}}}`)
+					break
+				}
+			}
+			toolResult(true)
+			emit(`{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","session_id":"native-1"}`)
+			waitEOF()
+			return 1
 		case "plain":
 			emit(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hel"}},"session_id":"native-1"}`)
 			emit(`{"type":"assistant","uuid":"a1","message":{"role":"assistant","model":"claude-test","content":[{"type":"text","text":"hello"}],"usage":{"input_tokens":3,"output_tokens":2}},"session_id":"native-1"}`)

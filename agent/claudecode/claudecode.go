@@ -84,8 +84,19 @@ func (a *Agent) StartSessionResume(ctx context.Context, workDir, resumeID string
 	if err != nil {
 		return nil, err
 	}
-	if a.permissionRelay && !a.healthCheck && a.relaySupported(ctx).ok {
-		return newRelaySession(s), nil
+	if a.healthCheck {
+		return s, nil
+	}
+	// A new enough claude always takes the prompt on stdin so the turn can
+	// be steered; the permission relay rides on the same transport only when
+	// the agent asks for it.
+	support := a.cliSupport(ctx)
+	relay := a.permissionRelay && support.relay()
+	switch {
+	case support.steer():
+		return &steerSession{newRelaySession(s, relay)}, nil
+	case relay:
+		return newRelaySession(s, true), nil
 	}
 	return s, nil
 }

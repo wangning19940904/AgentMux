@@ -327,6 +327,15 @@ type ReplyStream interface {
 	Close(ctx context.Context) error
 }
 
+// PlainTextReplyStream is an optional ReplyStream capability for streams that
+// show text verbatim, without rendering markdown or HTML (a Feishu text
+// message). The engine then renders tool and reasoning progress without card
+// markup such as "> <font color=grey>…</font>".
+type PlainTextReplyStream interface {
+	ReplyStream
+	PlainText() bool
+}
+
 // SpeechReplier is an optional Platform capability that mirrors only the
 // assistant's textual answer to a speech destination. Unlike ReplyStream it
 // never receives thinking summaries or tool progress, so those implementation
@@ -525,6 +534,25 @@ type RichAgentSession interface {
 type InteractionResolver interface {
 	AgentSession
 	ResolveInteraction(ctx context.Context, interactionID string, response AgentInteractionResponse) error
+}
+
+// ApprovalRelayReporter is implemented by an InteractionResolver whose
+// approval prompts can be off for a session (Claude Code's permission relay
+// is opt-in); it reports whether the runtime asks before a tool call instead
+// of denying it.
+type ApprovalRelayReporter interface {
+	RelaysApprovals() bool
+}
+
+// relaysApprovals reports whether session can pause for per-call approvals.
+func relaysApprovals(session any) bool {
+	if _, ok := session.(InteractionResolver); !ok {
+		return false
+	}
+	if reporter, ok := session.(ApprovalRelayReporter); ok {
+		return reporter.RelaysApprovals()
+	}
+	return true
 }
 
 // InteractiveAgentSession is implemented by runtimes that support mutating an

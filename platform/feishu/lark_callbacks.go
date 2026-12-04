@@ -96,7 +96,7 @@ func (c *larkClient) messageFromCardAction(project string, event *callback.CardA
 	}
 	if action == queueControlAction {
 		kind := stringValue(value["action"])
-		if kind != core.ChannelTaskActionSteer && kind != core.ChannelTaskActionCancel {
+		if kind != core.ChannelTaskActionSteer && kind != core.ChannelTaskActionCancel && kind != core.ChannelTaskActionParallel {
 			return msg, true
 		}
 		msg.LogOnly = false

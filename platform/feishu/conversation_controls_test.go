@@ -35,6 +35,14 @@ func TestQueueCardsTrackStateAndHideUnavailableSteer(t *testing.T) {
 	if strings.Contains(raw, `"action":"steer"`) {
 		t.Fatal("unsupported steer action shown")
 	}
+	if strings.Contains(raw, `"action":"parallel"`) || strings.Contains(raw, "并行执行") {
+		t.Fatal("parallel action shown without CanParallel")
+	}
+	task.CanParallel = true
+	raw = buildQueueTaskCard(msg, task, "publish B")
+	if !strings.Contains(raw, `"action":"parallel"`) || !strings.Contains(raw, "并行执行") || !strings.Contains(raw, "不点按钮时消息会按顺序执行") {
+		t.Fatalf("parallel action missing: %s", raw)
+	}
 	task.Status = core.ChannelTaskSteered
 	raw = buildQueueTaskCard(msg, task, "publish B")
 	if strings.Contains(raw, queueControlAction) || !strings.Contains(raw, "已追加") {
@@ -58,6 +66,11 @@ func TestQueueCallbackPreservesTaskAndRedactsNonce(t *testing.T) {
 	}
 	if strings.Contains(msg.Callback.ActionValue, "queue-secret") {
 		t.Fatal("nonce leaked to audit log")
+	}
+	event.Event.Action.Value["action"] = core.ChannelTaskActionParallel
+	msg, ok = client.messageFromCardAction("channel:test", event)
+	if !ok || msg.ChannelTaskAction == nil || msg.ChannelTaskAction.Action != core.ChannelTaskActionParallel {
+		t.Fatalf("parallel callback = %+v", msg)
 	}
 }
 func TestConversationModeCardsAndPrivateThreadReply(t *testing.T) {

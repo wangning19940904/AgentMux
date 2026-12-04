@@ -487,6 +487,12 @@ func (s *textStream) Update(ctx context.Context, text string, done, failed bool)
 
 func (s *textStream) Close(ctx context.Context) error { return nil }
 
+// PlainText reports that Feishu text messages show markup verbatim, so the
+// engine renders progress without card styling (core.PlainTextReplyStream).
+func (s *textStream) PlainText() bool { return true }
+
+var _ core.PlainTextReplyStream = (*textStream)(nil)
+
 // cardStream is a live Feishu card. It prefers the native CardKit streaming
 // path (a card entity whose text element is updated with a real typewriter
 // effect); if creating that entity fails (e.g. missing cardkit:card:write

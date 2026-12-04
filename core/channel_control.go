@@ -35,12 +35,15 @@ const (
 )
 
 const (
-	ChannelTaskActionStop                     = "stop"
-	ChannelTaskActionSteer                    = "steer"
-	ChannelTaskActionCancel                   = "cancel"
-	ChannelTaskSteering     ChannelTaskStatus = "steering"
-	ChannelTaskSteered      ChannelTaskStatus = "steered"
-	ChannelTaskSteerUnknown ChannelTaskStatus = "steer_unknown"
+	ChannelTaskActionStop   = "stop"
+	ChannelTaskActionSteer  = "steer"
+	ChannelTaskActionCancel = "cancel"
+	// ChannelTaskActionParallel moves a queued message out of a busy shared
+	// conversation into its own topic and runs it now (CanParallel).
+	ChannelTaskActionParallel                   = "parallel"
+	ChannelTaskSteering       ChannelTaskStatus = "steering"
+	ChannelTaskSteered        ChannelTaskStatus = "steered"
+	ChannelTaskSteerUnknown   ChannelTaskStatus = "steer_unknown"
 )
 
 // ChannelTaskAction is an id-scoped control submitted by an interactive task
@@ -79,6 +82,7 @@ type ChannelTask struct {
 	TargetTaskID     string            `json:"target_task_id,omitempty"`
 	QueuePosition    int               `json:"queue_position,omitempty"`
 	CanSteer         bool              `json:"can_steer"`
+	CanParallel      bool              `json:"can_parallel"`
 	ID               string            `json:"id"`
 	ChannelID        string            `json:"channel_id"`
 	ConversationID   string            `json:"conversation_id,omitempty"`

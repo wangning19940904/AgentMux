@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wangning19940904/AgentMux/core"
 )
@@ -2206,10 +2207,20 @@ func truncateCodex(value string, max int) string {
 	if len(value) <= max {
 		return value
 	}
+	// Cut on a rune boundary: a byte cut through a multi-byte character
+	// (CJK text, emoji) renders as U+FFFD in chat cards.
 	if max <= 3 {
-		return value[:max]
+		return value[:runeBoundary(value, max)]
 	}
-	return value[:max-3] + "..."
+	return value[:runeBoundary(value, max-3)] + "..."
+}
+
+// runeBoundary returns the largest index <= n that starts a rune in value.
+func runeBoundary(value string, n int) int {
+	for n > 0 && n < len(value) && !utf8.RuneStart(value[n]) {
+		n--
+	}
+	return n
 }
 
 type appRPCError struct {

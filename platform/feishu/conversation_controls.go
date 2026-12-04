@@ -199,16 +199,23 @@ func buildQueueTaskCard(msg *core.Message, task core.ChannelTask, text string) s
 	}
 	if task.Status == core.ChannelTaskQueued {
 		buttons := []map[string]any{}
-		for _, action := range []struct{ kind, label string }{{core.ChannelTaskActionSteer, "调整方向"}, {core.ChannelTaskActionCancel, "取消"}} {
-			if action.kind == core.ChannelTaskActionSteer && !task.CanSteer {
+		for _, action := range []struct{ kind, label string }{{core.ChannelTaskActionSteer, "调整方向"}, {core.ChannelTaskActionParallel, "并行执行"}, {core.ChannelTaskActionCancel, "取消"}} {
+			if action.kind == core.ChannelTaskActionSteer && !task.CanSteer || action.kind == core.ChannelTaskActionParallel && !task.CanParallel {
 				continue
 			}
 			value := map[string]any{modelPickerActionKey: queueControlAction, "task_id": task.ID, "nonce": task.ControlNonce, "action": action.kind, "chat_id": msg.ChatID, "chat_type": msg.ChatType, "conversation_key": task.ConversationKey}
 			buttons = append(buttons, modelPickerButton(action.label, "default", value))
 		}
 		elements = append(elements, controlButtonRow(buttons))
+		if task.CanParallel {
+			elements = append(elements, map[string]any{"tag": "markdown", "content": "<font color='grey'>并行执行：在这条消息下开一个独立话题立即执行，不带当前对话的上下文；之后在该话题内回复即可继续。</font>"})
+		}
 		if !task.CanSteer {
-			elements = append(elements, map[string]any{"tag": "markdown", "content": "当前任务暂不支持调整方向，消息会按顺序执行。"})
+			note := "当前任务暂不支持调整方向，消息会按顺序执行。"
+			if task.CanParallel {
+				note = "当前任务暂不支持调整方向；不点按钮时消息会按顺序执行。"
+			}
+			elements = append(elements, map[string]any{"tag": "markdown", "content": note})
 		}
 	}
 	// Use the same schema-2 callback buttons as runtime settings cards.
