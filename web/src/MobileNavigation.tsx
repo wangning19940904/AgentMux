@@ -100,6 +100,7 @@ export function MobileDrawer<T extends string>({
   isDisabled,
   onSelect,
   onClose,
+  account,
   children,
 }: {
   open: boolean;
@@ -112,6 +113,8 @@ export function MobileDrawer<T extends string>({
   isDisabled: (id: T) => boolean;
   onSelect: (id: T) => void;
   onClose: () => void;
+  // account: who is signed in, above the navigation.
+  account?: ReactNode;
   children?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -177,6 +180,7 @@ export function MobileDrawer<T extends string>({
           </button>
         </header>
         <div className="mobile-drawer-body">
+          {account}
           <nav aria-label={t("nav.primary")}>
             {standaloneItems.length > 0 && (
               <div className="mobile-drawer-group">

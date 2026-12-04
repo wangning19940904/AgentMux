@@ -60,6 +60,7 @@ import {
 } from "./signIn";
 import { HostingGate } from "./DesktopHosting";
 import { SignInGate } from "./SignInGate";
+import { AccountMenu, AccountRow, signedInAccount } from "./components/AccountMenu";
 import { HubApprovalPrompt } from "./components/HubApprovalPrompt";
 import { ConfirmHost } from "./components/ConfirmDialog";
 import {
@@ -261,7 +262,7 @@ export function App() {
   return (
     <I18nProvider language={language}>
       <HostingGate>
-      <SignInGate>
+      <SignInGate language={language} onLanguageChange={setLanguage}>
         <Shell
           tab={tab}
           settingsSection={settingsSection}
@@ -304,6 +305,8 @@ function Shell({
   const session = identity.session;
   const nativeDesktopAdmin = isLocalDesktop();
   const role = consoleRole(session, nativeDesktopAdmin);
+  // account: who is signed in, shown at the foot of the sidebar.
+  const account = signedInAccount(session);
   const identityIsAdmin = role === "admin";
   // Admin-only requests wait until the session confirms the role, so a member
   // never fires them while the session is still loading.
@@ -547,6 +550,12 @@ function Shell({
           onOpenMore={() => setMobileNavOpen((open) => !open)}
         />
 
+        {session && account && (
+          <div className="sidebar-account">
+            <AccountMenu session={session} account={account} onOpenAccount={() => setTab("accounts")} />
+          </div>
+        )}
+
         <footer className="sidebar-footer">
           <div className="sidebar-footer-brand">
             <img className="brand-logo" src="/agentmux-logo.png" alt="" aria-hidden="true" />
@@ -593,6 +602,12 @@ function Shell({
           setTab(id);
         }}
         onClose={closeMobileNav}
+        account={session && account ? (
+          <AccountRow session={session} account={account} onOpenAccount={() => {
+            setMobileNavOpen(false);
+            setTab("accounts");
+          }} />
+        ) : undefined}
       />
 
       <div className="workspace">

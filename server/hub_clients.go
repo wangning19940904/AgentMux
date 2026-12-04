@@ -53,7 +53,7 @@ func (s *Server) hubListenerHandler() http.Handler {
 			// The Console's pages, for people who open it at the public
 			// address; its API calls come back through /api/v1/ above.
 			pages := http.NewServeMux()
-			s.registerWeb(pages)
+			s.registerWeb(pages, true)
 			mux.Handle("/", pages)
 		}
 	}

@@ -5,7 +5,10 @@ import {
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { api, hostedServerName, isHostedDesktop, isLocalDesktop, openExternalURL, type AccountIdentity, type AuthSession, type DeviceAccount, type HubAccount, type SavedAccount } from "./api";
 import { HostingSwitchNote } from "./DesktopHosting";
-import { useI18n } from "./i18n";
+import { useI18n, type Language } from "./i18n";
+import { HostedAuthFrame, HostedSplash } from "./hosted/HostedAuthFrame";
+import { HostedHome } from "./hosted/HostedHome";
+import { isHostedPage, leaveHostedPath, useHostedRoute, type HostedRoute } from "./hosted/hostedRoute";
 import { relativeTime } from "./panels/messagesModel";
 import {
   accountErrorCode,
@@ -39,9 +42,17 @@ import {
 // administrator's setup, until the machine is signed in to an account. In
 // hosted mode it signs in to the central server like a browser
 // (DesktopHosting.tsx).
-export function SignInGate({ children }: { children: ReactNode }) {
+// A hub's public Console (hosted) greets people who are not signed in with
+// its homepage at / and a sign-in page at /sign-in and /sign-up.
+export function SignInGate({ children, language = "en", onLanguageChange }: {
+  children: ReactNode;
+  language?: Language;
+  onLanguageChange?: (language: Language) => void;
+}) {
   const nativeDesktopAdmin = isLocalDesktop();
   const hostedDesktop = isHostedDesktop();
+  const [hosted] = useState(() => window.location.protocol !== "wails:" && isHostedPage());
+  const [route, navigate] = useHostedRoute();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [failed, setFailed] = useState(false);
   // A new identity remounts the Console so nothing cached for the previous
@@ -100,21 +111,36 @@ export function SignInGate({ children }: { children: ReactNode }) {
     };
   }, [check]);
 
+  const state = resolveSignInGate(session, { nativeDesktopAdmin, failed });
+  useEffect(() => {
+    if (hosted && state === "open") leaveHostedPath();
+  }, [hosted, state]);
   // The hosted server cannot be reached: say so rather than opening a
   // Console whose every call fails.
   if (hostedDesktop && failed) return <HostedUnreachable onRetry={() => { setFailed(false); setSession(null); void check(); }} />;
-  const state = resolveSignInGate(session, { nativeDesktopAdmin, failed });
-  if (state === "checking") return <SignInChecking />;
+  const hostedFrame = hosted ? { onHome: () => navigate("home") } : undefined;
+  if (state === "checking") return hosted ? <HostedSplash /> : <SignInChecking />;
   if (resetToken && !nativeDesktopAdmin) {
-    return <SignInScreen resetToken={resetToken} onResetDone={() => setResetToken("")} passwordReset={session?.password_reset} />;
+    return (
+      <SignInScreen resetToken={resetToken} onResetDone={() => setResetToken("")} passwordReset={session?.password_reset}
+        hosted={hostedFrame} />
+    );
   }
   const initial = links.google === "pending" ? { step: "pending" as SignInStep }
     : links.googleError ? { error: links.googleError } : undefined;
   if (state === "signed-out") {
+    const setupAvailable = !session!.accounts_enabled && session!.setup_available;
+    // An emailed link or Google's return lands on /: it continues on the
+    // sign-in page rather than the homepage.
+    const page: HostedRoute = route === "home" && (initial || flash || setupAvailable) ? "sign-in" : route;
+    if (hosted && page === "home") {
+      return <HostedHome onNavigate={navigate} language={language} onLanguageChange={onLanguageChange} />;
+    }
     return (
-      <SignInScreen setupAvailable={!session!.accounts_enabled && session!.setup_available}
+      <SignInScreen key={hosted ? page : undefined} setupAvailable={setupAvailable}
         googleStartURL={session!.google_start_url} passwordReset={session!.password_reset}
-        initial={initial} flash={flash} />
+        initial={hosted && page === "sign-up" && !initial ? { step: "create" } : initial} flash={flash}
+        hosted={hostedFrame} />
     );
   }
   if (state === "device-sign-in") {
@@ -146,8 +172,15 @@ function AuthFlash({ flash, onClose }: { flash: { ok: boolean; key: string; mess
 }
 
 // SignInFrame is the page around a sign-in card. In the desktop app it also
-// says where AgentMux runs, with a way to switch (hostingNote).
-export function SignInFrame({ children, busy, hostingNote = false }: { children: ReactNode; busy?: boolean; hostingNote?: boolean }) {
+// says where AgentMux runs, with a way to switch (hostingNote). On a hub's
+// public Console it is that hub's sign-in page (hosted).
+export function SignInFrame({ children, busy, hostingNote = false, hosted }: {
+  children: ReactNode;
+  busy?: boolean;
+  hostingNote?: boolean;
+  hosted?: HostedFrame;
+}) {
+  if (hosted) return <HostedAuthFrame busy={busy} onHome={hosted.onHome}>{children}</HostedAuthFrame>;
   const desktop = window.location.protocol === "wails:";
   return (
     <div className={`sign-in-screen${desktop ? " sign-in-desktop" : ""}`}>
@@ -186,6 +219,10 @@ function HostedUnreachable({ onRetry }: { onRetry: () => void }) {
     </SignInFrame>
   );
 }
+
+// HostedFrame: the screen is a hub's public sign-in page (HostedAuthFrame),
+// with a way back to its homepage.
+type HostedFrame = { onHome: () => void };
 
 function SignInChecking() {
   return (
@@ -275,7 +312,7 @@ function PasswordField({ label, autoComplete, value, onChange, autoFocus }: {
 // With device set it signs this machine in, and where no account exists yet
 // and the machine may, it creates the first administrator instead.
 export function SignInScreen({
-  device, setupAvailable = false, googleStartURL, passwordReset = false, resetToken, onResetDone, initial, flash,
+  device, setupAvailable = false, googleStartURL, passwordReset = false, resetToken, onResetDone, initial, flash, hosted,
 }: {
   device?: DeviceAccount;
   setupAvailable?: boolean;
@@ -290,6 +327,8 @@ export function SignInScreen({
   // error); flash: how an emailed link went.
   initial?: { step?: SignInStep; error?: string };
   flash?: { ok: boolean; key: string; message?: string } | null;
+  // hosted: show the screen as a hub's public sign-in page.
+  hosted?: HostedFrame;
 } = {}) {
   const { t, language } = useI18n();
   const calls = device ? deviceCalls : browserCalls;
@@ -1088,7 +1127,7 @@ export function SignInScreen({
     </>
   );
   return (
-    <SignInFrame busy={busy} hostingNote>
+    <SignInFrame busy={busy} hostingNote hosted={hosted}>
       {onSubmit ? (
         <form key={step} onSubmit={onSubmit} aria-labelledby="sign-in-title" noValidate>{content}</form>
       ) : (

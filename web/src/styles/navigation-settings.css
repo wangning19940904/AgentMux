@@ -507,3 +507,213 @@
   gap: 8px;
   overflow-wrap: anywhere;
 }
+
+/* Who is signed in, at the foot of the sidebar (AccountMenu.tsx). */
+/* Its own row above the footer, so the name has the sidebar's width. */
+.sidebar-account {
+  position: relative;
+  flex: 0 0 auto;
+  margin-top: 6px;
+  padding: 6px 4px 0;
+  border-top: 1px solid var(--border);
+}
+
+.sidebar-account + .sidebar-footer {
+  margin-top: 2px;
+  border-top: 0;
+}
+
+.account-menu {
+  min-width: 0;
+}
+
+.account-menu-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 5px 8px 5px 6px;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.account-menu-trigger:hover,
+.account-menu-trigger[aria-expanded="true"] {
+  background: var(--fill-2, var(--bg-subtle));
+}
+
+.account-menu-avatar {
+  flex: none;
+}
+
+.account-menu-text {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.account-menu-text strong,
+.account-menu-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-text strong {
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.account-menu-text small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.account-menu-chevron {
+  flex: none;
+  color: var(--muted);
+}
+
+.account-menu-popover {
+  position: absolute;
+  right: 4px;
+  bottom: calc(100% - 2px);
+  left: 4px;
+  z-index: 40;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-floating);
+  animation: account-menu-in 120ms ease-out both;
+}
+
+.account-menu-identity {
+  display: grid;
+  gap: 1px;
+  margin-bottom: 4px;
+  padding: 6px 8px 9px;
+  border-bottom: 1px solid var(--border);
+}
+
+.account-menu-caption {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.account-menu-identity strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-identity small {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  color: var(--text-soft);
+  font-size: var(--fs-md);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.account-menu-item:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--fill-2, var(--bg-subtle));
+}
+
+.account-menu-danger:hover:not(:disabled) {
+  color: var(--red);
+  background: var(--red-soft);
+}
+
+.account-menu-error {
+  margin: 4px 8px 2px;
+  color: var(--red);
+  font-size: var(--fs-xs);
+}
+
+@media (max-width: 820px) {
+  .sidebar .sidebar-account {
+    display: none;
+  }
+}
+
+/* The same, at the top of the phone's menu. */
+.account-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.account-row-identity {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.account-row .account-menu-text strong {
+  font-size: 14px;
+}
+
+.account-row-sign-out {
+  flex: none;
+}
+
+.account-row .account-menu-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+@keyframes account-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-menu-popover {
+    animation: none;
+  }
+}
