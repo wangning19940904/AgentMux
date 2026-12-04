@@ -507,3 +507,27 @@
   gap: 8px;
   overflow-wrap: anywhere;
 }
+
+/* A small dot after a sidebar label marks a page that wants attention, such
+   as an available update under Settings > About. In the collapsed sidebar it
+   sits on the icon's corner. */
+.nav-badge-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: var(--red);
+}
+
+.primary-collapsed .primary-nav .nav-primary-item:has(> .nav-badge-dot) {
+  position: relative;
+}
+
+.primary-collapsed .primary-nav .nav-primary-item > .nav-badge-dot {
+  position: absolute;
+  top: 9px;
+  right: 11px;
+  margin: 0;
+  box-shadow: 0 0 0 2px var(--sidebar);
+}

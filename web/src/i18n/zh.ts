@@ -2544,6 +2544,7 @@ export const zh: Record<keyof typeof en, string> = {
     "settings.upToDate": "当前已是最新版本",
     "settings.updateAvailable": "发现新版本 AgentMux {version}",
     "settings.updateNow": "立即更新",
+    "settings.updateBadge": "有可用更新",
     "settings.installing": "正在下载并安装…",
     "settings.openDownload": "打开下载页",
     "settings.webUpdateHint": "自动安装更新仅在桌面客户端中可用。",

@@ -2542,6 +2542,7 @@ export const en = {
     "settings.upToDate": "AgentMux is up to date",
     "settings.updateAvailable": "AgentMux {version} is available",
     "settings.updateNow": "Update now",
+    "settings.updateBadge": "Update available",
     "settings.installing": "Downloading and installing…",
     "settings.openDownload": "Open download page",
     "settings.webUpdateHint": "Automatic installation is available in the packaged desktop app.",

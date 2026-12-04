@@ -34,8 +34,7 @@ import { SidebarGroup, SidebarLink } from "./components/SidebarGroup";
 import { SETTINGS_SECTIONS, settingsSectionFromHash, type SettingsSection } from "./settingsNavigation";
 import { MobileDrawer, MobileTabBar, mobileTabItems } from "./MobileNavigation";
 import { ConnectionBanner } from "./pwa/ConnectionBanner";
-import { DesktopUpdateBanner } from "./components/DesktopUpdateBanner";
-import { startAutoAppUpdateChecks } from "./desktopUpdate";
+import { startAutoAppUpdateChecks, useAppUpdateAvailable } from "./desktopUpdate";
 
 const SettingsPanel = lazy(() => import("./panels/SettingsPanel").then((m) => ({ default: m.SettingsPanel })));
 const RemoteHostsPanel = lazy(() => import("./panels/RemoteHostsPanel").then((m) => ({ default: m.RemoteHostsPanel })));
@@ -303,6 +302,7 @@ function Shell({
   // Admin-only requests wait until the session confirms the role, so a member
   // never fires them while the session is still loading.
   const adminReady = identityIsAdmin && (identity.state === "ready" || nativeDesktopAdmin);
+  const updateAvailable = useAppUpdateAvailable();
   // Members also have client-only appearance and language settings.
   const navGroups = useMemo(() => navigationForRole(NAV_GROUPS, role).map((group) => role === "member"
     ? { ...group, items: group.items.map((item) => item.id === "accounts" ? { ...item, labelKey: "nav.myAccount" } : item) }
@@ -529,6 +529,7 @@ function Shell({
             disabled={navigationLocked}
             onToggle={() => toggleGroup("settings", visibleTab === "settings" ? null : "settings")}
             onSelect={selectSettingsSection}
+            badges={identityIsAdmin && updateAvailable ? { about: t("settings.updateBadge") } : undefined}
           />
         </nav>
 
@@ -626,7 +627,6 @@ function Shell({
           </header>
 
         <ConnectionBanner />
-        {adminReady && <DesktopUpdateBanner />}
         <MeetingInvitationOverlay />
 
         <main ref={mainRef} className={`main main-${visibleTab}`}>
