@@ -1888,6 +1888,8 @@ export const en = {
     "hosting.unreachableTitle": "The AgentMux server cannot be reached",
     "hosting.unreachableSubtitle": "{server} did not answer. Check your network connection and try again.",
     "hosting.retry": "Try again",
+    "hosting.requestFailed": "Could not reach {server}. Check your network connection and try again.",
+    "hosting.signInFailed": "Could not sign in. Try again in a moment.",
     "auth.title": "Sign in to AgentMux",
     "auth.subtitle": "Use the login name and password of your AgentMux account.",
     "auth.login": "Login name",

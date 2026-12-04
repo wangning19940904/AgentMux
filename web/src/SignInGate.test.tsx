@@ -538,6 +538,54 @@ describe("the desktop app in hosted mode", () => {
     }
   });
 
+  it("keeps waiting for the Google sign-in through dropped requests to the server", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const OpenExternalURL = vi.fn().mockResolvedValue(undefined);
+    await hosted({ OpenExternalURL });
+    const authSession = vi.spyOn(api, "authSession").mockResolvedValue({ ...signedOut, google_start_url: "https://hub.example/api/v1/auth/google/start" });
+    const exchange = vi.spyOn(api, "googleExchange")
+      // The browser part is not done yet (202 answers with no account).
+      .mockResolvedValueOnce({} as { account: never })
+      // A request that never reached the server, then the app's proxy failing.
+      .mockRejectedValueOnce(new TypeError("Load failed"))
+      .mockRejectedValueOnce(new APIError("hosted AgentMux cannot be reached", 502, {}))
+      .mockResolvedValueOnce({ account: { id: "acct_1", login: "ning", role: "member" } });
+    const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+    try {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => { button(container, "Google").click(); });
+      await act(async () => { await vi.waitFor(() => expect(OpenExternalURL).toHaveBeenCalledTimes(1)); });
+      expect(container.textContent).toContain("Finish signing in with Google");
+      authSession.mockResolvedValue({ ...signedOut, sign_in_required: false, authenticated: true, account: { id: "acct_1", login: "ning", role: "member" } });
+      for (let poll = 0; poll < 4; poll++) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      }
+      expect(exchange).toHaveBeenCalledTimes(4);
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      expect(container.textContent).toContain("console");
+    } finally {
+      vi.useRealTimers();
+      await act(async () => { root.unmount(); });
+    }
+  });
+
+  it("says the server could not be reached, not that AgentMux is not running", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    await hosted();
+    vi.spyOn(api, "authSession").mockResolvedValue(signedOut);
+    vi.spyOn(api, "identify").mockRejectedValue(new TypeError("Load failed"));
+    const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+    try {
+      await act(async () => { setInput(visibleInputs(container)[0], "ning"); });
+      await act(async () => { submit(container); });
+      const alert = container.querySelector('[role="alert"]')?.textContent ?? "";
+      expect(alert).toContain("Could not reach hub.example");
+      expect(alert).not.toContain("AgentMux is running");
+    } finally {
+      await act(async () => { root.unmount(); });
+    }
+  });
+
   it("says when the hosted server cannot be reached", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     await hosted();

@@ -193,6 +193,15 @@ export function accountErrorCode(error: unknown): string {
   return typeof code === "string" ? code : "";
 }
 
+// isTransientFailure: the request never got an answer from AgentMux (a
+// dropped connection), or the server or the app's proxy to it said to try
+// again later. Waiting for a sign-in elsewhere keeps asking after one.
+export function isTransientFailure(error: unknown): boolean {
+  if (accountErrorCode(error)) return false;
+  const status = errorStatus(error);
+  return !status || status === 408 || status === 429 || status === 502 || status === 503 || status === 504;
+}
+
 // signInErrorKey turns a failed sign-in, registration or setup into an
 // i18n key.
 export function signInErrorKey(error: unknown): string {

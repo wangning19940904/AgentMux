@@ -1890,6 +1890,8 @@ export const zh: Record<keyof typeof en, string> = {
     "hosting.unreachableTitle": "无法连接 AgentMux 服务器",
     "hosting.unreachableSubtitle": "{server} 没有响应。请检查网络连接后重试。",
     "hosting.retry": "重试",
+    "hosting.requestFailed": "无法连接 {server}。请检查网络连接后重试。",
+    "hosting.signInFailed": "无法登录，请稍后重试。",
     "auth.title": "登录 AgentMux",
     "auth.subtitle": "使用你的 AgentMux 账号登录名和密码。",
     "auth.login": "登录名",
