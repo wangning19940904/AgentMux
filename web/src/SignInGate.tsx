@@ -8,6 +8,7 @@ import { HostingSwitchNote } from "./DesktopHosting";
 import { useI18n, type Language } from "./i18n";
 import { HostedAuthFrame, HostedSplash } from "./hosted/HostedAuthFrame";
 import { HostedHome } from "./hosted/HostedHome";
+import { rememberHostedConsole } from "./hosted/bootSplash";
 import { isHostedPage, leaveHostedPath, useHostedRoute, type HostedRoute } from "./hosted/hostedRoute";
 import { relativeTime } from "./panels/messagesModel";
 import {
@@ -113,7 +114,9 @@ export function SignInGate({ children, language = "en", onLanguageChange }: {
 
   const state = resolveSignInGate(session, { nativeDesktopAdmin, failed });
   useEffect(() => {
-    if (hosted && state === "open") leaveHostedPath();
+    if (!hosted || state === "checking") return;
+    if (state === "open") leaveHostedPath();
+    rememberHostedConsole(state === "open");
   }, [hosted, state]);
   // The hosted server cannot be reached: say so rather than opening a
   // Console whose every call fails.

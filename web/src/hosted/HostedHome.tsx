@@ -1,8 +1,10 @@
 import {
-  ArrowRight, BarChart3, Bot, Cable, Gauge, Languages, LogIn, MailOpen, MonitorSmartphone, PlugZap, ShieldCheck, Smartphone, Terminal,
+  ArrowRight, BarChart3, Bot, Cable, Download, Gauge, Languages, Laptop, LogIn, MailOpen, MonitorSmartphone, PlugZap, Share, ShieldCheck,
+  Smartphone, SquarePlus, Tablet, Terminal,
 } from "lucide-react";
-import { useEffect, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { useI18n, type Language } from "../i18n";
+import { DOWNLOADS, visitorPlatform, type VisitorPlatform } from "./downloads";
 import { hostedPath, type HostedRoute } from "./hostedRoute";
 import { MuxDiagram } from "./MuxDiagram";
 
@@ -75,6 +77,7 @@ export function HostedHome({ onNavigate, language, onLanguageChange }: {
         <nav className="hosted-nav-links" aria-label={t("hosted.navLabel")}>
           <a href="#how" onClick={jump("how")}>{t("hosted.navHow")}</a>
           <a href="#features" onClick={jump("features")}>{t("hosted.navFeatures")}</a>
+          <a href="#download" onClick={jump("download")}>{t("hosted.navDownload")}</a>
         </nav>
         <div className="hosted-nav-actions">
           {languageToggle}
@@ -153,6 +156,8 @@ export function HostedHome({ onNavigate, language, onLanguageChange }: {
           </div>
         </section>
 
+        <DownloadSection host={host} />
+
         <section className="hosted-closing" aria-labelledby="hosted-closing-title">
           <h2 id="hosted-closing-title">{t("hosted.closingTitle")}</h2>
           <p>{t("hosted.closingBody")}</p>
@@ -175,5 +180,74 @@ export function HostedHome({ onNavigate, language, onLanguageChange }: {
         {languageToggle}
       </footer>
     </div>
+  );
+}
+
+// DownloadSection offers the apps: the Mac app and the Android APK from the
+// project's GitHub releases, and for iPhone and iPad the Console itself added
+// to the Home Screen, as there is no App Store listing.
+function DownloadSection({ host }: { host: string }) {
+  const { t } = useI18n();
+  const [platform] = useState<VisitorPlatform>(() => visitorPlatform());
+  const thisDevice = (card: VisitorPlatform) => platform === card
+    ? <span className="hosted-download-here">{t("hosted.downloadThisDevice")}</span>
+    : null;
+
+  return (
+    <section className="hosted-section" id="download" aria-labelledby="hosted-download-title">
+      <header className="hosted-section-head">
+        <p className="hosted-kicker">{t("hosted.downloadKicker")}</p>
+        <h2 id="hosted-download-title">{t("hosted.downloadTitle")}</h2>
+        <p className="hosted-section-lede">{t("hosted.downloadLede", { host })}</p>
+      </header>
+      <div className="hosted-downloads">
+        <article className={`hosted-download${platform === "mac" ? " is-here" : ""}`}>
+          <header className="hosted-download-head">
+            <span className="hosted-feature-icon" aria-hidden="true"><Laptop size={18} /></span>
+            <h3>{t("hosted.downloadMacTitle")}</h3>
+            {thisDevice("mac")}
+          </header>
+          <p>{t("hosted.downloadMacBody", { host })}</p>
+          <div className="hosted-download-actions">
+            <a className="hosted-button hosted-button-primary" href={DOWNLOADS.macArm64} download>
+              <Download size={15} aria-hidden="true" /> {t("hosted.downloadMacArm")}
+            </a>
+            <a className="hosted-button hosted-button-ghost" href={DOWNLOADS.macAmd64} download>
+              {t("hosted.downloadMacIntel")}
+            </a>
+          </div>
+          <p className="hosted-download-note">{t("hosted.downloadMacNote")}</p>
+        </article>
+
+        <article className={`hosted-download${platform === "android" ? " is-here" : ""}`}>
+          <header className="hosted-download-head">
+            <span className="hosted-feature-icon" aria-hidden="true"><Smartphone size={18} /></span>
+            <h3>{t("hosted.downloadAndroidTitle")}</h3>
+            {thisDevice("android")}
+          </header>
+          <p>{t("hosted.downloadAndroidBody")}</p>
+          <div className="hosted-download-actions">
+            <a className="hosted-button hosted-button-primary" href={DOWNLOADS.android} download>
+              <Download size={15} aria-hidden="true" /> {t("hosted.downloadAndroidButton")}
+            </a>
+          </div>
+          <p className="hosted-download-note">{t("hosted.downloadAndroidNote")}</p>
+        </article>
+
+        <article className={`hosted-download${platform === "ios" ? " is-here" : ""}`}>
+          <header className="hosted-download-head">
+            <span className="hosted-feature-icon" aria-hidden="true"><Tablet size={18} /></span>
+            <h3>{t("hosted.downloadIosTitle")}</h3>
+            {thisDevice("ios")}
+          </header>
+          <p>{t("hosted.downloadIosBody")}</p>
+          <ol className="hosted-download-steps">
+            <li><span className="hosted-download-step-icon" aria-hidden="true"><MonitorSmartphone size={14} /></span>{t("hosted.downloadIosStep1", { host })}</li>
+            <li><span className="hosted-download-step-icon" aria-hidden="true"><Share size={14} /></span>{t("hosted.downloadIosStep2")}</li>
+            <li><span className="hosted-download-step-icon" aria-hidden="true"><SquarePlus size={14} /></span>{t("hosted.downloadIosStep3")}</li>
+          </ol>
+        </article>
+      </div>
+    </section>
   );
 }

@@ -89,6 +89,24 @@ updates `wangning19940904/homebrew-tap` for non-prerelease versions, publishes
 `agentmux-sdk` to PyPI (Trusted Publishing) and publishes the npm
 `agentmux-sdk` package (also Trusted Publishing).
 
+## Android app
+
+The workflow does not build the Android app. When it changes, build it as
+`android/README.md` describes and attach the APK to the release by hand,
+named after the app's own version (`versionName` in
+`android/app/build.gradle.kts`):
+
+```bash
+cp android/app/build/outputs/apk/debug/app-debug.apk agentmux-android-X.Y.Z.apk
+shasum -a 256 agentmux-android-X.Y.Z.apk > agentmux-android-X.Y.Z.apk.sha256
+gh release upload vA.B.C agentmux-android-X.Y.Z.apk agentmux-android-X.Y.Z.apk.sha256
+```
+
+Then point `DOWNLOADS.android` in `web/src/hosted/downloads.ts` at it: the
+hosted homepage's Android button names that release, because a later release
+without an APK would make a `latest` link fail. The macOS buttons follow the
+latest release on their own.
+
 ## Contract change checklist
 
 Before tagging a release that touched the public API surface:
