@@ -53,10 +53,12 @@ it("shows who is signed in and signs out from its menu", async () => {
   try {
     const trigger = container.querySelector(".account-menu-trigger")!;
     expect(trigger.textContent).toContain("Ning Wang");
-    expect(trigger.textContent).toContain("ning.wang · Administrator");
+    expect(trigger.textContent).toContain("Administrator");
+    expect(trigger.textContent).not.toContain("ning.wang");
     expect(container.querySelector("[role='menu']")).toBeNull();
 
     await act(async () => { click(trigger); });
+    expect(container.querySelector(".account-menu-identity")?.textContent).toContain("ning.wang");
     const items = Array.from(container.querySelectorAll<HTMLButtonElement>("[role='menuitem']"));
     expect(items.map((item) => item.textContent?.trim())).toEqual(["My account", "Sign out"]);
 
@@ -84,6 +86,35 @@ it("shows the account and a sign-out button at the top of the phone menu", async
     expect(container.textContent).toContain("Member");
     await act(async () => { click(container.querySelector(".account-row-sign-out")!); });
     expect(signOut).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => { root.unmount(); });
+  }
+});
+
+it("chooses appearance and language from the account menu without closing it", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const setThemeMode = vi.fn();
+  const setLanguage = vi.fn();
+  const preferences = { themeMode: "system" as const, setThemeMode, language: "en" as const, setLanguage };
+  const { container, root } = await render(
+    <AccountMenu session={session} account={session.account!} onOpenAccount={() => {}} preferences={preferences} />,
+  );
+  try {
+    await act(async () => { click(container.querySelector(".account-menu-trigger")!); });
+    const appearance = container.querySelector("[role='group'][aria-label='Appearance']")!;
+    const themes = Array.from(appearance.querySelectorAll<HTMLButtonElement>("[role='menuitemradio']"));
+    expect(themes.map((item) => item.getAttribute("aria-label"))).toEqual(["System", "Light", "Dark"]);
+    expect(themes.map((item) => item.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+
+    await act(async () => { click(themes[2]); });
+    expect(setThemeMode).toHaveBeenCalledWith("dark");
+    expect(container.querySelector("[role='menu']")).not.toBeNull();
+
+    const language = container.querySelector("[role='group'][aria-label='Language']")!;
+    const languages = Array.from(language.querySelectorAll<HTMLButtonElement>("[role='menuitemradio']"));
+    expect(languages.find((item) => item.getAttribute("aria-checked") === "true")?.textContent).toBe("EN");
+    await act(async () => { click(languages[0]); });
+    expect(setLanguage).toHaveBeenCalledWith("zh");
   } finally {
     await act(async () => { root.unmount(); });
   }
