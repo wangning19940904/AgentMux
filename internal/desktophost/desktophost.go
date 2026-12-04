@@ -267,11 +267,13 @@ var localOnlyHeaders = []string{"Authorization", "Cookie", "X-AgentMux-Desktop"}
 
 // NewHostedProxy forwards the WebView's /api calls to server. The session
 // travels as a cookie from jar; cookies the server sets are kept in jar and
-// never handed to the WebView. errorHandler answers when the server cannot
-// be reached.
+// never handed to the WebView. A request lost before it reached the server
+// is sent again (unsentRetryTransport). errorHandler answers when the server
+// cannot be reached.
 func NewHostedProxy(server *url.URL, jar *SessionJar, errorHandler func(http.ResponseWriter, *http.Request, error)) *httputil.ReverseProxy {
 	origin := server.String()
 	return &httputil.ReverseProxy{
+		Transport: newUnsentRetryTransport(http.DefaultTransport),
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.SetURL(server)
 			out := request.Out

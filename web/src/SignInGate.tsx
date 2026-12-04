@@ -23,6 +23,7 @@ import {
   forgetBrowserAccount,
   identifierError,
   identifyUnsupported,
+  isTransientFailure,
   loadBrowserSavedAccounts,
   loadSessionWithRetry,
   MIN_PASSWORD_LENGTH,
@@ -255,8 +256,20 @@ const deviceCalls = {
   signupCode: (email: string) => api.deviceRequestSignupCode(email),
 };
 
-// How long the desktop app waits for a Google sign-in in the browser.
+// failureText says why a sign-in step failed. In Online mode a request that
+// got no answer is about the network to the hosted server, not about
+// AgentMux running on this machine.
+function failureText(failure: unknown, t: (key: string, values?: Record<string, string>) => string, online: boolean): string {
+  const key = signInErrorKey(failure);
+  if (!online) return t(key);
+  if (isTransientFailure(failure)) return t("hosting.requestFailed", { server: hostedServerName() });
+  return t(key === "auth.failed" ? "hosting.signInFailed" : key);
+}
+
+// How long the desktop app waits for a Google sign-in in the browser, and
+// how often it asks whether the browser is done.
 const GOOGLE_WAIT_MS = 10 * 60 * 1000;
+const GOOGLE_POLL_MS = 2000;
 
 function GoogleMark() {
   return (
@@ -378,7 +391,7 @@ export function SignInScreen({
           notifyAuthChanged();
         }
       } catch (failure) {
-        if (stopped) return;
+        if (stopped || isTransientFailure(failure)) return;
         window.clearInterval(timer);
         setApprovalID("");
         setStep("hub");
@@ -392,14 +405,18 @@ export function SignInScreen({
   }, [step, approvalID, t]);
 
   // While the browser finishes a Google sign-in, ask every two seconds
-  // whether the machine may collect it.
+  // whether the machine may collect it, one question at a time. A dropped
+  // request or a busy server is asked again: on some networks a share of
+  // requests to the hosted server never arrive, and one of those must not
+  // end a sign-in the browser is still finishing.
   useEffect(() => {
     if (step !== "google" || !googleVerifier) return;
     let stopped = false;
+    let timer = 0;
     const started = Date.now();
-    const timer = window.setInterval(async () => {
+    const poll = async () => {
+      if (stopped) return;
       if (Date.now() - started > GOOGLE_WAIT_MS) {
-        window.clearInterval(timer);
         setGoogleVerifier("");
         setStep(entry);
         setError(t("auth.googleTimedOut"));
@@ -407,26 +424,32 @@ export function SignInScreen({
       }
       try {
         const result = device ? await api.deviceGoogleExchange(googleVerifier) : await api.googleExchange(googleVerifier);
-        if (stopped || !result?.account) return;
-        window.clearInterval(timer);
-        notifyAuthChanged();
-      } catch (failure) {
         if (stopped) return;
-        window.clearInterval(timer);
-        setGoogleVerifier("");
-        if (accountErrorCode(failure) === "pending") {
-          setStep("pending");
+        if (result?.account) {
+          notifyAuthChanged();
           return;
         }
-        setStep(entry);
-        setError(t(signInErrorKey(failure)));
+      } catch (failure) {
+        if (stopped) return;
+        if (!isTransientFailure(failure)) {
+          setGoogleVerifier("");
+          if (accountErrorCode(failure) === "pending") {
+            setStep("pending");
+            return;
+          }
+          setStep(entry);
+          setError(failureText(failure, t, hostedDesktop));
+          return;
+        }
       }
-    }, 2000);
+      timer = window.setTimeout(() => void poll(), GOOGLE_POLL_MS);
+    };
+    timer = window.setTimeout(() => void poll(), GOOGLE_POLL_MS);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
-  }, [step, googleVerifier, entry, t, device]);
+  }, [step, googleVerifier, entry, t, device, hostedDesktop]);
 
   // signInWithGoogle goes to Google. A browser goes there itself and comes
   // back signed in; the desktop app opens the system browser and collects
@@ -519,7 +542,7 @@ export function SignInScreen({
         goTo("password");
         setNotice(t("auth.loginTaken"));
       } else {
-        setError(t(signInErrorKey(failure)));
+        setError(failureText(failure, t, hostedDesktop));
       }
     } finally {
       setBusy(false);

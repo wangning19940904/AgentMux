@@ -323,32 +323,21 @@ func (s *Server) googleOutcome(w http.ResponseWriter, r *http.Request, flow goog
 		return
 	}
 	status := "ok"
-	message := "You are signed in. Go back to the AgentMux app."
-	switch {
-	case problem != "":
-		status, message = "error", problem
-	case state == googlePending:
-		status, message = "pending", "Your account is waiting for an administrator's approval. The app will let you in once it is approved."
+	if problem != "" {
+		status = "error"
+	} else if state == googlePending {
+		status = "pending"
 	}
+	page := googleOutcomeCopy(status, problem, outcomeLanguage(r))
 	appURL := ""
 	if flow.AppReturn == "agentmux" {
-		appURL = "agentmux://auth/google?" + url.Values{"status": {status}, "message": {message}}.Encode()
+		appURL = "agentmux://auth/google?" + url.Values{"status": {status}, "message": {page.Message}}.Encode()
 	}
+	page.AppURL = template.URL(appURL)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-	_ = googleOutcomePage.Execute(w, map[string]any{"Message": message, "AppURL": template.URL(appURL), "Failed": status == "error"})
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	_ = googleOutcomePage.Execute(w, page)
 }
-
-var googleOutcomePage = template.Must(template.New("google").Parse(`<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AgentMux</title>
-{{if .AppURL}}<meta http-equiv="refresh" content="0;url={{.AppURL}}">{{end}}
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 16px;color:#1f2328;background:#fff}
-@media (prefers-color-scheme: dark){body{color:#e6edf3;background:#0d1117}}
-a{color:inherit}</style></head>
-<body><h1>{{if .Failed}}Sign-in did not finish{{else}}AgentMux{{end}}</h1><p>{{.Message}}</p>
-{{if .AppURL}}<p><a href="{{.AppURL}}">Open the AgentMux app</a></p>{{end}}
-<p>You can close this window.</p></body></html>`))
 
 // exchangeGoogleCode trades the code for tokens and checks the ID token.
 func (s *Server) exchangeGoogleCode(ctx context.Context, code string, flow googleFlow) (*googleIdentity, error) {
