@@ -60,6 +60,7 @@ import {
 import { HostingGate } from "./DesktopHosting";
 import { SignInGate } from "./SignInGate";
 import { AccountMenu, AccountRow, signedInAccount } from "./components/AccountMenu";
+import { useBootSplash } from "./hosted/bootSplash";
 import { HubApprovalPrompt } from "./components/HubApprovalPrompt";
 import { ConfirmHost } from "./components/ConfirmDialog";
 import {
@@ -311,6 +312,9 @@ function Shell({
   // never fires them while the session is still loading.
   const adminReady = identityIsAdmin && (identity.state === "ready" || nativeDesktopAdmin);
   const updateAvailable = useAppUpdateAvailable();
+  // A hosted page keeps its loading screen up until the Console knows who
+  // is signed in (hosted/bootSplash.ts).
+  useBootSplash(identity.state === "loading");
   // Members also have client-only appearance and language settings.
   const navGroups = useMemo(() => navigationForRole(NAV_GROUPS, role).map((group) => role === "member"
     ? { ...group, items: group.items.map((item) => item.id === "accounts" ? { ...item, labelKey: "nav.myAccount" } : item) }
@@ -674,7 +678,7 @@ function Shell({
             description={t("app.panelErrorHint")}
             retryLabel={t("common.retry")}
           >
-            <Suspense fallback={<div className="empty-state">{t("common.loading")}</div>}>
+            <Suspense fallback={<PanelLoading label={t("common.loading")} />}>
               {identity.state === "loading" ? (
                 <div className="empty-state">{t("app.identityLoading")}</div>
               ) : identity.state === "error" ? (
@@ -793,6 +797,13 @@ function SidebarResizeHandle({
       <span aria-hidden="true" />
     </div>
   );
+}
+
+// PanelLoading stands in while a page's code loads. On a hosted page's first
+// load it also keeps the loading screen up, so that fades out onto the page.
+function PanelLoading({ label }: { label: string }) {
+  useBootSplash(true);
+  return <div className="empty-state">{label}</div>;
 }
 
 type ConsoleIdentityState = "loading" | "ready" | "error";

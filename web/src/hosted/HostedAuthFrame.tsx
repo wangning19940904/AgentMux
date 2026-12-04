@@ -1,6 +1,7 @@
 import { ArrowLeft, Cable, ShieldCheck, Smartphone } from "lucide-react";
 import { useEffect, type MouseEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
+import { useBootSplash } from "./bootSplash";
 import { hostedPath } from "./hostedRoute";
 import { MuxDiagram } from "./MuxDiagram";
 
@@ -71,8 +72,10 @@ export function HostedAuthFrame({ children, busy, onHome }: {
 }
 
 // HostedSplash fills a hosted page while it asks who is signed in, in the
-// hosted look, so the local Console's light screen never flashes first.
+// hosted look, so the local Console's light screen never flashes first. The
+// loading screen itself is index.html's, held up while this is shown.
 export function HostedSplash() {
+  useBootSplash(true);
   return (
     <div className="hosted hosted-splash" aria-busy="true">
       <img src="/icons/icon-192.png" alt="" aria-hidden="true" />

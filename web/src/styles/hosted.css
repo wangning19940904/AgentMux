@@ -610,6 +610,122 @@ body:has(.hosted) {
   transform: translateY(-3px);
 }
 
+/* Download: the Mac app, the Android APK, and the Console on an iPhone's
+   Home Screen. The visitor's own device gets a highlighted card. */
+.hosted-section-lede {
+  max-width: 620px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15.5px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.hosted-downloads {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.hosted-download {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  border: 1px solid var(--border);
+  border-radius: 18px;
+}
+
+.hosted-download.is-here {
+  background:
+    radial-gradient(420px 200px at 0% 0%, rgba(59, 123, 255, 0.16), transparent 70%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+  border-color: rgba(94, 225, 255, 0.32);
+}
+
+.hosted-download-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hosted-download h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 660;
+  letter-spacing: -0.015em;
+}
+
+.hosted-download-here {
+  margin-left: auto;
+  padding: 3px 9px;
+  color: var(--hosted-cyan);
+  font-size: 11.5px;
+  font-weight: 620;
+  white-space: nowrap;
+  background: rgba(94, 225, 255, 0.1);
+  border: 1px solid rgba(94, 225, 255, 0.24);
+  border-radius: 999px;
+}
+
+.hosted-download p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.hosted-download-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.hosted-download .hosted-download-note {
+  color: #6f7b96;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.hosted-download-steps {
+  display: grid;
+  gap: 8px;
+  margin: auto 0 0;
+  padding: 4px 0 0;
+  list-style: none;
+  counter-reset: hosted-ios-step;
+}
+
+.hosted-download-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  color: var(--text-soft);
+  font-size: 13.5px;
+  background: rgba(3, 5, 10, 0.55);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  counter-increment: hosted-ios-step;
+}
+
+.hosted-download-steps li::before {
+  content: counter(hosted-ios-step);
+  color: rgba(148, 170, 220, 0.5);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.hosted-download-step-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: var(--hosted-cyan);
+}
+
 .hosted-closing {
   position: relative;
   display: grid;
@@ -1008,6 +1124,10 @@ body:has(.hosted) {
   .hosted-features {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .hosted-downloads {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 900px) {
@@ -1084,7 +1204,8 @@ body:has(.hosted) {
   }
 
   .hosted-step,
-  .hosted-feature {
+  .hosted-feature,
+  .hosted-download {
     padding: 22px;
   }
 
