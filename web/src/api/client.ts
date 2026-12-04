@@ -3,6 +3,7 @@
 import { invalidateResourceCache } from "../resourceCache";
 import { beginFleetWarningUpdate, fleetStaleMessage, fleetWarningMessage, fleetWarningResourceKey, fleetWarningWithContext, resetFleetWarnings } from "./fleetWarnings";
 import type {
+  DesktopHostingStatus,
   DesktopUpdateStatus,
   FleetBatchResult,
   FleetOperation,
@@ -25,6 +26,8 @@ declare global {
           OpenExternalURL?: (url: string) => Promise<void>;
           CheckDesktopUpdate?: () => Promise<DesktopUpdateStatus>;
           InstallDesktopUpdate?: () => Promise<DesktopUpdateStatus>;
+          GetHosting?: () => Promise<DesktopHostingStatus>;
+          SetHosting?: (mode: string) => Promise<DesktopHostingStatus>;
         };
       };
     };

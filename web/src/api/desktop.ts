@@ -1,6 +1,6 @@
 // Wails desktop bridge: native directory picker, login-item management and
 // external URL opening with browser fallbacks.
-import type { DesktopUpdateStatus, LaunchAtLoginStatus } from "./types";
+import type { DesktopHostingMode, DesktopHostingStatus, DesktopUpdateStatus, LaunchAtLoginStatus } from "./types";
 
 const LATEST_RELEASE_API = "https://api.github.com/repos/wangning19940904/AgentMux/releases/latest";
 const BROWSER_RELEASE_CACHE_KEY = "agentmux:release-check:v1";
@@ -32,6 +32,61 @@ export function isDesktopApp(): boolean {
     window.location.hostname.toLowerCase() === "wails.localhost" ||
     Boolean(window.go?.main?.App)
   );
+}
+
+// Where the desktop app's AgentMux runs: on this machine ("local") or on the
+// central server ("hosted"); "" until the first choice. Read once before the
+// Console renders (loadDesktopHosting), so the checks below are synchronous.
+let desktopHosting: DesktopHostingStatus | null = null;
+
+export async function loadDesktopHosting(): Promise<DesktopHostingStatus | null> {
+  const get = window.go?.main?.App?.GetHosting;
+  if (!get) {
+    desktopHosting = null;
+    return null;
+  }
+  try {
+    desktopHosting = await get();
+  } catch {
+    // An app from before hosting modes runs AgentMux on this machine.
+    desktopHosting = { mode: "local", hosted_url: "", local_running: true };
+  }
+  return desktopHosting;
+}
+
+export function desktopHostingStatus(): DesktopHostingStatus | null {
+  return desktopHosting;
+}
+
+// isHostedDesktop: the desktop app uses AgentMux on the central server, so
+// the Console signs in like a browser and nothing is this machine's own.
+export function isHostedDesktop(): boolean {
+  return isDesktopApp() && desktopHosting?.mode === "hosted";
+}
+
+// isLocalDesktop: the desktop app runs AgentMux on this machine and acts as
+// its own administrator (the machine's device account).
+export function isLocalDesktop(): boolean {
+  return window.location.protocol === "wails:" && !isHostedDesktop();
+}
+
+// setDesktopHosting saves the choice and switches to it: hosted stops
+// AgentMux on this machine, local starts it. Callers reload the Console.
+export async function setDesktopHosting(mode: Exclude<DesktopHostingMode, "">): Promise<DesktopHostingStatus> {
+  const set = window.go?.main?.App?.SetHosting;
+  if (!set) throw new Error("hosting modes need the AgentMux desktop app");
+  desktopHosting = await set(mode);
+  return desktopHosting;
+}
+
+// hostedServerName is the hosted server's host name, for display.
+export function hostedServerName(status: DesktopHostingStatus | null = desktopHosting): string {
+  if (!status?.hosted_url) return "";
+  try {
+    return new URL(status.hosted_url).host;
+  } catch {
+    return status.hosted_url;
+  }
 }
 
 export async function getLaunchAtLogin(): Promise<LaunchAtLoginStatus> {

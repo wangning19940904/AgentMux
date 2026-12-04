@@ -134,6 +134,18 @@ export interface UsageDisplaySettings {
   cny_rate: number;
 }
 
+// Where the desktop app's AgentMux runs (desktop/hosting.go).
+export type DesktopHostingMode = "" | "local" | "hosted";
+
+export interface DesktopHostingStatus {
+  mode: DesktopHostingMode;
+  // hosted_url: the central server hosted mode uses.
+  hosted_url: string;
+  // local_running: AgentMux is running on this machine.
+  local_running: boolean;
+  error?: string;
+}
+
 export interface LaunchAtLoginStatus {
   supported: boolean;
   enabled: boolean;

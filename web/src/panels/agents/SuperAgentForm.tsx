@@ -2,7 +2,7 @@ import { BellOff, Bot, ChevronRight, FolderOpen, HardDrive, Plus, Save, Server, 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../../api";
-import { isDesktopApp } from "../../api/desktop";
+import { isDesktopApp, isHostedDesktop } from "../../api/desktop";
 import type { MachineTarget, SuperAgent, SuperAgentDelivery, SuperAgentMachine, SuperAgentRouter, SuperAgentSource, SuperAgentSourceKind, SuperAgentWorker } from "../../api";
 import { useI18n } from "../../i18n";
 import { useAsync } from "../../useAsync";
@@ -186,7 +186,9 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
     const path = paths[index];
     const target = path.host_id || "local";
     setPathNotice(null);
-    if (target !== "local" || !isDesktopApp()) {
+    // The native picker sees this Mac, which is "local" only when AgentMux
+    // runs here.
+    if (target !== "local" || !isDesktopApp() || isHostedDesktop()) {
       setPicking({ index, target });
       return;
     }

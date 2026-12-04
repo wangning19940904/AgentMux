@@ -47,6 +47,8 @@ import {
   currentFleetWarnings,
   isFleetStaleNotice,
   isDesktopApp,
+  isHostedDesktop,
+  isLocalDesktop,
   setActiveMachineScope,
   type AuthSession,
 } from "./api";
@@ -56,6 +58,7 @@ import {
   consoleRole,
   loadSessionWithRetry,
 } from "./signIn";
+import { HostingGate } from "./DesktopHosting";
 import { SignInGate } from "./SignInGate";
 import { HubApprovalPrompt } from "./components/HubApprovalPrompt";
 import { ConfirmHost } from "./components/ConfirmDialog";
@@ -257,6 +260,7 @@ export function App() {
 
   return (
     <I18nProvider language={language}>
+      <HostingGate>
       <SignInGate>
         <Shell
           tab={tab}
@@ -270,6 +274,7 @@ export function App() {
         />
         <HubApprovalPrompt />
       </SignInGate>
+      </HostingGate>
       <ConfirmHost />
     </I18nProvider>
   );
@@ -297,7 +302,7 @@ function Shell({
   const { t } = useI18n();
   const identity = useConsoleIdentity();
   const session = identity.session;
-  const nativeDesktopAdmin = window.location.protocol === "wails:";
+  const nativeDesktopAdmin = isLocalDesktop();
   const role = consoleRole(session, nativeDesktopAdmin);
   const identityIsAdmin = role === "admin";
   // Admin-only requests wait until the session confirms the role, so a member
@@ -435,7 +440,8 @@ function Shell({
 
   useEffect(() => {
     return startAutoAppUpdateChecks({
-      enabled: adminReady,
+      // The hosted app updates itself whoever is signed in on the server.
+      enabled: adminReady || isHostedDesktop(),
       resolveCurrentVersion: async () => {
         if (isDesktopApp()) return "";
         const status = await api.localStatus();
@@ -793,7 +799,7 @@ function useConsoleIdentity(): {
       const next = await loadSessionWithRetry(
         () => api.authSession(),
         // First launch may download PostgreSQL before the native API is ready.
-        { attempts: window.location.protocol === "wails:" ? 1200 : 30 },
+        { attempts: isLocalDesktop() ? 1200 : 30 },
       );
       loaded.current = true;
       setSession(next);

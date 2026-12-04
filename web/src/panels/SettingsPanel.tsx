@@ -7,6 +7,7 @@ import { useI18n, type Language, type ThemeMode } from "../i18n";
 import { NotificationSettings } from "../pwa/NotificationSettings";
 import { AboutSettings } from "./AboutSettings";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
+import { HostingSettings } from "../DesktopHosting";
 import { SETTINGS_SECTIONS, type SettingsSection } from "../settingsNavigation";
 
 const LANGUAGE_OPTIONS = [
@@ -129,6 +130,7 @@ function GeneralSettings({ admin, language, setLanguage, themeMode, setThemeMode
           </SlidingSelection>
         </div>
       </section>
+      <HostingSettings />
       {desktop && admin && <section className="settings-group" aria-labelledby="settings-device">
         <header className="settings-heading"><h2 id="settings-device">{t("settings.device")}</h2></header>
         {launchAtLogin?.supported && (
