@@ -498,16 +498,22 @@ describe("the desktop app in hosted mode", () => {
     await loadDesktopHosting();
   }
 
-  it("signs in to the hosted server and offers to run on this Mac instead", async () => {
+  it("signs in to the hosted server in Online mode and registers accounts there", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     await hosted();
     vi.spyOn(api, "authSession").mockResolvedValue(signedOut);
     const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
     try {
       expect(container.textContent).not.toContain("console");
-      expect(container.textContent).toContain("Sign in to hosted AgentMux");
+      expect(container.textContent).toContain("Sign in online");
       expect(container.textContent).toContain("hub.example");
-      expect(container.textContent).toContain("Run on this Mac instead");
+      expect(modeRadio(container, "Online mode").getAttribute("aria-checked")).toBe("true");
+      expect(modeRadio(container, "Local mode").getAttribute("aria-checked")).toBe("false");
+      expect(modeRadio(container, "Local mode").disabled).toBe(false);
+
+      await act(async () => { button(container, "Create account").click(); });
+      expect(container.textContent).toContain("Register an account on hub.example");
+      expect(container.textContent).toContain("An administrator approves new accounts");
     } finally {
       await act(async () => { root.unmount(); });
     }
@@ -539,7 +545,94 @@ describe("the desktop app in hosted mode", () => {
     const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
     try {
       expect(container.textContent).not.toContain("console");
-      expect(container.textContent).toContain("Hosted AgentMux cannot be reached");
+      expect(container.textContent).toContain("The AgentMux server cannot be reached");
+    } finally {
+      await act(async () => { root.unmount(); });
+    }
+  });
+});
+
+function modeRadio(container: HTMLElement, label: string) {
+  return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radiogroup"] [role="radio"]'))
+    .find((radio) => radio.textContent?.includes(label))!;
+}
+
+describe("the desktop app in Local mode", () => {
+  afterEach(async () => {
+    delete (window as { go?: unknown }).go;
+    await loadDesktopHosting();
+  });
+
+  const deviceSignIn: AuthSession = {
+    ...signedOut, accounts_enabled: true, sign_in_required: false, authenticated: true, admin: true,
+    device: { signed_in: false, authority: "primary", setup_allowed: false, saved_accounts: [{ login: "ning" }] },
+  };
+
+  it("offers Online mode on the sign-in screen and switches after confirming", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, protocol: "wails:", reload });
+    const confirm = vi.fn().mockReturnValue(true);
+    vi.stubGlobal("confirm", confirm);
+    const SetHosting = vi.fn().mockResolvedValue({ mode: "hosted", hosted_url: "https://hub.example", local_running: false });
+    window.go = { main: { App: {
+      GetHosting: vi.fn().mockResolvedValue({ mode: "local", hosted_url: "https://hub.example", local_running: true }),
+      SetHosting,
+    } } };
+    await loadDesktopHosting();
+    vi.spyOn(api, "authSession").mockResolvedValue(deviceSignIn);
+    const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+    try {
+      expect(container.textContent).toContain("Choose an account");
+      expect(modeRadio(container, "Local mode").getAttribute("aria-checked")).toBe("true");
+      expect(container.textContent).toContain("Your account and password are stored on this Mac.");
+
+      // Choosing the mode already in use does nothing.
+      await act(async () => { modeRadio(container, "Local mode").click(); });
+      expect(confirm).not.toHaveBeenCalled();
+
+      await act(async () => { modeRadio(container, "Online mode").click(); });
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(SetHosting).toHaveBeenCalledWith("hosted");
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => { root.unmount(); });
+    }
+  });
+
+  it("stays in Local mode when the switch is not confirmed", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("location", { ...window.location, protocol: "wails:", reload: vi.fn() });
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(false));
+    const SetHosting = vi.fn();
+    window.go = { main: { App: {
+      GetHosting: vi.fn().mockResolvedValue({ mode: "local", hosted_url: "https://hub.example", local_running: true }),
+      SetHosting,
+    } } };
+    await loadDesktopHosting();
+    vi.spyOn(api, "authSession").mockResolvedValue(deviceSignIn);
+    const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+    try {
+      await act(async () => { modeRadio(container, "Online mode").click(); });
+      expect(SetHosting).not.toHaveBeenCalled();
+      expect(modeRadio(container, "Local mode").getAttribute("aria-checked")).toBe("true");
+    } finally {
+      await act(async () => { root.unmount(); });
+    }
+  });
+
+  it("disables Online mode when the hosted server is not configured", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("location", { ...window.location, protocol: "wails:" });
+    window.go = { main: { App: {
+      GetHosting: vi.fn().mockResolvedValue({ mode: "local", hosted_url: "", local_running: true, error: "no server address" }),
+    } } };
+    await loadDesktopHosting();
+    vi.spyOn(api, "authSession").mockResolvedValue(deviceSignIn);
+    const { container, root } = await render(<SignInGate><p>console</p></SignInGate>);
+    try {
+      expect(modeRadio(container, "Online mode").disabled).toBe(true);
+      expect(container.textContent).toContain("Online mode is unavailable: no server address");
     } finally {
       await act(async () => { root.unmount(); });
     }
@@ -564,7 +657,7 @@ describe("the desktop app's first start", () => {
     try {
       expect(container.textContent).toContain("Where should AgentMux run?");
       expect(container.textContent).not.toContain("console");
-      const hostedOption = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("Hosted AgentMux"))!;
+      const hostedOption = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("Online mode"))!;
       await act(async () => { hostedOption.click(); });
       const go = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("Continue"))!;
       await act(async () => { go.click(); });

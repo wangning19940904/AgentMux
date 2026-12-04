@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { api, hostedServerName, isHostedDesktop, isLocalDesktop, openExternalURL, type AccountIdentity, type AuthSession, type DeviceAccount, type HubAccount, type SavedAccount } from "./api";
-import { HostingSwitchNote } from "./DesktopHosting";
+import { HostingModeSwitch } from "./DesktopHosting";
 import { useI18n, type Language } from "./i18n";
 import { HostedAuthFrame, HostedSplash } from "./hosted/HostedAuthFrame";
 import { HostedHome } from "./hosted/HostedHome";
@@ -175,12 +175,12 @@ function AuthFlash({ flash, onClose }: { flash: { ok: boolean; key: string; mess
 }
 
 // SignInFrame is the page around a sign-in card. In the desktop app it also
-// says where AgentMux runs, with a way to switch (hostingNote). On a hub's
+// switches between Local and Online mode (hostingSwitch). On a hub's
 // public Console it is that hub's sign-in page (hosted).
-export function SignInFrame({ children, busy, hostingNote = false, hosted }: {
+export function SignInFrame({ children, busy, hostingSwitch = false, hosted }: {
   children: ReactNode;
   busy?: boolean;
-  hostingNote?: boolean;
+  hostingSwitch?: boolean;
   hosted?: HostedFrame;
 }) {
   if (hosted) return <HostedAuthFrame busy={busy} onHome={hosted.onHome}>{children}</HostedAuthFrame>;
@@ -192,10 +192,10 @@ export function SignInFrame({ children, busy, hostingNote = false, hosted }: {
           <img src="/agentmux-logo.png" alt="" aria-hidden="true" />
           <span>AgentMux</span>
         </div>
+        {hostingSwitch && <HostingModeSwitch />}
         <section className="sign-in-card" aria-busy={busy || undefined}>
           {children}
         </section>
-        {hostingNote && <HostingSwitchNote />}
       </div>
     </div>
   );
@@ -206,7 +206,7 @@ export function SignInFrame({ children, busy, hostingNote = false, hosted }: {
 function HostedUnreachable({ onRetry }: { onRetry: () => void }) {
   const { t } = useI18n();
   return (
-    <SignInFrame hostingNote>
+    <SignInFrame hostingSwitch>
       <div role="group" aria-labelledby="sign-in-title">
         <header className="sign-in-header">
           <span className="sign-in-icon" aria-hidden="true"><AlertTriangle size={18} /></span>
@@ -1015,7 +1015,7 @@ export function SignInScreen({
       subtitle = first
         ? t("auth.firstAccountSubtitle")
         : creating
-        ? t(device ? "auth.createSubtitleMachine" : "auth.createSubtitle")
+        ? device ? t("auth.createSubtitleMachine") : hostedDesktop ? t("hosting.createSubtitle", { server: hostedServerName() }) : t("auth.createSubtitle")
         : t(step === "setup" ? "auth.setupSubtitle" : "auth.registerSubtitle", { login });
       icon = <UserPlus size={18} />;
       onSubmit = register;
@@ -1069,7 +1069,7 @@ export function SignInScreen({
           </button>
           <p className="sign-in-hint">
             <ShieldCheck size={14} aria-hidden="true" />
-            <span>{t(first ? "auth.setupHint" : creating ? "auth.createHint" : step === "setup" ? "auth.setupHint" : "auth.registerHint")}</span>
+            <span>{t(first ? "auth.setupHint" : creating && !hostedDesktop ? "auth.createHint" : step === "setup" ? "auth.setupHint" : "auth.registerHint")}</span>
           </p>
         </>
       );
@@ -1130,7 +1130,7 @@ export function SignInScreen({
     </>
   );
   return (
-    <SignInFrame busy={busy} hostingNote hosted={hosted}>
+    <SignInFrame busy={busy} hostingSwitch hosted={hosted}>
       {onSubmit ? (
         <form key={step} onSubmit={onSubmit} aria-labelledby="sign-in-title" noValidate>{content}</form>
       ) : (
