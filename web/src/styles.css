@@ -15,6 +15,7 @@
 @import "./styles/navigation-settings.css";
 @import "./styles/sign-in.css";
 @import "./styles/hosted.css";
+@import "./styles/library.css";
 
 /* A Ticket's change with a person's line notes (SuperAgentDiffNotes.tsx). */
 .super-agent-diff { display: grid; gap: 10px; margin-top: 8px; }

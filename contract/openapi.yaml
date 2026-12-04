@@ -2849,6 +2849,9 @@ components:
         depends_on: { type: array, items: { type: string } }
         base_ticket: { type: string }
         machine_policy: { type: string, enum: [fixed, flexible] }
+        skills: { type: array, items: { type: string }, description: "Skills of the shared library the item's worker is given, by name" }
+        context: { type: array, items: { type: string }, description: "Memory topics of the shared library the item's worker is given, by file" }
+        mcp_servers: { type: array, items: { type: string }, description: "Registered MCP servers the item's worker is given for this work, by name" }
         attempts:
           type: array
           description: "Set when the item is a race: one Ticket per attempt, judged together; worker_id is then empty"

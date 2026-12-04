@@ -43,7 +43,7 @@ describe("sidebar navigation model", () => {
 describe("navigation by role", () => {
   // Mirrors the Console's full navigation.
   const consoleGroups = [
-    { id: "agents", items: ["agents", "network", "frameworks", "skills", "mcp", "memory"].map((id) => ({ id })) },
+    { id: "agents", items: ["agents", "network", "frameworks", "skills", "mcp", "memory", "library"].map((id) => ({ id })) },
     { id: "operations", items: ["usage", "health", "work", "observability"].map((id) => ({ id })) },
     { id: "system", items: ["machines", "events", "guard", "accounts", "settings"].map((id) => ({ id })) },
   ];
@@ -118,6 +118,11 @@ describe("navigation search", () => {
       "zhi neng ti": "agents",
       assistant: "agents",
       zcb: "mcp",
+      gxk: "library",
+      共享库: "library",
+      "shared library": "library",
+      "agents.md": "library",
+      记忆: "memory",
       duihua: "work",
       会话记录: "work",
       jqzt: "health",

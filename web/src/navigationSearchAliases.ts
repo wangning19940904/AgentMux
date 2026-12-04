@@ -79,6 +79,11 @@ export const NAVIGATION_SEARCH_ALIASES = {
     "jiyi", "ji yi", "jy", "zhishi", "zhi shi", "zs",
     "memory", "memories", "knowledge", "context", "storage", "long term memory",
   ],
+  library: [
+    "共享库", "共享指令", "共享记忆", "公共指令", "导入框架配置",
+    "gongxiangku", "gong xiang ku", "gxk",
+    "shared library", "library", "shared instructions", "shared memory", "agents.md", "import from frameworks",
+  ],
   observability: [
     "可观测性", "监控", "日志", "链路", "追踪", "指标", "遥测", "告警",
     "keguancexing", "ke guan ce xing", "kgcx", "jiankong", "jian kong", "jk",

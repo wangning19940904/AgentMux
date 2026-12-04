@@ -112,16 +112,23 @@ func (r *relaySession) Send(ctx context.Context, text string) (<-chan *core.Even
 	r.turnMu.Unlock()
 
 	requestedModel := r.CurrentModel()
-	cmd := r.command(ctx, r.relayArgs())
+	mcpArgs, removeMCP, err := turnMCPArgs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("give the turn its MCP servers: %w", err)
+	}
+	cmd := r.command(ctx, append(mcpArgs, r.relayArgs()...))
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		removeMCP()
 		return nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		removeMCP()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		removeMCP()
 		return nil, err
 	}
 	r.turnMu.Lock()
@@ -138,12 +145,14 @@ func (r *relaySession) Send(ctx context.Context, text string) (<-chan *core.Even
 	if err := r.writeTurnStart(text); err != nil {
 		r.endTurn()
 		_ = cmd.Wait()
+		removeMCP()
 		return nil, err
 	}
 
 	out := make(chan *core.Event, 16)
 	go func() {
 		defer close(out)
+		defer removeMCP()
 		sawResult := r.pump(stdout, requestedModel, func(ev *core.Event) { out <- ev })
 		r.endTurn()
 		// Drain anything after the result so Claude never blocks on stdout.

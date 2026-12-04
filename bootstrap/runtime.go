@@ -17,6 +17,7 @@ import (
 	"github.com/wangning19940904/AgentMux/framework"
 	"github.com/wangning19940904/AgentMux/guard"
 	"github.com/wangning19940904/AgentMux/historysearch"
+	"github.com/wangning19940904/AgentMux/library"
 	"github.com/wangning19940904/AgentMux/link"
 	"github.com/wangning19940904/AgentMux/mcp"
 	"github.com/wangning19940904/AgentMux/mcpserver"
@@ -137,6 +138,9 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	mcpRegistry := mcp.New(st)
 	mcpRegistry.AddBuiltIn(mcpserver.BuiltIn(link.LoopbackAddr(cfg.Server.Addr)))
 	connect.SetMCPRegistry(mcpRegistry)
+	// What every agent on this machine shares, and what the installed
+	// frameworks hold that could go into it (library/).
+	sharedLibrary := library.New(library.DefaultDir(), skillManager, mcpRegistry, library.Scanner{Skip: skills.DefaultRoots()})
 	reporter := func(ctx context.Context, query usage.ReportQuery) (any, error) {
 		return usageEngine.ReportQuery(ctx, query)
 	}
@@ -144,7 +148,8 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		Config: cfg, Version: version, Log: log, Store: st, EventRelay: relay,
 		Usage: reporter, UsageSources: usageEngine, Sender: engine, Invoker: connect, Connect: connect,
 		Memory: memoryStore, History: history, Turns: engine, Skills: skillManager, MCP: mcpRegistry,
-		Guard: guardGate, Workspace: initializer,
+		Library: sharedLibrary,
+		Guard:   guardGate, Workspace: initializer,
 		ModuleRuntime: map[string]server.ModuleRuntimeState{
 			"memory": {RuntimeActive: true},
 			"skills": {RuntimeActive: true},
@@ -184,6 +189,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		RuntimeAvailable: server.AgentRuntimeAvailable,
 		DetectTools:      superagent.DetectWorkerTools,
 		MCP:              mcpRegistry,
+		Library:          sharedLibrary,
 		Health:           srv.FrameworkHealth(),
 		MachineUIDs:      srv.MachineUID,
 		WorktreeCommands: st,
@@ -208,6 +214,10 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 		}
 	}
 	history.Start(ctx)
+	// A machine linked to a hub mirrors the hub's shared library.
+	if syncer := srv.LibrarySyncer(); syncer != nil {
+		go syncer.Run(ctx)
+	}
 	checkpoints.Start(ctx)
 	startConversationWorktreeSweep(ctx, log, cfg, st, engine)
 	initialized = true

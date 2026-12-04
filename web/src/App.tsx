@@ -12,6 +12,7 @@ import {
   HeartPulse,
   Languages,
   LayoutGrid,
+  Library,
   ListChecks,
   Moon,
   PanelTop,
@@ -107,6 +108,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: "skills", labelKey: "nav.skills", icon: Sparkles },
       { id: "mcp", labelKey: "nav.mcp", icon: Boxes },
       { id: "memory", labelKey: "nav.memory", icon: Brain },
+      { id: "library", labelKey: "nav.library", icon: Library },
     ],
   },
   {

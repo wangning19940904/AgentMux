@@ -1,0 +1,161 @@
+/* The shared library page (LibraryPanel.tsx): the instructions editor and
+   what a scan of the agent frameworks found. */
+.library-instructions-editor {
+  min-height: 220px;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.library-discovery-body {
+  display: grid;
+  gap: 14px;
+}
+
+.library-scan-time,
+.library-kind-help,
+.library-item-meta,
+.library-item-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.library-framework {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.library-framework-header,
+.library-kind-header,
+.library-item-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.library-framework-header h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.library-framework-header code,
+.library-item-path {
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.library-kind {
+  display: grid;
+  gap: 6px;
+}
+
+.library-kind-header strong {
+  font-size: var(--fs-sm);
+}
+
+.library-kind-header .ghost-action {
+  margin-left: auto;
+}
+
+.library-items {
+  display: grid;
+  border-top: 1px solid var(--border);
+}
+
+.library-item {
+  display: grid;
+  gap: 4px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.library-item-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+
+.library-item-pick input {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.library-item-detail {
+  display: grid;
+  gap: 3px;
+  padding-left: 24px;
+  min-width: 0;
+}
+
+.library-item-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.library-item-note.error {
+  color: var(--red);
+}
+
+.library-item:last-child {
+  border-bottom: 0;
+}
+
+/* How the library stands against the hub (library/LibrarySync.tsx). */
+.library-sync-body {
+  display: grid;
+  gap: 10px;
+}
+
+.library-sync-body p,
+.library-sync-group ul {
+  margin: 0;
+}
+
+.library-sync-time {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.library-sync-group {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.library-sync-group p {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.library-sync-group ul {
+  padding-left: 18px;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.library-sync-group li code {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+}

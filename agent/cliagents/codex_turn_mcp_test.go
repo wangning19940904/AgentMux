@@ -71,3 +71,23 @@ func TestCodexTurnMCPConfigSkipsWhatItCannotName(t *testing.T) {
 		t.Fatalf("config = %v", config)
 	}
 }
+
+func TestCodexThreadConfigCarriesATurnsMCPDefinitions(t *testing.T) {
+	config := codexTurnMCPDefinitions([]core.MCPServer{
+		{Name: "search", Transport: "stdio", Command: "search-mcp", Args: []string{"--stdio"}, Env: map[string]string{"KEY": "v"}},
+		{Name: "files", Transport: "http", URL: "https://files.example.com/mcp", BearerTokenEnv: "FILES_TOKEN"},
+		{Name: "bad.name", Command: "x"},
+		{Name: "empty"},
+	})
+	if config["mcp_servers.search.command"] != "search-mcp" || config["mcp_servers.files.url"] != "https://files.example.com/mcp" || config["mcp_servers.files.bearer_token_env_var"] != "FILES_TOKEN" {
+		t.Fatalf("config = %+v", config)
+	}
+	if env, _ := config["mcp_servers.search.env"].(map[string]string); env["KEY"] != "v" {
+		t.Fatalf("env = %+v", config["mcp_servers.search.env"])
+	}
+	for key := range config {
+		if strings.Contains(key, "bad") || strings.Contains(key, "empty") {
+			t.Errorf("unexpected key %s", key)
+		}
+	}
+}

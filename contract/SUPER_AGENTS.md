@@ -97,7 +97,8 @@ When no available worker can do the work, the router tells the sender. An action
   at the same work and `pick` keeps the best one; see [Races](#races). `post` may carry
   `questions` with options; see [Questions with options](#questions-with-options).
   `answer` answers a question a worker asked mid-turn; see
-  [Worker questions](#worker-questions). `reason` goes to the audit log. A JSON-only
+  [Worker questions](#worker-questions). An `accept` may name `skills`, `context`
+  and `mcp_servers` for its worker; see [Shared library](#shared-library). `reason` goes to the audit log. A JSON-only
   answer in the form routers used before is still read as an action.
 - **Memory** is files in `memory/`, indexed by `memory/MEMORY.md`, which the router
   keeps. A read-only router can read it but not change it.
@@ -661,7 +662,7 @@ shows the tier on each roster entry (`cost_tiers` in the activity response).
 
 - A plan proposes up to 8 Tickets without starting any. Each has an accept's fields
   (`worker_id`, `title`, `instructions`, `done_when`, `expect_minutes`, `depends_on`,
-  `base_ticket`, `machine_policy`, `ref`); refs are the plan's own and work in its
+  `base_ticket`, `machine_policy`, `skills`, `context`, `mcp_servers`, `ref`); refs are the plan's own and work in its
   `depends_on`. An item with `attempts` instead of `worker_id` is a [race](#races): each
   attempt counts toward the 8, its tier is the race's, and approving the plan opens it. Each is checked as an accept would be, including
   [placement](#placement) and [workspace claims](#workspace-claims), and the host
@@ -1446,6 +1447,161 @@ written by a person. The hub orders it: every post gets the room's next `seq`.
 | `POST /api/v1/network/rooms/elsewhere/{id}/accept` `{"grant"}`, `POST …/decline` | Answer an invitation for an agent the caller owns |
 | `PUT /api/v1/network/rooms/elsewhere/{id}` `{"grant"}`, `POST …/leave` | Change the grant of a membership, or take the agent out |
 
+## Shared library
+
+One machine's AgentMux keeps a library for every agent on it. In a fleet, the
+library is the hub's, and every machine linked to the hub mirrors it; see
+[One library for a fleet](#one-library-for-a-fleet).
+
+| Part | Where it is kept | Who writes it |
+| --- | --- | --- |
+| Shared instructions | `~/.agentmux/library/AGENTS.md` | The operator, in the Console or the file |
+| Shared memory | `~/.agentmux/library/memory/`: one topic per file, indexed by `MEMORY.md` | The operator |
+| Skills | The skill library (`~/.agentmux/tools/skills`) | The operator |
+| MCP servers | The MCP registry | The operator |
+
+**Learning from a framework.** A scan reads what each installed framework holds in
+its own user-level files and changes none of them:
+
+| Framework | Instructions | Memory | MCP servers | Skills |
+| --- | --- | --- | --- | --- |
+| Claude Code | `~/.claude/CLAUDE.md` | `~/.claude/projects/*/memory/*.md` (not the `MEMORY.md` indexes) | `~/.claude.json`, `~/.claude/settings.json` | `~/.claude/skills` |
+| Codex | `~/.codex/AGENTS.md`, `AGENTS.override.md` | `~/.codex/memories/*.md` (not `raw_memories.md`) | `~/.codex/config.toml` | `~/.codex/skills`, `~/.agents/skills` |
+| Cursor Agent | | | `~/.cursor/mcp.json` | `~/.cursor/skills` |
+| Gemini CLI | `~/.gemini/GEMINI.md` | | `~/.gemini/settings.json` | |
+| OpenCode | `~/.config/opencode/AGENTS.md` | | `~/.config/opencode/opencode.json` | `~/.config/opencode/skills` |
+| iFlow | `~/.iflow/IFLOW.md` | | `~/.iflow/settings.json` | |
+| Kimi | | | `~/.kimi/mcp.json` | `~/.kimi/skills` |
+
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the first two. Project-level files, plugins
+and the other frameworks are not read. A file over 256 KB is listed and cannot be
+imported.
+
+Nothing found goes into the library by itself: the operator picks what to import.
+
+- An instruction file becomes one marked block of the shared `AGENTS.md`
+  (`<!-- agentmux:from <id> sha256=… -->` to `<!-- /agentmux:from -->`). Importing it
+  again replaces that block and nothing else.
+- A memory file becomes a topic file of the shared memory, with its own name and
+  description in the index.
+- A skill's folder is copied into the skill library, and an MCP server is added to
+  the MCP registry with its environment values. A skill or server whose name the
+  library already holds with other content is replaced only when the import says
+  `replace`.
+- Each item's `state` says how it stands: `new`, `imported` (the library holds it
+  as the framework does) or `differs`.
+- A scan never returns a credential: environment values and request headers are left
+  out (their names are listed), and arguments that look like credentials are masked.
+  An import copies the real values into this machine's MCP registry, where the
+  operator's own registrations already are. Request headers are not carried over.
+
+**What a brain sees.** With every event, after the roster, a brain is shown
+`SHARED INSTRUCTIONS` (the shared `AGENTS.md`, up to 6,000 characters) and
+`SHARED LIBRARY`: the name and description of each enabled skill and each memory
+topic, up to about 4,000 characters for each list; what does not fit is counted,
+not shown. Neither is shown when the library is empty. A skill installed or turned
+off outside the library's own routes shows within 20 seconds.
+
+A router's thread is one conversation that is resumed for every event, so the
+listing an earlier event carried is still in front of the brain. The instructions
+and the listing therefore go out in full on a conversation's first event, and later
+events carry one line saying they are unchanged. They go out in full again when
+either changes, after 8 events, after 2 hours, after a router turn that failed and
+after a restart. A chat brain gets them in full with every message. Choosing costs
+no model call of its own: the names are fields of the `accept` the brain writes
+anyway.
+
+**What a worker gets.** A new Ticket's first input carries:
+
+- the shared instructions, always;
+- the memory topics its `accept` names in `context` (by file, with or without `.md`),
+  as reference notes, up to 8,000 characters each;
+- the skills its `accept` names in `skills`: for a worker on this machine, each
+  skill's `SKILL.md` path; for a worker on another machine, the text of `SKILL.md`,
+  since the skill's folder is not there.
+
+```json
+{"action":"accept","worker_id":"auto:codex","title":"Review the gateway fix",
+ "instructions":"…","skills":["code-review"],"context":["gateway-owners.md"]}
+```
+
+At most 8 skills and 8 topics per Ticket. A name the library does not hold, or a
+skill that is turned off, is left out and logged; the Ticket still starts. The
+attempts of a race get the same skills and context, and a plan keeps them per item.
+
+**MCP servers for one Ticket.** `mcp_servers` on an `accept` names registered MCP
+servers its worker gets for that Ticket, on top of the ones its Agent selects:
+
+```json
+{"action":"accept","worker_id":"auto:codex","title":"Check the dashboards",
+ "instructions":"…","mcp_servers":["grafana"]}
+```
+
+- A brain can give only what it holds: the enabled servers the operator selected on
+  its [router agent](#router-agents). `SHARED LIBRARY` lists them under
+  `mcp_servers`. AgentMux's own server is not among them: a worker gets it through
+  its Agent.
+- They reach a Claude Code or Codex worker on this machine. Each turn of the Ticket
+  gets the servers as the registry defines them then: Claude Code as a
+  `--mcp-config` file only the user can read, removed when the turn ends; Codex in
+  its thread's configuration. Nothing is written into the worker's directory.
+- An `accept` (or a plan item or race attempt) naming a server the brain does not
+  hold, more than 8 servers, a worker on another machine or a worker of another
+  framework is refused before anything starts, and the brain is told why.
+- A server later taken from the router, turned off or deleted stops reaching the
+  Ticket's next turns. The Ticket keeps the names it was given (`mcp_servers`).
+
+All of this adds to what a worker's framework loads for itself on its machine (its
+own instruction file, skills and MCP servers): AgentMux does not hide those from a
+worker.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/library` | `dir`, `instructions_path`, `instructions`, `memory` (each topic's `file`, `title`, `description`, `bytes`, `source`) and the `frameworks` a scan reads |
+| `PUT /api/v1/library/instructions` `{"instructions"}` | Replace the shared `AGENTS.md` (at most 64 KB) |
+| `GET`, `DELETE /api/v1/library/memory?file=` | Read a topic with its `content`, or delete it and its index line |
+| `PUT /api/v1/library/memory` `{"file","title","description","content"}` | Write a topic; `file` is lowercase letters, digits, dots and dashes, ending in `.md` |
+| `GET /api/v1/library/discovery?framework=` | Scan the frameworks, or one: `frameworks[]` with `framework`, `name`, `root` and `items[]` (`id`, `kind` `instructions`, `memory`, `mcp_server` or `skill`, `name`, `description`, `group`, `path`, `bytes`, `preview`, `mcp`, `state`, `note`, `blocked`) |
+| `POST /api/v1/library/import` `{"ids","replace"}` | Import items by `id`; the frameworks are read again, so each is imported as it is now. `results[]` has `id`, `target` and `error`; one item's failure does not stop the others |
+| `GET /api/v1/library/sync` | How this machine's library stands against its hub's: `role` (`hub`, `node` or `standalone`), `following`, `synced_at`, `checked_at`, `error`, `skills` and `mcp_servers` it got from the hub, `conflicts`, `needs_credentials` (server to variable names), `skipped`, and on the hub `without_share` |
+| `POST /api/v1/library/sync` | Ask the hub now and mirror its library; the same answer |
+
+`GET /api/v1/library` also says `following`. While it is true, the routes that
+change the library answer `409`.
+
+### One library for a fleet
+
+The hub's library is the fleet's. A machine linked to a hub asks it for the library
+when it starts, every 5 minutes, and when its operator presses Sync now, and makes
+its own library match:
+
+| Part | On a linked machine |
+| --- | --- |
+| `AGENTS.md` and `memory/` | Become the hub's, file for file. What the machine held before its first mirror is kept once, in `~/.agentmux/library/before-hub/` |
+| Skills | Each enabled skill of the hub's skill library is installed, and replaced when the hub's changes. One the hub stops sharing is removed |
+| MCP servers | Each enabled server of the hub's registry is registered with its command, arguments and address |
+
+- **Credentials stay on each machine.** A server arrives without the values of its
+  environment variables, only their names, and turned off if it has any; the
+  machine's operator sets them and turns it on, and later mirrors keep both. A
+  server whose arguments or address look like they hold a credential is not shared
+  at all, and the hub lists it under `without_share`.
+- **The hub never overwrites what it did not put there.** A skill or server the
+  machine already had under the same name with other content stays as it is and is
+  listed under `conflicts`; so does one the hub's could not replace. Skills and
+  servers the machine has besides the hub's are left alone.
+- **A linked machine's library is read-only.** Its instructions, memory and imports
+  are changed on the hub. A machine whose hub does not answer keeps what it last
+  mirrored, and `error` says why. A machine that leaves its hub, or becomes the
+  hub, keeps the library as it stands and may change it again.
+- **Who gets it.** The hub gives its library, over the node link only
+  (`GET /uplink/v1/library`, `GET /uplink/v1/library/skills/{name}`), to machines
+  paired by an administrator. A member's machine is refused and keeps its own.
+- A standby hub mirrors the primary like any other linked machine, so it holds the
+  library when it takes over.
+- A skill holding a link or a special file, or larger than 16 MB, is not shared;
+  the shared skills together may hold 48 MB.
+
 ## Router agents
 
 A router agent is an Agent made only to route, kept apart from ordinary Agents. The
@@ -1628,4 +1784,14 @@ the Agent's environment or in `$DSH_HOME/.env`.
 - Recurring schedules do not go through follow-ups: an Agent's cron schedules still
   run as chat turns.
 - Images and attachments on incoming messages are not passed to the router or workers.
+- The [shared library](#shared-library) flows one way, from the hub: a change made
+  on a linked machine has nowhere to go, so those machines refuse it. A scan reads
+  only the machine the daemon runs on, so frameworks are imported on the hub. A
+  change on the hub reaches a linked machine within 5 minutes, not at once. A
+  worker also loads its framework's own user-level files, which AgentMux does not
+  restrict.
+- A brain reads the shared memory and cannot write it; what it learns still goes to
+  its own `memory/`.
+- A Ticket's `mcp_servers` do not reach a worker on another machine, and a router on
+  a framework other than Claude Code or Codex holds no MCP servers to give.
 - Choosing a DSH model per Agent is not supported yet. DSH uses its configured default.

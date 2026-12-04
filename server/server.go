@@ -24,6 +24,7 @@ import (
 	"github.com/wangning19940904/AgentMux/framework/health"
 	"github.com/wangning19940904/AgentMux/historysearch"
 	"github.com/wangning19940904/AgentMux/internal/hostmetrics"
+	"github.com/wangning19940904/AgentMux/library"
 	linkpkg "github.com/wangning19940904/AgentMux/link"
 	"github.com/wangning19940904/AgentMux/liveturns"
 	"github.com/wangning19940904/AgentMux/mailbox"
@@ -58,6 +59,8 @@ type Server struct {
 	history            *historysearch.Service
 	turns              core.ActiveTurnResolver
 	skills             core.SkillManager
+	library            *library.Library
+	librarySync        *library.Syncer
 	mcp                core.MCPRegistry
 	guard              core.Guard
 	moduleRuntime      map[string]ModuleRuntimeState
@@ -152,10 +155,12 @@ type Dependencies struct {
 	Memory       core.MemoryStore
 	// History searches memory and past turns; Turns says who a running
 	// turn acts for, so an agent's search sees only its own history.
-	History        *historysearch.Service
-	Turns          core.ActiveTurnResolver
-	Skills         core.SkillManager
-	MCP            core.MCPRegistry
+	History *historysearch.Service
+	Turns   core.ActiveTurnResolver
+	Skills  core.SkillManager
+	MCP     core.MCPRegistry
+	// Library is this machine's shared library; nil turns its routes off.
+	Library        *library.Library
 	Guard          core.Guard
 	Workspace      core.WorkspaceInitializer
 	ModuleRuntime  map[string]ModuleRuntimeState
@@ -190,6 +195,7 @@ func New(deps Dependencies) *Server {
 		history:           deps.History,
 		turns:             deps.Turns,
 		skills:            deps.Skills,
+		library:           deps.Library,
 		mcp:               deps.MCP,
 		guard:             deps.Guard,
 		moduleRuntime:     deps.ModuleRuntime,
@@ -217,6 +223,9 @@ func New(deps Dependencies) *Server {
 	}
 	if s.orchestrations == nil && st != nil && deps.Invoker != nil {
 		s.orchestrations = orchestrationpkg.New(st, deps.Invoker)
+	}
+	if s.library != nil {
+		s.librarySync = library.NewSyncer(s.library, hubLibrary{s}, log)
 	}
 	remoteManager, err := remotepkg.NewManager(
 		cfg.Remote.HostsFile,

@@ -298,6 +298,7 @@ func (s *Server) mailUplink(reports http.Handler) http.Handler {
 	s.registerWorkerRelay(mux)
 	s.registerDispatchUplink(mux)
 	mux.HandleFunc("GET "+fleetUplinkPath, s.handleUplinkFleet)
+	s.registerLibraryUplink(mux)
 	mux.HandleFunc("POST "+accountsUplinkPath, s.handleUplinkAccounts)
 	s.registerStandbyTunnel(mux)
 	mux.HandleFunc("POST "+mailUplinkMessagesPath, func(w http.ResponseWriter, r *http.Request) {
