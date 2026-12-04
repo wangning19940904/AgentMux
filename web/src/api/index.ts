@@ -20,6 +20,7 @@ import { selectSystemDirectory } from "./desktop";
 import type {
   FleetView,
   HubClientLink,
+  HubBackupView,
   HubReplicationInfo,
   FeishuAddBotResult,
   FeishuChatList,
@@ -449,6 +450,9 @@ export const api = {
   status: () => get<Status>("/api/v1/status"),
   localStatus: () => getLocal<Status>("/api/v1/status"),
   hubReplication: () => getLocal<HubReplicationInfo>("/api/v1/hub/replication"),
+  hubBackup: () => getLocal<HubBackupView>("/api/v1/hub/backup"),
+  startHubBackup: (hostID: string) => postChecked<HubBackupView>("/api/v1/hub/backup", { host_id: hostID }, { local: true }),
+  stopHubBackup: () => delChecked<{ ok: boolean; warning?: string }>("/api/v1/hub/backup"),
   hubClientLink: () => getChecked<HubClientLink>("/api/v1/hub/client-link", { local: true }),
   fleet: () => getLocal<FleetView>("/api/v1/fleet"),
   keepAwakeStatus: () => get<KeepAwakeStatus>("/api/v1/system/keep-awake"),

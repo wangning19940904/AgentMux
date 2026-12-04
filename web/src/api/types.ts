@@ -2977,6 +2977,26 @@ export interface HubClientLink {
 // Why the hub refused to make a phone link.
 export type HubClientLinkRefusal = "disabled" | "loopback" | "insecure";
 
+// HubBackupView is this machine's part in a backup Hub pair
+// (server/hub_backup.go): "follow" keeps a copy of the Hub on an SSH server
+// ("lead") and runs on its own while that server cannot be reached.
+export interface HubBackupView {
+  available: boolean;
+  reason?: string;
+  mode?: "lead" | "follow";
+  host_id?: string;
+  host_name?: string;
+  since?: string;
+  status?: {
+    role: "none" | "primary" | "standby" | "fenced";
+    isolated?: boolean;
+    applied_seq?: number;
+    follower?: { running: boolean; applied_seq: number; primary_head: number; last_sync?: string; last_error?: string };
+  };
+  followers?: { device_id: string; name: string; applied_seq?: number; last_seen_at?: string }[];
+  linked?: boolean;
+}
+
 export interface HubReplicationInfo {
   enabled: boolean;
   // Whether this machine serves as a hub, and its name.

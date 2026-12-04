@@ -336,6 +336,7 @@ func (s *Server) registerDeviceRoutes() {
 	s.registerPhoneRoutes()
 	s.registerPassiveLinkRoutes()
 	s.registerHubStandbyRoutes()
+	s.registerHubBackupRoutes()
 	if s.linkHub != nil {
 		// Devices that can reach the management port may pair through it. The
 		// two paths check their own credentials and sit outside /api/, so the
@@ -909,6 +910,10 @@ func (n *nodeLink) start(state linkpkg.State) {
 		State: state, Info: info,
 		Handler: linkpkg.LocalAPIHandler(linkpkg.LoopbackAddr(s.cfg.Server.Addr), token), Log: s.log,
 		ReportInterval: n.reportInterval,
+	}
+	if state.Via != "" {
+		// A backup hub's follower reaches it over SSH (hub_backup.go).
+		client.Dial = s.sshLinkDialer(state.Via)
 	}
 	n.client, n.cancel = client, cancel
 	go func() { _ = client.Run(ctx) }()

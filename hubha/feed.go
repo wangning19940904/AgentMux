@@ -27,6 +27,7 @@ const (
 	changesPath  = "/uplink/v1/hub/changes"
 	snapshotPath = "/uplink/v1/hub/snapshot"
 	identityPath = "/uplink/v1/hub/identity"
+	statePath    = "/uplink/v1/hub/state"
 
 	// FeedPrefix is where the feed's routes live on a hub's uplink.
 	FeedPrefix = "/uplink/v1/hub/"
@@ -57,6 +58,26 @@ type ChangesResponse struct {
 	SchemaVersion int               `json:"schema_version"`
 	Head          int64             `json:"head"`
 	Changes       []store.HubChange `json:"changes"`
+}
+
+// PrimaryState is the primary's answer to a standby that probes it.
+type PrimaryState struct {
+	Role  store.HubRole `json:"role"`
+	Epoch int64         `json:"epoch"`
+	Head  int64         `json:"head"`
+}
+
+// ProbePrimary asks the primary, up the link client carries, whether it is
+// there and serving as the primary.
+func ProbePrimary(ctx context.Context, client *http.Client) (PrimaryState, error) {
+	if client == nil {
+		return PrimaryState{}, errNoLink
+	}
+	var state PrimaryState
+	if err := getJSON(ctx, client, statePath, &state); err != nil {
+		return PrimaryState{}, err
+	}
+	return state, nil
 }
 
 // NewFeedHandler serves the feed to devices the hub marked as its standby.
@@ -150,6 +171,20 @@ func NewFeedHandler(source Source, identity func() (Identity, error), tracker *T
 		if err := source.WriteHubSnapshot(r.Context(), w); err != nil {
 			log.Warn("write hub snapshot failed", "err", err)
 		}
+	})
+	// state answers a standby that wants to know whether the primary is
+	// there, without fetching anything (Controller.Probe in follow mode).
+	mux.HandleFunc("GET "+statePath, func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := authorized(w, r); !ok {
+			return
+		}
+		state, err := source.HubReplication(r.Context())
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "the hub could not read its replication state")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, PrimaryState{Role: state.Role, Epoch: state.Epoch, Head: state.HeadSeq})
 	})
 	mux.HandleFunc("GET "+identityPath, func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := authorized(w, r); !ok {

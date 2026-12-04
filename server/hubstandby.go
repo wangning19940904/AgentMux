@@ -32,9 +32,17 @@ type hubStandby struct {
 	controller *hubha.Controller
 	tracker    *hubha.Tracker
 	follower   *hubha.Follower
+	feed       http.Handler
 	// peer is true while this machine's link runs on its hub-peer
 	// membership rather than one the administrator joined.
 	peer bool
+	// cancel stops a controller started at runtime (hub_backup.go).
+	cancel context.CancelFunc
+}
+
+// ha is this machine's standby setup, or nil when it has none.
+func (s *Server) ha() *hubStandby {
+	return s.hubHA.Load()
 }
 
 func (s *Server) hubLeaseSecret() (string, error) {
@@ -52,20 +60,47 @@ func (s *Server) hubLeaseSecret() (string, error) {
 }
 
 // setupHubStandby builds the controller; uplink is what devices' requests
-// reach today, and the result also serves the standby's feed.
+// reach today, and the result also serves the standby's feed. With a lease
+// secret the hub takes its role from a relay; with a backup pair
+// (hub_backup.go) it leads or follows. A hub with PostgreSQL and neither can
+// still be paired later, so the feed route is always in place.
 func (s *Server) setupHubStandby(uplink http.Handler) http.Handler {
 	secret, err := s.hubLeaseSecret()
 	if err != nil {
 		s.log.Error("standby hub disabled", "err", err)
 		return uplink
 	}
-	if secret == "" {
+	if s.st == nil || !s.st.IsPostgres() {
+		if secret != "" {
+			s.log.Error("standby hub disabled: it needs PostgreSQL")
+		}
 		return uplink
 	}
-	if !s.st.IsPostgres() {
-		s.log.Error("standby hub disabled: it needs PostgreSQL")
-		return uplink
+	switch pair, paired, pairErr := s.loadHubPair(); {
+	case secret != "":
+		if paired {
+			s.log.Warn("[hub] lease_secret is set, so this hub takes its role from the relay and ignores its backup pair", "mode", pair.Mode)
+		}
+		s.installHA(s.newRelayStandby(secret))
+	case pairErr != nil:
+		s.log.Error("backup hub pair could not be read", "err", pairErr)
+	case paired:
+		s.installHA(s.newPairedStandby(pair))
 	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, hubha.FeedPrefix) {
+			if ha := s.ha(); ha != nil {
+				ha.feed.ServeHTTP(w, r)
+				return
+			}
+		}
+		uplink.ServeHTTP(w, r)
+	})
+}
+
+// newRelayStandby is the standby set up with [hub] lease_secret: a relay in
+// front of two hubs grants one of them the lease.
+func (s *Server) newRelayStandby(secret string) *hubStandby {
 	ha := &hubStandby{tracker: hubha.NewTracker()}
 	ha.follower = &hubha.Follower{Sink: s.st, Uplink: s.node.uplink, SaveIdentity: s.saveHubIdentity,
 		BeforeSnapshot: s.handOverAccounts, Log: s.log}
@@ -88,7 +123,14 @@ func (s *Server) setupHubStandby(uplink http.Handler) http.Handler {
 			}()
 		},
 	}
-	s.hubHA = ha
+	ha.feed = hubha.NewFeedHandler(s.st, s.hubIdentity, ha.tracker, s.log)
+	return ha
+}
+
+// installHA makes ha this machine's standby setup and lets its controller
+// decide who may connect and pair.
+func (s *Server) installHA(ha *hubStandby) {
+	s.hubHA.Store(ha)
 	s.linkHub.SetGate(ha.controller.Accepting)
 	s.linkHub.SetPairedHook(func(ctx context.Context) {
 		state, err := s.st.HubReplication(ctx)
@@ -99,30 +141,57 @@ func (s *Server) setupHubStandby(uplink http.Handler) http.Handler {
 			s.log.Warn("the standby hub has not received a newly paired device yet; it cannot connect through the standby until it does")
 		}
 	})
-	feed := hubha.NewFeedHandler(s.st, s.hubIdentity, ha.tracker, s.log)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, hubha.FeedPrefix) {
-			feed.ServeHTTP(w, r)
-			return
-		}
-		uplink.ServeHTTP(w, r)
-	})
+}
+
+// uninstallHA drops the standby setup: devices are admitted as on a lone hub.
+func (s *Server) uninstallHA() {
+	ha := s.hubHA.Swap(nil)
+	s.linkHub.SetGate(nil)
+	s.linkHub.SetPairedHook(nil)
+	if ha != nil && ha.cancel != nil {
+		ha.cancel()
+	}
 }
 
 // startHubStandby takes up the stored role once the server runs.
 func (s *Server) startHubStandby(ctx context.Context) error {
-	if s.hubHA == nil {
-		return nil
-	}
-	if err := s.hubHA.controller.Start(ctx); err != nil {
-		return fmt.Errorf("standby hub: %w", err)
-	}
+	s.haMu.Lock()
+	s.haCtx = ctx
+	s.haMu.Unlock()
 	// Accounts this hub kept for its primary go over once it can reach the
 	// authority, or are taken here if this hub became the primary first.
 	go s.runAccountHandover(ctx)
-	if state, err := s.st.HubReplication(ctx); err == nil && state.Role == store.HubRoleStandby {
-		s.ensureHubPeerLink()
+	ha := s.ha()
+	if ha == nil {
+		return nil
 	}
+	if err := s.startHA(ha); err != nil {
+		return fmt.Errorf("standby hub: %w", err)
+	}
+	if ha.controller.Mode == hubha.ModeRelay {
+		if state, err := s.st.HubReplication(ctx); err == nil && state.Role == store.HubRoleStandby {
+			s.ensureHubPeerLink()
+		}
+	}
+	return nil
+}
+
+// startHA runs ha's controller until the server stops or the setup is
+// dropped.
+func (s *Server) startHA(ha *hubStandby) error {
+	s.haMu.Lock()
+	parent := s.haCtx
+	s.haMu.Unlock()
+	if parent == nil {
+		// The server is not running yet; startHubStandby starts it.
+		return nil
+	}
+	ctx, cancel := context.WithCancel(parent)
+	if err := ha.controller.Start(ctx); err != nil {
+		cancel()
+		return err
+	}
+	ha.cancel = cancel
 	return nil
 }
 
@@ -143,15 +212,17 @@ func (s *Server) ensureHubPeerLink() {
 		return
 	}
 	s.node.start(state)
-	s.hubHA.peer = true
+	if ha := s.ha(); ha != nil {
+		ha.peer = true
+	}
 }
 
 // stopHubPeerLink drops the peer membership once this hub is the primary
 // again: it would only connect to itself.
 func (s *Server) stopHubPeerLink() {
-	if s.hubHA != nil && s.hubHA.peer {
+	if ha := s.ha(); ha != nil && ha.peer {
 		s.node.stop()
-		s.hubHA.peer = false
+		ha.peer = false
 	}
 }
 
@@ -172,7 +243,7 @@ func (s *Server) hubPeerDeviceID() string {
 // A device allowed to follow this hub is the standby while this hub is the
 // primary; while this hub follows, it is the one serving as the hub.
 func (s *Server) deviceHubLabels(ctx context.Context) map[string]string {
-	if s.hubHA == nil {
+	if s.ha() == nil {
 		return nil
 	}
 	roles, err := s.st.DeviceHubRoles(ctx)
@@ -302,16 +373,17 @@ func (s *Server) handleHubReplication(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	hostname, _ := os.Hostname()
 	out := map[string]any{"enabled": false, "hub": s.linkHub != nil, "name": strings.TrimSuffix(hostname, ".local")}
-	if s.hubHA == nil {
+	ha := s.ha()
+	if ha == nil {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	status, err := s.hubHA.controller.Status(r.Context())
+	status, err := ha.controller.Status(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	out["enabled"], out["status"], out["standbys"] = true, status, s.hubHA.tracker.Standbys()
+	out["enabled"], out["status"], out["standbys"] = true, status, ha.tracker.Standbys()
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -319,7 +391,7 @@ func (s *Server) handleHubReplication(w http.ResponseWriter, r *http.Request) {
 // Allowing one also gives this hub a membership of its own, which it uses to
 // follow the other hub if it ever loses the lease.
 func (s *Server) handleHubStandby(w http.ResponseWriter, r *http.Request) {
-	if s.hubHA == nil {
+	if ha := s.ha(); ha == nil || ha.controller.Mode != hubha.ModeRelay {
 		writeErr(w, http.StatusServiceUnavailable, "set [hub] lease_secret on both hubs and the relay first")
 		return
 	}

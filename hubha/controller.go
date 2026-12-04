@@ -30,6 +30,36 @@ const (
 // ErrNotPrimary is why a hub that is not the primary refuses devices.
 var ErrNotPrimary = errors.New("this hub is not the primary right now; devices reach the primary through the relay")
 
+// Mode is how a hub learns whether it is the primary.
+type Mode string
+
+const (
+	// ModeRelay takes the lease from a relay in front of two hubs. It is
+	// the default.
+	ModeRelay Mode = ""
+	// ModeLead is a hub that is always the primary: an always-on server
+	// whose copy another machine keeps (ModeFollow). Nothing grants it a
+	// lease, so nothing fences it.
+	ModeLead Mode = "lead"
+	// ModeFollow follows a ModeLead hub over this machine's link to it and
+	// takes over on its own while that hub cannot be reached, so this
+	// machine keeps working. Once the lead answers again it follows it
+	// once more and reloads its copy: hub data written meanwhile is
+	// dropped, except accounts, which BeforeSnapshot hands over first.
+	ModeFollow Mode = "follow"
+)
+
+const (
+	// DefaultIsolateAfter is how long a following hub goes without
+	// reaching the lead before it takes over.
+	DefaultIsolateAfter = 2 * time.Minute
+	probeTimeout        = 10 * time.Second
+)
+
+// probeInterval is how often a hub that took over asks whether the lead is
+// back. Tests shorten it.
+var probeInterval = 15 * time.Second
+
 // ControllerStore is the database half of the controller.
 type ControllerStore interface {
 	HubReplication(ctx context.Context) (store.HubReplicationState, error)
@@ -58,6 +88,13 @@ type Controller struct {
 	// OnPromote runs when this hub becomes the primary.
 	OnPromote func()
 	Log       *slog.Logger
+	// Mode says who makes this hub the primary; the zero value is the relay.
+	Mode Mode
+	// IsolateAfter is, in ModeFollow, how long the lead may go unreached
+	// before this hub takes over. Zero means DefaultIsolateAfter.
+	IsolateAfter time.Duration
+	// Probe asks, in ModeFollow, whether the lead is there and serving.
+	Probe func(ctx context.Context) error
 
 	mu         sync.Mutex
 	ctx        context.Context
@@ -65,6 +102,11 @@ type Controller struct {
 	epoch      int64
 	leaseUntil time.Time
 	follow     context.CancelFunc
+	// followSince is when this hub last started following, in ModeFollow.
+	followSince time.Time
+	// isolated is true while a ModeFollow hub serves on its own.
+	isolated  bool
+	lastProbe time.Time
 }
 
 // LeaseRequest is the relay's call.
@@ -88,6 +130,10 @@ type Status struct {
 	LeaseUntil *time.Time      `json:"lease_until,omitempty"`
 	Ready      bool            `json:"ready"`
 	Follower   *FollowerStatus `json:"follower,omitempty"`
+	Mode       Mode            `json:"mode,omitempty"`
+	// Isolated says a ModeFollow hub serves on its own because it cannot
+	// reach the lead.
+	Isolated bool `json:"isolated,omitempty"`
 }
 
 // Start reads the stored role and runs until ctx ends. A primary starts
@@ -105,6 +151,37 @@ func (c *Controller) Start(ctx context.Context) error {
 	c.ctx = ctx
 	c.role, c.epoch = state.Role, state.Epoch
 	c.mu.Unlock()
+	switch c.Mode {
+	case ModeLead:
+		if state.Role != store.HubRolePrimary {
+			if err := c.setRole(ctx, store.HubRolePrimary, max(state.Epoch, 1)); err != nil {
+				return err
+			}
+			c.Log.Info("this hub leads: it is the primary", "was", string(state.Role))
+		}
+		go c.watch(ctx)
+		return nil
+	case ModeFollow:
+		if state.Role == store.HubRolePrimary || state.Role == store.HubRoleFenced {
+			// It served on its own before it stopped; it keeps doing so
+			// until the lead answers.
+			if err := c.setRole(ctx, store.HubRolePrimary, state.Epoch); err != nil {
+				return err
+			}
+			c.mu.Lock()
+			c.isolated = true
+			c.mu.Unlock()
+		} else {
+			if state.Role != store.HubRoleStandby {
+				if err := c.setRole(ctx, store.HubRoleStandby, state.Epoch); err != nil {
+					return err
+				}
+			}
+			c.startFollowing()
+		}
+		go c.watch(ctx)
+		return nil
+	}
 	if state.Role == store.HubRolePrimary {
 		if err := c.setRole(ctx, store.HubRoleFenced, state.Epoch); err != nil {
 			return err
@@ -124,6 +201,10 @@ func (c *Controller) Accepting() error {
 	switch {
 	case c.role == store.HubRoleNone:
 		return nil
+	case c.role == store.HubRolePrimary && c.Mode == ModeLead:
+		return nil
+	case c.role == store.HubRolePrimary && c.Mode == ModeFollow && c.isolated:
+		return nil
 	case c.role == store.HubRolePrimary && time.Now().Before(c.leaseUntil):
 		return nil
 	default:
@@ -137,8 +218,9 @@ func (c *Controller) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	out := Status{HubReplicationState: state, Ready: c.ready(ctx, state)}
+	out := Status{HubReplicationState: state, Ready: c.ready(ctx, state), Mode: c.Mode}
 	c.mu.Lock()
+	out.Isolated = c.isolated
 	if !c.leaseUntil.IsZero() && state.Role == store.HubRolePrimary {
 		until := c.leaseUntil
 		out.LeaseUntil = &until
@@ -153,6 +235,10 @@ func (c *Controller) Status(ctx context.Context) (Status, error) {
 
 // ServeLease answers the relay.
 func (c *Controller) ServeLease(w http.ResponseWriter, r *http.Request) {
+	if c.Mode != ModeRelay {
+		writeError(w, http.StatusConflict, "this hub does not take its lease from a relay")
+		return
+	}
 	token, _ := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer ")
 	if c.Secret == "" || subtle.ConstantTimeCompare([]byte(token), []byte(c.Secret)) != 1 {
 		writeError(w, http.StatusUnauthorized, "wrong lease secret")
@@ -289,10 +375,13 @@ func (c *Controller) watch(ctx context.Context) {
 		c.mu.Lock()
 		role, epoch, until := c.role, c.epoch, c.leaseUntil
 		c.mu.Unlock()
+		if c.Mode == ModeFollow {
+			c.checkFollow(ctx, role, epoch)
+		}
 		if role != store.HubRolePrimary {
 			continue
 		}
-		if time.Now().After(until) {
+		if c.Mode == ModeRelay && time.Now().After(until) {
 			if err := c.setRole(ctx, store.HubRoleFenced, epoch); err != nil {
 				c.Log.Warn("fence the hub failed", "err", err)
 				continue
@@ -312,9 +401,75 @@ func (c *Controller) watch(ctx context.Context) {
 	}
 }
 
+// checkFollow is ModeFollow's part of the watch: take over when the lead
+// has been out of reach too long, and follow it again once it answers.
+func (c *Controller) checkFollow(ctx context.Context, role store.HubRole, epoch int64) {
+	now := time.Now()
+	c.mu.Lock()
+	isolated, since, lastProbe := c.isolated, c.followSince, c.lastProbe
+	c.mu.Unlock()
+	switch {
+	case role == store.HubRoleStandby && !isolated:
+		after := c.IsolateAfter
+		if after <= 0 {
+			after = DefaultIsolateAfter
+		}
+		reached := since
+		if c.Follower != nil {
+			if last := c.Follower.Status().LastSync; last != nil && last.After(reached) {
+				reached = *last
+			}
+		}
+		if now.Sub(reached) < after {
+			return
+		}
+		c.stopFollowing()
+		if err := c.setRole(ctx, store.HubRolePrimary, epoch); err != nil {
+			c.Log.Warn("take over from the lead hub failed", "err", err)
+			c.startFollowing()
+			return
+		}
+		c.mu.Lock()
+		c.isolated = true
+		c.mu.Unlock()
+		c.Log.Warn("the lead hub has been out of reach; this hub serves on its own until it answers", "since", reached)
+		if c.OnPromote != nil {
+			c.OnPromote()
+		}
+	case role == store.HubRolePrimary && isolated:
+		if c.Probe == nil || now.Sub(lastProbe) < probeInterval {
+			return
+		}
+		c.mu.Lock()
+		c.lastProbe = now
+		c.mu.Unlock()
+		probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+		err := c.Probe(probeCtx)
+		cancel()
+		if err != nil {
+			return
+		}
+		// The lead is back. What this hub wrote alone is dropped when the
+		// copy reloads; BeforeSnapshot hands its accounts over first.
+		if err := c.setRole(ctx, store.HubRoleStandby, epoch); err != nil {
+			c.Log.Warn("follow the lead hub again failed", "err", err)
+			return
+		}
+		c.mu.Lock()
+		c.isolated = false
+		c.mu.Unlock()
+		c.Log.Info("the lead hub answers again; this hub follows it and reloads its copy")
+		if c.OnFence != nil {
+			c.OnFence()
+		}
+		c.startFollowing()
+	}
+}
+
 func (c *Controller) startFollowing() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.followSince = time.Now()
 	if c.follow != nil || c.Follower == nil || c.ctx == nil {
 		return
 	}
