@@ -856,27 +856,73 @@
   text-align: center;
 }
 
-.hosting-note {
-  display: flex;
-  flex-wrap: wrap;
+/* Local or Online mode, above the desktop app's sign-in card. */
+.hosting-mode {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  width: 100%;
+}
+
+.hosting-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  width: 100%;
+  padding: 3px;
+  box-sizing: border-box;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+}
+
+.hosting-mode-switch button {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px 10px;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 12px;
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hosting-mode-switch button:hover:not(:disabled):not(.active) {
+  color: var(--text);
+}
+
+.hosting-mode-switch button.active {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(20, 20, 22, 0.08), 0 0 0 1px var(--border);
+  cursor: default;
+}
+
+.hosting-mode-switch button:disabled:not(.active) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.hosting-mode-switch button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.hosting-mode-caption {
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
+  line-height: 1.5;
   text-align: center;
 }
 
-.hosting-note > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.hosting-note .sign-in-link {
-  font-size: 12px;
-}
-
-.sign-in-desktop .hosting-note button {
+.sign-in-desktop .hosting-mode button {
   --wails-draggable: no-drag;
 }

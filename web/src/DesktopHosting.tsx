@@ -13,10 +13,10 @@ import { confirmAction } from "./components/ConfirmDialog";
 import { useI18n } from "./i18n";
 import { SignInFrame } from "./SignInGate";
 
-// Where the desktop app's AgentMux runs: on this Mac, with its own database
-// and local accounts, or on the central server, with an account registered
-// there. The app asks at first start; Settings and the sign-in screen switch
-// at any time.
+// Where the desktop app's AgentMux runs: Local mode, on this Mac with its own
+// database and local accounts, or Online mode, on the central server with an
+// account registered there. The app asks at first start; Settings and the
+// sign-in screen switch at any time.
 
 type Mode = Exclude<DesktopHostingMode, "">;
 
@@ -112,32 +112,50 @@ export async function switchDesktopHosting(
   return "";
 }
 
-// HostingSwitchNote sits under the desktop app's sign-in card: where this
-// sign-in goes, and a way to use the other place instead.
-export function HostingSwitchNote() {
+// HostingModeSwitch sits above the desktop app's sign-in card: Local mode
+// (accounts and passwords kept on this Mac) or Online mode (an account
+// registered on the hosted server), with a way to switch.
+export function HostingModeSwitch() {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const status = desktopHostingStatus();
   if (!isDesktopApp() || !status || status.mode === "") return null;
-  const hosted = isHostedDesktop();
-  if (!hosted && (!status.hosted_url || status.error)) return null;
+  const current: Mode = isHostedDesktop() ? "hosted" : "local";
+  const server = hostedServerName(status);
+  const onlineAvailable = current === "hosted" || (Boolean(status.hosted_url) && !status.error);
 
-  async function switchMode() {
+  async function switchTo(mode: Mode) {
+    if (mode === current || busy) return;
     setBusy(true);
-    setError(await switchDesktopHosting(hosted ? "local" : "hosted", t));
+    setError(await switchDesktopHosting(mode, t));
     setBusy(false);
   }
 
+  const modes: { id: Mode; icon: ReactNode; label: string; disabled: boolean; title?: string }[] = [
+    { id: "local", icon: <Laptop size={14} aria-hidden="true" />, label: t("hosting.localTitle"), disabled: false },
+    {
+      id: "hosted", icon: <Cloud size={14} aria-hidden="true" />, label: t("hosting.hostedTitle"), disabled: !onlineAvailable,
+      title: onlineAvailable ? undefined : t("hosting.hostedUnavailable", { message: status.error ?? "" }),
+    },
+  ];
+  const caption = current === "hosted"
+    ? t("hosting.modeHostedCaption", { server })
+    : onlineAvailable ? t("hosting.modeLocalCaption") : t("hosting.hostedUnavailable", { message: status.error ?? "" });
+
   return (
-    <div className="hosting-note">
-      <span>
-        {hosted ? <Cloud size={13} aria-hidden="true" /> : <Laptop size={13} aria-hidden="true" />}
-        {hosted ? t("hosting.noteHosted", { server: hostedServerName(status) }) : t("hosting.noteLocal")}
-      </span>
-      <button type="button" className="sign-in-link" disabled={busy} onClick={() => void switchMode()}>
-        {t(hosted ? "hosting.useLocalInstead" : "hosting.useHostedInstead")}
-      </button>
+    <div className="hosting-mode">
+      <div className="hosting-mode-switch" role="radiogroup" aria-label={t("hosting.modeLabel")} aria-busy={busy || undefined}>
+        {modes.map((mode) => (
+          <button key={mode.id} type="button" role="radio" aria-checked={current === mode.id}
+            className={current === mode.id ? "active" : undefined} title={mode.title}
+            disabled={mode.disabled || (busy && current !== mode.id)} onClick={() => void switchTo(mode.id)}>
+            {busy && current !== mode.id ? <Loader2 size={14} className="sign-in-spin" aria-hidden="true" /> : mode.icon}
+            <span>{mode.label}</span>
+          </button>
+        ))}
+      </div>
+      <p className="hosting-mode-caption">{caption}</p>
       {error && <p className="sign-in-message sign-in-error" role="alert"><AlertCircle size={14} aria-hidden="true" />{error}</p>}
     </div>
   );
