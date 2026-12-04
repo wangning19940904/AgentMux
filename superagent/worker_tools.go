@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/wangning19940904/AgentMux/core"
@@ -162,12 +161,7 @@ func (p toolProbe) mcpServers(runtimeID string) []string {
 func desktopSession() bool {
 	switch runtime.GOOS {
 	case "darwin":
-		info, err := os.Stat("/dev/console")
-		if err != nil {
-			return false
-		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		return ok && int(stat.Uid) == os.Getuid()
+		return ownsConsole()
 	case "linux":
 		return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
 	}
