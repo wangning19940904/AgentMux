@@ -53,6 +53,9 @@ func newCodexAppClient(ctx context.Context, agent *codexAgent, workDir string) (
 		name = path
 	}
 	args := codexAppServerArgs(ctx)
+	if agent.Name() == "traecli" {
+		args = []string{"app-server", "--listen", "stdio://"}
+	}
 	cmd := exec.Command(name, args...)
 	cmd.Dir = workDir
 	cmd.Env = runner.BuildEnv(agent.env)

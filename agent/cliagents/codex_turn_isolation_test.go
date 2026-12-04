@@ -73,90 +73,94 @@ func (f *turnTestServer) event(method, turnID string, extra map[string]any) {
 }
 
 func TestAppServerCancelledTurnCannotPoisonNextTurn(t *testing.T) {
-	starts := 0
-	declined := make(chan bool, 1)
-	f := newTurnTestServer(t, func(f *turnTestServer, request map[string]any) {
-		switch request["method"] {
-		case "turn/start":
-			starts++
-			if starts == 1 {
-				f.reply(request, map[string]any{"turn": map[string]any{"id": "old"}})
-				f.event("item/agentMessage/delta", "old", map[string]any{"delta": "old output"})
-				return
+	for _, runtimeID := range []string{"codex", "traecli"} {
+		t.Run(runtimeID, func(t *testing.T) {
+			starts := 0
+			declined := make(chan bool, 1)
+			f := newTurnTestServer(t, func(f *turnTestServer, request map[string]any) {
+				switch request["method"] {
+				case "turn/start":
+					starts++
+					if starts == 1 {
+						f.reply(request, map[string]any{"turn": map[string]any{"id": "old"}})
+						f.event("item/agentMessage/delta", "old", map[string]any{"delta": "old output"})
+						return
+					}
+					// These are late events from the stopped turn. They arrive
+					// before the new RPC reply, so admission cannot know its ID yet.
+					f.event("turn/completed", "old", map[string]any{"turn": map[string]any{"id": "old", "status": "interrupted"}})
+					f.event("error", "old", map[string]any{"error": map[string]any{"message": "old failure"}})
+					f.send(map[string]any{"id": 900, "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "old"}})
+					// More than the original 256-slot inbox, before the RPC
+					// response. A blocking route would deadlock the shared reader.
+					for range 1024 {
+						f.event("item/agentMessage/delta", "new", map[string]any{"delta": "x"})
+					}
+					f.reply(request, map[string]any{"turn": map[string]any{"id": "new"}})
+					f.event("turn/completed", "new", map[string]any{"turn": map[string]any{"id": "new", "status": "completed"}})
+				case "turn/interrupt", "model/list":
+					f.reply(request, map[string]any{})
+				default:
+					if id, ok := rpcID(request); ok && id == 900 {
+						result, _ := request["result"].(map[string]any)
+						declined <- result["decision"] == "decline"
+					}
+				}
+			})
+			s := &codexSession{agent: &codexAgent{runtimeID: runtimeID}, client: f.client, threadID: "thread"}
+			if err := f.client.register("thread", s); err != nil {
+				t.Fatal(err)
 			}
-			// These are late events from the stopped turn. They arrive
-			// before the new RPC reply, so admission cannot know its ID yet.
-			f.event("turn/completed", "old", map[string]any{"turn": map[string]any{"id": "old", "status": "interrupted"}})
-			f.event("error", "old", map[string]any{"error": map[string]any{"message": "old failure"}})
-			f.send(map[string]any{"id": 900, "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "old"}})
-			// More than the original 256-slot inbox, before the RPC
-			// response. A blocking route would deadlock the shared reader.
-			for range 1024 {
-				f.event("item/agentMessage/delta", "new", map[string]any{"delta": "x"})
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			firstCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			first, err := s.Send(firstCtx, "first")
+			if err != nil {
+				t.Fatal(err)
 			}
-			f.reply(request, map[string]any{"turn": map[string]any{"id": "new"}})
-			f.event("turn/completed", "new", map[string]any{"turn": map[string]any{"id": "new", "status": "completed"}})
-		case "turn/interrupt", "model/list":
-			f.reply(request, map[string]any{})
-		default:
-			if id, ok := rpcID(request); ok && id == 900 {
-				result, _ := request["result"].(map[string]any)
-				declined <- result["decision"] == "decline"
+			cancelled := false
+			for event := range first {
+				if event.Type == core.EventOutput {
+					stop()
+				}
+				cancelled = cancelled || errors.Is(event.Err, context.Canceled)
 			}
-		}
-	})
-	s := &codexSession{agent: &codexAgent{}, client: f.client, threadID: "thread"}
-	if err := f.client.register("thread", s); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	firstCtx, stop := context.WithCancel(ctx)
-	defer stop()
-	first, err := s.Send(firstCtx, "first")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cancelled := false
-	for event := range first {
-		if event.Type == core.EventOutput {
-			stop()
-		}
-		cancelled = cancelled || errors.Is(event.Err, context.Canceled)
-	}
-	if !cancelled {
-		t.Fatal("first turn was not cancelled")
-	}
-	// Late notifications for an idle session must not fill its inbox.
-	for range codexInboxLimit + 1 {
-		f.client.routeServerMessage(map[string]any{"method": "item/agentMessage/delta", "params": map[string]any{"threadId": "thread", "turnId": "old", "delta": "ignored"}})
-	}
-	if _, err := f.client.call(ctx, "model/list", nil); err != nil {
-		t.Fatalf("shared reader blocked after cancellation: %v", err)
-	}
-	second, err := s.Send(ctx, "second")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var final string
-	for event := range second {
-		if event.Err != nil || event.Type == core.EventPermission || event.TurnID == "old" {
-			t.Fatalf("old turn leaked into new turn: %+v", event)
-		}
-		if event.Final {
-			final = event.Text
-		}
-	}
-	if final != strings.Repeat("x", 1024) {
-		t.Fatalf("new turn lost output: got %d characters", len(final))
-	}
-	select {
-	case ok := <-declined:
-		if !ok {
-			t.Fatal("stale approval request was not declined")
-		}
-	case <-ctx.Done():
-		t.Fatal("stale approval request was left pending")
+			if !cancelled {
+				t.Fatal("first turn was not cancelled")
+			}
+			// Late notifications for an idle session must not fill its inbox.
+			for range codexInboxLimit + 1 {
+				f.client.routeServerMessage(map[string]any{"method": "item/agentMessage/delta", "params": map[string]any{"threadId": "thread", "turnId": "old", "delta": "ignored"}})
+			}
+			if _, err := f.client.call(ctx, "model/list", nil); err != nil {
+				t.Fatalf("shared reader blocked after cancellation: %v", err)
+			}
+			second, err := s.Send(ctx, "second")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var final string
+			for event := range second {
+				if event.Err != nil || event.Type == core.EventPermission || event.TurnID == "old" {
+					t.Fatalf("old turn leaked into new turn: %+v", event)
+				}
+				if event.Final {
+					final = event.Text
+				}
+			}
+			if final != strings.Repeat("x", 1024) {
+				t.Fatalf("new turn lost output: got %d characters", len(final))
+			}
+			select {
+			case ok := <-declined:
+				if !ok {
+					t.Fatal("stale approval request was not declined")
+				}
+			case <-ctx.Done():
+				t.Fatal("stale approval request was left pending")
+			}
+		})
 	}
 }
 

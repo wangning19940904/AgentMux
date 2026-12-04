@@ -38,7 +38,9 @@ func registerCodex() {
 }
 
 type codexAgent struct {
+	runtimeID                 string
 	binary                    string
+	ensureAuth                func(context.Context, map[string]string) error
 	systemPrompt              string
 	defaultModel              string
 	defaultReasoningEffort    string
@@ -104,6 +106,9 @@ func newCodexAgent(cfg map[string]any) *codexAgent {
 }
 
 func (a *codexAgent) Name() string {
+	if a.runtimeID != "" {
+		return a.runtimeID
+	}
 	return "codex"
 }
 
@@ -319,6 +324,11 @@ func (a *codexAgent) Stop(context.Context) error {
 }
 
 func (a *codexAgent) appClient(ctx context.Context, workDir string) (*codexAppClient, error) {
+	if a.ensureAuth != nil {
+		if err := a.ensureAuth(ctx, a.env); err != nil {
+			return nil, err
+		}
+	}
 	a.clientMu.Lock()
 	defer a.clientMu.Unlock()
 	if a.client != nil && !a.client.isClosed() {
@@ -347,7 +357,7 @@ func (a *codexAgent) appClient(ctx context.Context, workDir string) (*codexAppCl
 }
 
 // detachedServer reports whether this Agent's turns run on a detached
-// app-server. Codex Desktop threads keep their own app-servers.
+// app-server. Codex Desktop threads and Trae keep their own app-servers.
 func (a *codexAgent) detachedServer() bool {
 	return a.keepTurns && codexDetachSupported && !a.desktopMode && a.Name() == "codex"
 }
@@ -906,6 +916,11 @@ func (s *codexSession) Send(ctx context.Context, text string) (<-chan *core.Even
 }
 
 func (s *codexSession) SendInput(ctx context.Context, input core.AgentTurnInput) (<-chan *core.Event, error) {
+	if s.agent.ensureAuth != nil {
+		if err := s.agent.ensureAuth(ctx, s.agent.env); err != nil {
+			return nil, err
+		}
+	}
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
@@ -1244,6 +1259,12 @@ func (s *codexSession) turnStartParamsInput(threadID string, input core.AgentTur
 	case core.ApprovalModeYolo:
 		params["approvalPolicy"] = "never"
 		params["sandbox"] = "dangerFullAccess"
+	}
+	if s.agent != nil && s.agent.Name() == "traecli" {
+		if policy, ok := params["sandbox"].(string); ok {
+			params["sandboxPolicy"] = map[string]any{"type": policy}
+			delete(params, "sandbox")
+		}
 	}
 	return params
 }

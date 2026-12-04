@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/wangning19940904/AgentMux/internal/authflow"
+	"github.com/wangning19940904/AgentMux/internal/traeauth"
 )
 
 // AuthState describes whether a locally installed framework can use its own
@@ -81,6 +82,14 @@ var frameworkAuthConfigs = map[string]frameworkAuthConfig{
 		statusArgs: []string{"status"}, loginArgs: []string{"login"}, logoutArgs: []string{"logout"},
 		loginEnv: map[string]string{"NO_OPEN_BROWSER": "1"}, extraEnvKeys: []string{"CURSOR_API_KEY"},
 	},
+	"traecli": {
+		statusArgs: []string{"login", "status"}, loginArgs: []string{"login", "--sso-device"}, logoutArgs: []string{"logout"},
+	},
+	// Doubao CLI signs in by scanning a QR code with the Doubao mobile app,
+	// which the Console cannot show, so login stays in a terminal.
+	"doubao": {
+		statusArgs: []string{"auth", "status"}, logoutArgs: []string{"logout"},
+	},
 }
 
 const (
@@ -139,6 +148,17 @@ func CheckAuth(ctx context.Context, kind string) AuthStatus {
 	}
 	output, commandErr := frameworkCommandContext(checkCtx, binary, config.statusArgs...).CombinedOutput()
 	status.State = classifyFrameworkAuth(kind, output, commandErr)
+	if kind == "traecli" {
+		if meta, err := traeauth.ReadMetadata(nil); err == nil && meta.Managed && !meta.ExpiresAt.IsZero() {
+			status.AutoRefreshSupported = true
+			status.ExpiresAt = meta.ExpiresAt.UTC().Format(time.RFC3339)
+			if !meta.ExpiresAt.After(time.Now()) || traeauth.NeedsLogin(nil) {
+				status.State = AuthStateUnauthenticated
+				status.Detail = "TRAE login is no longer valid; automatic renewal or a new login is required"
+				return status
+			}
+		}
+	}
 	switch status.State {
 	case AuthStateAuthenticated:
 		status.Detail = "CLI reports a local login"
@@ -201,6 +221,9 @@ func classifyFrameworkAuth(kind string, output []byte, commandErr error) AuthSta
 			}
 			return AuthStateUnauthenticated
 		}
+	}
+	if kind == "doubao" {
+		return classifyDoubaoAuth(output, commandErr)
 	}
 	text := strings.ToLower(authflow.StripControls(string(output)))
 	for _, marker := range []string{
@@ -424,4 +447,22 @@ func CancelLogin(sessionID string) error {
 	session.Cancel("")
 	_ = session.CloseInput()
 	return nil
+}
+
+// classifyDoubaoAuth reads `doubao auth status`, which reports in Chinese:
+// "用户 ID：…" and "设备 ID：…" when signed in, "当前未登录", an expired-login
+// message or "请运行 `doubao login`" when not, and "无法确认登录状态" when it
+// cannot tell.
+func classifyDoubaoAuth(output []byte, commandErr error) AuthState {
+	text := authflow.StripControls(string(output))
+	switch {
+	case strings.Contains(text, "无法确认"):
+		return AuthStateUnknown
+	case strings.Contains(text, "未登录"), strings.Contains(text, "已失效"), strings.Contains(text, "重新登录"),
+		strings.Contains(text, "已退出登录"), strings.Contains(text, "`doubao login`"), strings.Contains(text, "login_required"):
+		return AuthStateUnauthenticated
+	case commandErr == nil && doubaoUserIDPattern.MatchString(text):
+		return AuthStateAuthenticated
+	}
+	return AuthStateUnknown
 }
