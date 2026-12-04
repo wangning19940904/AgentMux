@@ -3060,7 +3060,6 @@ export const en = {
     "messages.contacts.noOthers": "There is no one with a different owner to connect to yet.",
     "account.menu": "Account",
     "account.signedInAs": "Signed in as {name}",
-    "account.signedInAsLabel": "Signed in as",
     "hosted.pageTitle": "AgentMux — one switchboard for your coding agents",
     "hosted.signInPageTitle": "Sign in · AgentMux",
     "hosted.navLabel": "Sections",

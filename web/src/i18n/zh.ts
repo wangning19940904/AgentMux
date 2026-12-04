@@ -3062,7 +3062,6 @@ export const zh: Record<keyof typeof en, string> = {
     "messages.contacts.noOthers": "还没有属于其他所有者的对象可以连接。",
     "account.menu": "账号",
     "account.signedInAs": "已登录：{name}",
-    "account.signedInAsLabel": "当前登录",
     "hosted.pageTitle": "AgentMux：你所有编码 Agent 的总控台",
     "hosted.signInPageTitle": "登录 · AgentMux",
     "hosted.navLabel": "页面导航",

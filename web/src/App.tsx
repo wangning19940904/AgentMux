@@ -551,38 +551,39 @@ function Shell({
           onOpenMore={() => setMobileNavOpen((open) => !open)}
         />
 
-        {session && account && (
-          <div className="sidebar-account">
-            <AccountMenu session={session} account={account} onOpenAccount={() => setTab("accounts")} />
-          </div>
+        {session && account ? (
+          <footer className="sidebar-account">
+            <AccountMenu session={session} account={account} onOpenAccount={() => setTab("accounts")}
+              preferences={{ themeMode, setThemeMode, language, setLanguage }} />
+          </footer>
+        ) : (
+          <footer className="sidebar-footer">
+            <div className="sidebar-footer-brand">
+              <img className="brand-logo" src="/agentmux-logo.png" alt="" aria-hidden="true" />
+              <strong>AgentMux</strong>
+            </div>
+            <div className="sidebar-footer-actions">
+              <button
+                type="button"
+                className="sidebar-footer-icon-button"
+                title={t(resolvedTheme === "dark" ? "theme.switchToLight" : "theme.switchToDark")}
+                aria-label={t(resolvedTheme === "dark" ? "theme.switchToLight" : "theme.switchToDark")}
+                onClick={() => setThemeMode(resolvedTheme === "dark" ? "light" : "dark")}
+              >
+                {resolvedTheme === "dark" ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className="sidebar-footer-icon-button"
+                title={t(language === "zh" ? "lang.switchToEn" : "lang.switchToZh")}
+                aria-label={t(language === "zh" ? "lang.switchToEn" : "lang.switchToZh")}
+                onClick={() => setLanguage(language === "zh" ? "en" : "zh")}
+              >
+                <Languages size={15} aria-hidden="true" />
+              </button>
+            </div>
+          </footer>
         )}
-
-        <footer className="sidebar-footer">
-          <div className="sidebar-footer-brand">
-            <img className="brand-logo" src="/agentmux-logo.png" alt="" aria-hidden="true" />
-            <strong>AgentMux</strong>
-          </div>
-          <div className="sidebar-footer-actions">
-            <button
-              type="button"
-              className="sidebar-footer-icon-button"
-              title={t(resolvedTheme === "dark" ? "theme.switchToLight" : "theme.switchToDark")}
-              aria-label={t(resolvedTheme === "dark" ? "theme.switchToLight" : "theme.switchToDark")}
-              onClick={() => setThemeMode(resolvedTheme === "dark" ? "light" : "dark")}
-            >
-              {resolvedTheme === "dark" ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              className="sidebar-footer-icon-button"
-              title={t(language === "zh" ? "lang.switchToEn" : "lang.switchToZh")}
-              aria-label={t(language === "zh" ? "lang.switchToEn" : "lang.switchToZh")}
-              onClick={() => setLanguage(language === "zh" ? "en" : "zh")}
-            >
-              <Languages size={15} aria-hidden="true" />
-            </button>
-          </div>
-        </footer>
 
         <SidebarResizeHandle
           label={t("nav.resizePrimary")}
