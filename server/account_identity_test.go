@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -447,6 +448,66 @@ func TestAnAppCollectsItsGoogleSignInWithTheVerifier(t *testing.T) {
 	if code := host.browser(t).do(http.MethodPost, "/api/v1/auth/google/exchange", map[string]string{"verifier": verifier}, nil); code != http.StatusAccepted {
 		t.Fatalf("a second collection = %d", code)
 	}
+}
+
+func TestTheDesktopAppsGoogleSignInAlsoSignsInItsBrowser(t *testing.T) {
+	host, _ := newIdentityHost(t)
+	google := withGoogle(t, host)
+	if _, err := host.st.CreateAccount(context.Background(), store.NewAccount{Login: "jo", Password: "jo-password-111", Email: "jo@example.com", EmailVerified: true}); err != nil {
+		t.Fatal(err)
+	}
+	claims := map[string]any{"sub": "g-jo", "email": "jo@example.com", "email_verified": true, "hd": "example.com"}
+	verifier := strings.Repeat("d", 50)
+	start := "/api/v1/auth/google/start?app_return=desktop&app_challenge=" + store.PKCEChallenge(verifier)
+
+	// The browser the desktop app opened finishes the sign-in: it is signed
+	// in too and goes on to the Console, and the app still collects its own.
+	systemBrowser := host.browser(t)
+	back := google.signIn(t, systemBrowser, start, claims)
+	if back.StatusCode != http.StatusSeeOther || back.Header.Get("Location") != "/?google=app" {
+		t.Fatalf("desktop outcome = %d %s", back.StatusCode, back.Header.Get("Location"))
+	}
+	if state := systemBrowser.session(); state.Account == nil || state.Account.Login != "jo" {
+		t.Fatalf("browser signed in as %+v", state.Account)
+	}
+	app := host.browser(t)
+	app.mustOK(http.MethodPost, "/api/v1/auth/google/exchange", map[string]string{"verifier": verifier}, nil)
+	if state := app.session(); state.Account == nil || state.Account.Login != "jo" {
+		t.Fatalf("app signed in as %+v", state.Account)
+	}
+
+	// Finished in a browser that did not start it, only the app is signed
+	// in, and the page links back to the app.
+	verifier = strings.Repeat("e", 50)
+	starter, other := host.browser(t), host.browser(t)
+	request, _ := http.NewRequest(http.MethodGet, host.url+"/api/v1/auth/google/start?app_return=desktop&app_challenge="+store.PKCEChallenge(verifier), nil)
+	response, err := starter.noRedirects().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	location, _ := url.Parse(response.Header.Get("Location"))
+	code := "code-" + location.Query().Get("state")
+	full := map[string]any{"iss": "https://accounts.google.com", "aud": "client-1", "exp": time.Now().Add(time.Hour).Unix(), "nonce": location.Query().Get("nonce")}
+	for key, value := range claims {
+		full[key] = value
+	}
+	google.mu.Lock()
+	google.claims[code] = full
+	google.mu.Unlock()
+	page, err := other.noRedirects().Get(host.url + googleCallbackPath + "?" + url.Values{"state": {location.Query().Get("state")}, "code": {code}}.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK || !strings.Contains(string(body), "agentmux://auth/google?") {
+		t.Fatalf("other browser outcome = %d %s", page.StatusCode, body)
+	}
+	if state := other.session(); state.Authenticated {
+		t.Fatal("a browser that did not start the sign-in was signed in")
+	}
+	host.browser(t).mustOK(http.MethodPost, "/api/v1/auth/google/exchange", map[string]string{"verifier": verifier}, nil)
 }
 
 func TestGoogleIDTokenChecks(t *testing.T) {

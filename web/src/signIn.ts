@@ -131,7 +131,9 @@ export function identifierError(value: string): string {
 export interface AuthLinks {
   resetToken?: string;
   verifyToken?: string;
-  google?: "pending" | "linked";
+  // app: the desktop app's Google sign-in ended in this browser, which was
+  // signed in too (server/account_google.go).
+  google?: "pending" | "linked" | "app";
   googleError?: string;
 }
 
@@ -144,7 +146,7 @@ export function readAuthLinks(search: string): AuthLinks {
   const googleError = params.get("google_error");
   if (reset) links.resetToken = reset;
   if (verify) links.verifyToken = verify;
-  if (google === "pending" || google === "linked") links.google = google;
+  if (google === "pending" || google === "linked" || google === "app") links.google = google;
   if (googleError) links.googleError = googleError;
   return links;
 }

@@ -1835,6 +1835,8 @@ export const en = {
     "auth.emailTaken": "That email address belongs to another account.",
     "auth.emailVerified": "Your email address is confirmed.",
     "auth.backToSignIn": "Back to sign-in",
+    "auth.appSignedInToo": "The AgentMux app is signed in, and so is this browser, with the same account.",
+    "auth.openDesktopApp": "Open the AgentMux app",
     "auth.dismiss": "Dismiss",
     "auth.emailSection": "Email and sign-in",
     "auth.emailNone": "No email address. Add one to reset a forgotten password.",

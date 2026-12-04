@@ -1837,6 +1837,8 @@ export const zh: Record<keyof typeof en, string> = {
     "auth.emailTaken": "该邮箱已属于另一个账号。",
     "auth.emailVerified": "邮箱已确认。",
     "auth.backToSignIn": "返回登录",
+    "auth.appSignedInToo": "AgentMux 应用已登录，这个浏览器也登录了同一个账号。",
+    "auth.openDesktopApp": "打开 AgentMux 应用",
     "auth.dismiss": "关闭",
     "auth.emailSection": "邮箱与登录方式",
     "auth.emailNone": "未设置邮箱。添加后可在忘记密码时重置。",

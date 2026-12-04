@@ -69,6 +69,15 @@ const (
 	googleHandoff  = "handoff"
 )
 
+// Where an app's Google sign-in returns once the browser part is done
+// (app_return on start). A phone app is opened by its agentmux:// link. The
+// desktop app is on the same computer as the browser: that browser is signed
+// in too and goes on to the Console, which offers to switch back to the app.
+const (
+	appReturnPhone   = "agentmux"
+	appReturnDesktop = "desktop"
+)
+
 // accountCodeHandoffPending: the app's browser sign-in has not finished.
 const accountCodeHandoffPending = "handoff_pending"
 
@@ -184,8 +193,11 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		flow.AppChallenge = challenge
-		if query.Get("app_return") == "agentmux" {
-			flow.AppReturn = "agentmux"
+		switch query.Get("app_return") {
+		case appReturnPhone:
+			flow.AppReturn = appReturnPhone
+		case appReturnDesktop:
+			flow.AppReturn = appReturnDesktop
 		}
 	}
 	state := googleRandom(24)
@@ -259,7 +271,8 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	// someone could send a victim their own half-finished sign-in. An app's
 	// flow is bound by its verifier instead: the app's browser may not
 	// share cookies with the one it opened.
-	if flow.AppChallenge == "" && (err != nil || cookie.Value != state) {
+	sameBrowser := err == nil && cookie.Value == state
+	if flow.AppChallenge == "" && !sameBrowser {
 		s.googleOutcome(w, r, flow, "", "This sign-in was started in another browser. Start again here.")
 		return
 	}
@@ -281,7 +294,8 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.runAccountOp(r.Context(), accountOp{
 		Op: accountOpGoogle, Google: identity, LinkAccountID: flow.LinkAccountID, AppChallenge: flow.AppChallenge,
-		StartSession: flow.AppChallenge == "", UserAgent: r.UserAgent(), RemoteAddr: clientAddr(r),
+		StartSession: flow.AppChallenge == "" || (flow.AppReturn == appReturnDesktop && sameBrowser),
+		UserAgent:    r.UserAgent(), RemoteAddr: clientAddr(r),
 	})
 	if err != nil {
 		var opErr *accountOpError
@@ -298,6 +312,13 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.log != nil && result.Account != nil {
 		s.log.Info("Google sign-in", "login", result.Account.Login, "outcome", result.State, "addr", clientAddr(r))
+	}
+	if flow.AppReturn == appReturnDesktop && result.State == googleHandoff && result.Token != "" {
+		// The desktop app collects its own session with the verifier; this
+		// browser, which started the sign-in, is signed in as well and opens
+		// the Console, which offers to switch back to the app.
+		http.Redirect(w, r, "/?google=app", http.StatusSeeOther)
+		return
 	}
 	s.googleOutcome(w, r, flow, result.State, "")
 }
@@ -330,7 +351,7 @@ func (s *Server) googleOutcome(w http.ResponseWriter, r *http.Request, flow goog
 	}
 	page := googleOutcomeCopy(status, problem, outcomeLanguage(r))
 	appURL := ""
-	if flow.AppReturn == "agentmux" {
+	if flow.AppReturn == appReturnPhone || flow.AppReturn == appReturnDesktop {
 		appURL = "agentmux://auth/google?" + url.Values{"status": {status}, "message": {page.Message}}.Encode()
 	}
 	page.AppURL = template.URL(appURL)
@@ -530,7 +551,14 @@ func (s *Server) applyGoogleOp(ctx context.Context, op accountOp) (accountOpResu
 			if err := st.CreateHandoffToken(ctx, account.ID, op.AppChallenge, handoffTTL); err != nil {
 				return accountOpResult{}, err
 			}
-			return accountOpResult{Account: account, State: googleHandoff}, nil
+			result := accountOpResult{Account: account, State: googleHandoff}
+			// The desktop app's own browser may be signed in alongside it.
+			if op.StartSession {
+				if result.Token, err = s.newAccountSession(ctx, account, op); err != nil {
+					return accountOpResult{}, err
+				}
+			}
+			return result, nil
 		}
 		result := accountOpResult{Account: account, State: googleSignedIn}
 		if op.StartSession {

@@ -60,13 +60,24 @@ func TestDesktopAssetMiddlewareProxiesAPIOnSameOrigin(t *testing.T) {
 }
 
 func TestDesktopMacTitleBarIntegratesContentWithoutTitleText(t *testing.T) {
-	options := agentMuxMacOptions()
+	options := agentMuxMacOptions(nil)
 	if options == nil || options.TitleBar == nil {
 		t.Fatal("macOS titlebar options are missing")
 	}
 	if !options.TitleBar.HideTitle || !options.TitleBar.FullSizeContent || !options.TitleBar.TitlebarAppearsTransparent {
 		t.Fatalf("titlebar options = %+v", options.TitleBar)
 	}
+}
+
+func TestDesktopAgentMuxLinkBringsTheWindowForward(t *testing.T) {
+	shown := 0
+	options := agentMuxMacOptions(func() { shown++ })
+	options.OnUrlOpen("agentmux://auth/google?status=ok")
+	options.OnUrlOpen("https://example.com/")
+	if shown != 1 {
+		t.Fatalf("window shown %d times, want once for the agentmux link only", shown)
+	}
+	agentMuxMacOptions(nil).OnUrlOpen("agentmux://auth/google")
 }
 
 func TestDesktopAssetMiddlewareMarksObservabilitySession(t *testing.T) {
