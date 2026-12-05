@@ -8,6 +8,7 @@ export * from "./desktop";
 export * from "./fleet";
 export * from "./mailbox";
 export * from "./phoneCalls";
+export * from "./library";
 export * from "./frameworkOperations";
 export * from "./diagnostics";
 import { activeMachineScope, activeRemoteID, APIError, fleetMonitorQuery, fleetQuery, get, getChecked, getLocal, post, put, putChecked, putLocal, postChecked, postProgress, postQuery, postQueryChecked, del, delChecked } from "./client";

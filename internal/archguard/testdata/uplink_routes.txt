@@ -28,6 +28,12 @@ POST /uplink/v1/dispatch/read
 POST /uplink/v1/ask/start
 POST /uplink/v1/ask/read
 
+# The hub's shared library, which the administrators' machines mirror
+# (server/library_sync.go): instructions, memory, skills and MCP servers
+# without their credentials.
+GET /uplink/v1/library
+GET /uplink/v1/library/skills/{name}
+
 # Which machines are connected to the primary hub (server/fleet_presence.go):
 # a standby or a node asks, and shows the answer beside its machine list.
 GET /uplink/v1/fleet

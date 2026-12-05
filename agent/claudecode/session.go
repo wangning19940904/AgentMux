@@ -69,18 +69,25 @@ func (s *session) NativeSessionID() string {
 func (s *session) Send(ctx context.Context, text string) (<-chan *core.Event, error) {
 	out := make(chan *core.Event, 16)
 	requestedModel := s.CurrentModel()
-	cmd := s.command(ctx, s.args(text))
+	mcpArgs, removeMCP, err := turnMCPArgs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("give the turn its MCP servers: %w", err)
+	}
+	cmd := s.command(ctx, append(mcpArgs, s.args(text)...))
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		removeMCP()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		removeMCP()
 		return nil, err
 	}
 
 	go func() {
 		defer close(out)
+		defer removeMCP()
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
 		m := &streamMapper{requestedModel: requestedModel}

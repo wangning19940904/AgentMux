@@ -528,6 +528,10 @@ type SuperAgentTicket struct {
 	// done when its worker says so.
 	DoneWhen      []string `json:"done_when,omitempty"`
 	ExpectMinutes int      `json:"expect_minutes,omitempty"`
+	// MCPServers are the registered MCP servers the brain gave this Ticket's
+	// worker, by name. Each turn gets the ones still registered, turned on
+	// and still the brain's to give.
+	MCPServers []string `json:"mcp_servers,omitempty"`
 	// Signals are what supervision noticed about the Ticket, oldest first.
 	// One without ClearedAt still holds.
 	Signals []SuperAgentTicketSignal `json:"signals,omitempty"`
@@ -930,6 +934,13 @@ type SuperAgentPlanItem struct {
 	DependsOn     []string `json:"depends_on,omitempty"`
 	BaseTicket    string   `json:"base_ticket,omitempty"`
 	MachinePolicy string   `json:"machine_policy,omitempty"`
+	// Skills and Context are what the brain chose for the item's worker
+	// from the shared library: skills by name, memory topics by file.
+	Skills  []string `json:"skills,omitempty"`
+	Context []string `json:"context,omitempty"`
+	// MCPServers are the registered MCP servers the brain gave the item's
+	// worker for this work.
+	MCPServers []string `json:"mcp_servers,omitempty"`
 	// Attempts make the item a race: one Ticket per attempt, judged
 	// together. WorkerID is then empty.
 	Attempts []SuperAgentRaceAttempt `json:"attempts,omitempty"`

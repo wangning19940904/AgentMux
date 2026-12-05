@@ -136,6 +136,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST "+consoleSessionEndpoint, s.handleConsoleSessionCreate)
 	s.mux.HandleFunc("GET "+consoleEnterPath, s.handleConsoleEnter)
 	s.registerModuleRoutes()
+	s.registerLibraryRoutes()
 	s.registerObservabilityRoutes()
 	s.registerDiagnosticsRoutes()
 	s.registerWorktreeCommandRoutes()

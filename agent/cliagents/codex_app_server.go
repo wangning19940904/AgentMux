@@ -450,11 +450,16 @@ type codexSession struct {
 	// thread holds (a Ticket's AgentMux server). They go into the thread's
 	// configuration, since the app-server's environment is shared.
 	turnMCP []core.TurnMCPServer
+	// turnMCPDefinitions are the MCP servers that turn adds to the Agent's
+	// own (core.WithTurnMCPDefinitions), such as the ones a Ticket was
+	// given. They go into the thread's configuration too.
+	turnMCPDefinitions []core.MCPServer
 }
 
 func newCodexSession(ctx context.Context, agent *codexAgent, workDir, resumeID string) (*codexSession, error) {
 	s := newCodexSessionState(agent, workDir)
 	s.turnMCP = core.TurnMCPServersFrom(ctx)
+	s.turnMCPDefinitions = core.TurnMCPDefinitionsFrom(ctx)
 	client, err := agent.appClient(ctx, s.workDir)
 	if err != nil {
 		return nil, err
@@ -712,6 +717,10 @@ func (s *codexSession) threadConfig() map[string]any {
 		config["features.multi_agent"] = false
 		config["features.multi_agent_v2"] = false
 	}
+	for key, value := range codexTurnMCPDefinitions(s.turnMCPDefinitions) {
+		config[key] = value
+	}
+	// After the definitions, so a Ticket's token wins for a server both name.
 	for key, value := range codexTurnMCPConfig(s.turnMCP) {
 		config[key] = value
 	}
@@ -738,6 +747,42 @@ func codexTurnMCPConfig(servers []core.TurnMCPServer) map[string]any {
 		prefix := "mcp_servers." + name + "."
 		config[prefix+"url"] = turn.Server.URL
 		config[prefix+"http_headers"] = map[string]any{"Authorization": "Bearer " + turn.Token}
+	}
+	return config
+}
+
+// codexTurnMCPDefinitions defines whole MCP servers for one thread: the ones
+// a turn adds to the Agent's own. The thread's configuration reaches Codex
+// over its app-server connection, never a command line or a file.
+func codexTurnMCPDefinitions(servers []core.MCPServer) map[string]any {
+	config := map[string]any{}
+	for _, server := range servers {
+		name := strings.TrimSpace(server.Name)
+		if name == "" || strings.ContainsAny(name, ".\"\\") {
+			continue
+		}
+		prefix := "mcp_servers." + name + "."
+		switch strings.ToLower(strings.TrimSpace(server.Transport)) {
+		case "", "stdio":
+			if strings.TrimSpace(server.Command) == "" {
+				continue
+			}
+			config[prefix+"command"] = server.Command
+			if len(server.Args) > 0 {
+				config[prefix+"args"] = server.Args
+			}
+			if len(server.Env) > 0 {
+				config[prefix+"env"] = server.Env
+			}
+		case "http", "sse":
+			if strings.TrimSpace(server.URL) == "" {
+				continue
+			}
+			config[prefix+"url"] = server.URL
+			if variable := strings.TrimSpace(server.BearerTokenEnv); variable != "" {
+				config[prefix+"bearer_token_env_var"] = variable
+			}
+		}
 	}
 	return config
 }

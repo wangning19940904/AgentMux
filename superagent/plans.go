@@ -471,6 +471,7 @@ func (s *Service) preflightPlan(ctx context.Context, agent core.SuperAgent, acti
 				Ref: strings.TrimSpace(item.Ref), Title: strings.TrimSpace(item.Title), Attempts: item.Attempts,
 				Instructions: strings.TrimSpace(item.Instructions), DoneWhen: cleanCriteria(item.DoneWhen), ExpectMinutes: item.ExpectMinutes,
 				DependsOn: item.DependsOn, BaseTicket: item.BaseTicket, Tier: tier, Where: s.machineLabel(placed[0].place.HostID),
+				Skills: item.Skills, Context: item.Context, MCPServers: item.MCPServers,
 			}
 			items = append(items, entry)
 			if entry.Ref != "" {
@@ -500,6 +501,9 @@ func (s *Service) preflightPlan(ctx context.Context, agent core.SuperAgent, acti
 		if err != nil {
 			return nil, "", fmt.Errorf("plan ticket %d: %w", index+1, err)
 		}
+		if err := s.checkTicketMCP(ctx, agent, item.MCPServers, placed.place); err != nil {
+			return nil, "", fmt.Errorf("plan ticket %d: %w", index+1, err)
+		}
 		claims.claim(ctx, item, placed.place)
 		tier := s.placeTier(ctx, agent, placed.place)
 		if tierRank(tier) > tierRank(highest) {
@@ -509,6 +513,7 @@ func (s *Service) preflightPlan(ctx context.Context, agent core.SuperAgent, acti
 			Ref: strings.TrimSpace(item.Ref), Title: strings.TrimSpace(item.Title), WorkerID: item.WorkerID,
 			Instructions: strings.TrimSpace(item.Instructions), DoneWhen: cleanCriteria(item.DoneWhen), ExpectMinutes: item.ExpectMinutes,
 			DependsOn: item.DependsOn, BaseTicket: item.BaseTicket, MachinePolicy: item.MachinePolicy,
+			Skills: item.Skills, Context: item.Context, MCPServers: item.MCPServers,
 			Tier: tier, Where: s.machineLabel(placed.place.HostID),
 		}
 		if placed.moved != nil {
@@ -599,6 +604,7 @@ func (s *Service) startPlan(ctx context.Context, agent core.SuperAgent, plan cor
 			Ref: item.Ref, WorkerID: item.WorkerID, Title: item.Title, Instructions: item.Instructions,
 			DoneWhen: item.DoneWhen, ExpectMinutes: item.ExpectMinutes, DependsOn: item.DependsOn,
 			BaseTicket: item.BaseTicket, MachinePolicy: item.MachinePolicy, Attempts: item.Attempts,
+			Skills: item.Skills, Context: item.Context, MCPServers: item.MCPServers,
 		})
 	}
 	decision := routerDecision{Actions: planAccepts(items, true)}

@@ -55,3 +55,33 @@ func TurnMCPEnv(ctx context.Context) []string {
 	}
 	return env
 }
+
+type turnMCPDefinitionsKey struct{}
+
+// WithTurnMCPDefinitions returns ctx carrying MCP servers that the agent
+// turns started with it get on top of the ones their Agent selected: the
+// servers a Super Agent's brain gave one Ticket. Each is a whole definition,
+// with its environment; an agent runtime that can add servers to one turn
+// (Claude Code, Codex) does, and the others ignore them. Definitions that
+// are turned off or unnamed are left out.
+func WithTurnMCPDefinitions(ctx context.Context, servers ...MCPServer) context.Context {
+	kept := make([]MCPServer, 0, len(servers))
+	for _, server := range servers {
+		if server.Enabled && strings.TrimSpace(server.Name) != "" {
+			kept = append(kept, server)
+		}
+	}
+	if len(kept) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, turnMCPDefinitionsKey{}, kept)
+}
+
+// TurnMCPDefinitionsFrom returns the servers WithTurnMCPDefinitions set, if any.
+func TurnMCPDefinitionsFrom(ctx context.Context) []MCPServer {
+	if ctx == nil {
+		return nil
+	}
+	servers, _ := ctx.Value(turnMCPDefinitionsKey{}).([]MCPServer)
+	return servers
+}

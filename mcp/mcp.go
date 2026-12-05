@@ -41,6 +41,10 @@ func (r *Registry) AddBuiltIn(servers ...core.MCPServer) {
 	r.builtIn = append(r.builtIn, servers...)
 }
 
+// IsBuiltIn reports whether name is a server AgentMux provides itself, which
+// each machine has in its own right.
+func (r *Registry) IsBuiltIn(name string) bool { return r.isBuiltIn(name) }
+
 func (r *Registry) isBuiltIn(name string) bool {
 	return slices.ContainsFunc(r.builtIn, func(s core.MCPServer) bool { return strings.EqualFold(s.Name, name) })
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/wangning19940904/AgentMux/core"
+	"github.com/wangning19940904/AgentMux/library"
 )
 
 const (
@@ -66,8 +67,16 @@ type routerAction struct {
 	// MachinePolicy is an accept's: fixed (default) or flexible; see
 	// placement.go.
 	MachinePolicy string `json:"machine_policy,omitempty"`
-	To            string `json:"to,omitempty"`
-	Text          string `json:"text,omitempty"`
+	// Skills and Context are what an accept gives its worker from the
+	// shared library: skills by name, memory topics by file; see
+	// shared_library.go.
+	Skills  []string `json:"skills,omitempty"`
+	Context []string `json:"context,omitempty"`
+	// MCPServers are the registered MCP servers an accept gives its worker
+	// for this Ticket; see ticket_mcp.go.
+	MCPServers []string `json:"mcp_servers,omitempty"`
+	To         string   `json:"to,omitempty"`
+	Text       string   `json:"text,omitempty"`
 	// In or At says when a follow_up is due, Note what to do then. TimerID
 	// names the timer a cancel_timer withdraws.
 	In      string `json:"in,omitempty"`
@@ -139,6 +148,14 @@ func (e decisionError) Unwrap() error { return e.err }
 // routerContext is what the router is shown besides the event.
 type routerContext struct {
 	Memory string
+	// Library is this machine's shared library as the brain is shown it;
+	// nil when there is none or it is empty.
+	Library *library.Catalog
+	// WorkerMCP are the MCP servers the brain may give a Ticket's worker.
+	WorkerMCP []string
+	// LibraryNote stands in for the library and its instructions on an
+	// event whose conversation was shown them lately; see libraryRepeat.
+	LibraryNote string
 	// Persona is the agent's PERSONA.md; see persona.go.
 	Persona string
 	Tickets []ticketView
@@ -190,9 +207,12 @@ func (s *Service) route(ctx context.Context, agent core.SuperAgent, trigger core
 	if _, err := s.validateRouter(routerCtx, agent.RouterAgentID, agent.RouterAgentID); err != nil {
 		return routerDecision{}, err
 	}
+	conversation := routerConversationID(trigger)
+	shownKey := agent.ID + "|" + agent.RouterAgentID + "|" + conversation
+	view.LibraryNote = s.libraryRepeat(shownKey, view)
 	request := core.InvocationRequest{
 		AgentID:        agent.RouterAgentID,
-		ConversationID: routerConversationID(trigger),
+		ConversationID: conversation,
 		Input:          routerPrompt(agent, trigger, view.Statuses, view),
 	}
 	// The brain decides for every Ticket of its agent, and a worker on the
@@ -217,6 +237,8 @@ func (s *Service) route(ctx context.Context, agent core.SuperAgent, trigger core
 		result, err = s.invoker.Invoke(routerCtx, request)
 	}
 	if err != nil {
+		// The brain may never have read this event, and with it the library.
+		s.libraryForget(shownKey)
 		if cause := context.Cause(routerCtx); cause != nil && errors.Is(cause, errRouterTimeout) {
 			return routerDecision{}, errRouterTimeout
 		}
@@ -651,6 +673,11 @@ func writeRouterContext(prompt *strings.Builder, agent core.SuperAgent, statuses
 	}
 	for _, note := range view.Notes {
 		prompt.WriteString("\nNOTE: " + note + "\n")
+	}
+	if view.LibraryNote != "" {
+		prompt.WriteString("\n" + view.LibraryNote + "\n")
+	} else {
+		writeLibrary(prompt, view.Library, view.WorkerMCP)
 	}
 	fmt.Fprintf(prompt, "\nMEMORY INDEX (memory/MEMORY.md):\n%s\n", memory)
 }

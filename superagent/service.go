@@ -126,6 +126,10 @@ type Options struct {
 	DetectTools func(runtimes []string) WorkerTools
 	// MCP lists the MCP servers a router agent may be given.
 	MCP core.MCPRegistry
+	// Library is this machine's shared instructions, memory and skills,
+	// which a brain chooses each Ticket's context from; nil shows a brain
+	// none and gives workers nothing from it. See shared_library.go.
+	Library Library
 	// StateDir holds directories the service creates. Empty means ~/.agentmux.
 	StateDir string
 	// Health is this machine's framework health; nil leaves every framework
@@ -226,11 +230,16 @@ type Service struct {
 	// detectTools finds what this machine's workers can use besides code.
 	detectTools func(runtimes []string) WorkerTools
 	mcp         core.MCPRegistry
-	state       string
-	directory   Directory
-	scopes      FeishuScopeChecker
-	slackScopes SlackScopeChecker
-	mailbox     Mailbox
+	library     Library
+	// libraryShown is, by router conversation, the library each was last
+	// shown in full; see libraryRepeat.
+	libraryMu    sync.Mutex
+	libraryShown map[string]libraryShown
+	state        string
+	directory    Directory
+	scopes       FeishuScopeChecker
+	slackScopes  SlackScopeChecker
+	mailbox      Mailbox
 	// ticketTokens holds each Ticket's dispatch token by Ticket id, in memory
 	// only (ticket_mcp.go).
 	ticketTokens sync.Map
@@ -323,7 +332,7 @@ func New(options Options) *Service {
 		progress: options.Progress, progressWatch: map[string]uint64{}, progressWake: make(chan struct{}, 1),
 		cards: options.Cards,
 		mail:  options.Mail, github: options.GitHub, docs: options.Docs, documents: map[string][]documentRef{}, channelHasAgent: options.ChannelHasAgent,
-		runtimeAvailable: options.RuntimeAvailable, detectTools: options.DetectTools, mcp: options.MCP, state: options.StateDir,
+		runtimeAvailable: options.RuntimeAvailable, detectTools: options.DetectTools, mcp: options.MCP, library: options.Library, state: options.StateDir,
 		directory: options.Directory, scopes: options.Scopes, slackScopes: options.SlackScopes, healthRecords: options.Health,
 		machineUIDs: options.MachineUIDs, worktreeCommands: options.WorktreeCommands,
 		chatActivity: map[string]time.Time{}, heldAgents: map[string]bool{},
@@ -787,6 +796,9 @@ func (s *Service) preflight(ctx context.Context, agent core.SuperAgent, trigger 
 			if err != nil {
 				return err
 			}
+			if err := s.checkTicketMCP(ctx, agent, action.MCPServers, placed.place); err != nil {
+				return err
+			}
 			decision.Actions[index].placed = &placed
 			claims.claim(ctx, action, placed.place)
 			if !action.approved {
@@ -1231,6 +1243,11 @@ func (s *Service) accept(ctx context.Context, agent core.SuperAgent, trigger cor
 	if line := toolNotesLine(s.workerToolNotes(ctx, agent, action.WorkerID)); line != "" {
 		background = append(background, line)
 	}
+	background = append(background, s.libraryBackground(ctx, agent, action, worker)...)
+	servers := cleanNames(action.MCPServers)
+	if len(servers) > 0 {
+		background = append(background, workerMCPNote+" "+strings.Join(servers, ", "))
+	}
 	if action.race != nil {
 		background = append(background, raceBrief(action.race))
 	}
@@ -1249,7 +1266,8 @@ func (s *Service) accept(ctx context.Context, agent core.SuperAgent, trigger cor
 		DependsOn: action.DependsOn, BaseTicket: base,
 		Instructions: strings.TrimSpace(action.Instructions),
 		DoneWhen:     cleanCriteria(action.DoneWhen), ExpectMinutes: action.ExpectMinutes,
-		Placement: moved, Workspace: workspace, Race: action.race,
+		MCPServers: servers,
+		Placement:  moved, Workspace: workspace, Race: action.race,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	s.offerDispatch(agent, &ticket)

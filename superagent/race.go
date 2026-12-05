@@ -199,6 +199,9 @@ func (s *Service) preflightRace(ctx context.Context, agent core.SuperAgent, trig
 		if problem := s.raceIsolation(ctx, agent, place.place); problem != "" {
 			return nil, "", fmt.Errorf("race attempt %d: %s", index+1, problem)
 		}
+		if err := s.checkTicketMCP(ctx, agent, action.MCPServers, place.place); err != nil {
+			return nil, "", fmt.Errorf("race attempt %d: %w", index+1, err)
+		}
 		claims.claim(ctx, item, place.place)
 		placed = append(placed, place)
 		tiers = append(tiers, s.placeTier(ctx, agent, place.place))
