@@ -1113,7 +1113,6 @@ export const zh: Record<keyof typeof en, string> = {
     "nav.guard": "守卫",
     "nav.group.agents": "智能体",
     "nav.group.operations": "运行与分析",
-    "nav.group.system": "系统",
     "nav.primary": "主导航",
     "nav.short.connectivity": "连接",
     "nav.short.operations": "运行",

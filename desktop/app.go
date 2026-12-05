@@ -222,6 +222,7 @@ func waitForDesktopStore(
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.keepAwake.Stop()
 	if a.cancel != nil {
 		a.cancel()
 	}

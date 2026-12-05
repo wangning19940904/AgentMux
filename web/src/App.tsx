@@ -14,13 +14,13 @@ import {
   LayoutGrid,
   ListChecks,
   Moon,
-  PanelTop,
   RefreshCw,
   Plus,
   ServerCog,
   Network,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Store,
   Sun,
@@ -31,7 +31,14 @@ import { MeetingInvitationOverlay } from "./MeetingControls";
 import { MeetingProvider } from "./MeetingContext";
 import { prefetchPanel, RegisteredPanel } from "./panelRegistry";
 import { SidebarGroup, SidebarLink } from "./components/SidebarGroup";
-import { SETTINGS_SECTIONS, settingsSectionFromHash, type SettingsSection } from "./settingsNavigation";
+import {
+  SETTINGS_GROUP_ID,
+  SETTINGS_SECTIONS,
+  isSettingsSection,
+  settingsSectionFromHash,
+  settingsSidebarItems,
+  type SettingsSection,
+} from "./settingsNavigation";
 import { MobileDrawer, MobileTabBar, mobileTabItems } from "./MobileNavigation";
 import { ConnectionBanner } from "./pwa/ConnectionBanner";
 import { startAutoAppUpdateChecks, useAppUpdateAvailable } from "./desktopUpdate";
@@ -131,16 +138,19 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "system",
-    labelKey: "nav.group.system",
-    icon: PanelTop,
+    // Settings holds the account and the machine-wide configuration pages
+    // besides the Settings page itself, whose sections the desktop sidebar
+    // lists in place of its own entry (settingsSidebarItems).
+    id: SETTINGS_GROUP_ID,
+    labelKey: "app.settings",
+    icon: Settings,
     items: [
+      { id: "accounts", labelKey: "nav.accounts", icon: UsersRound },
+      { id: "settings", labelKey: "settings.general", icon: SlidersHorizontal },
       { id: "machines", labelKey: "nav.machines", icon: ServerCog },
       { id: "events", labelKey: "nav.events", icon: Zap },
       // Tool-call policies are configuration, not analytics.
       { id: "guard", labelKey: "nav.guard", icon: ShieldCheck },
-      { id: "accounts", labelKey: "nav.accounts", icon: UsersRound },
-      { id: "settings", labelKey: "nav.settings", icon: Settings },
     ],
   },
 ];
@@ -330,13 +340,18 @@ function Shell({
     () => navTabs.find((item) => item.id === visibleTab) ?? TABS.find((item) => item.id === visibleTab) ?? TABS[0],
     [navTabs, visibleTab],
   );
-  const sidebarGroups = useMemo(() => navGroups.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => item.id !== "settings"),
-  })).filter((group) => group.items.length > 0), [navGroups]);
-  const activeGroup = navigationGroupForTab(sidebarGroups, visibleTab);
+  // The Settings group has a sidebar entry of its own, below the others.
+  const sidebarGroups = useMemo(() => navGroups.filter((group) => group.id !== SETTINGS_GROUP_ID), [navGroups]);
+  const settingsGroup = navGroups.find((group) => group.id === SETTINGS_GROUP_ID);
+  const settingsItems = useMemo(
+    () => settingsSidebarItems(settingsGroup?.items ?? [], identityIsAdmin ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.slice(0, 1))
+      .map((item) => ({ ...item, label: t(item.labelKey) })),
+    [identityIsAdmin, settingsGroup, t],
+  );
+  const activeGroup = navigationGroupForTab(navGroups, visibleTab);
   const activeSettingsSection = identityIsAdmin ? settingsSection : "general";
-  const activeGroupId = visibleTab === "settings" ? "settings" : activeGroup?.id;
+  const activeGroupId = activeGroup?.id;
+  const inSettings = activeGroupId === SETTINGS_GROUP_ID;
   const [closedGroupId, setClosedGroupId] = useState<string | null>(null);
   const [primarySidebarWidth, setPrimarySidebarWidth] = useState(() =>
     readSidebarWidth(localStorage, PRIMARY_SIDEBAR_STORAGE_KEY, PRIMARY_SIDEBAR_WIDTH.default,
@@ -357,7 +372,7 @@ function Shell({
   const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
   const desktop = isDesktopApp();
   const ActiveIcon = active.icon;
-  const prefetchItems = activeGroup?.items ?? [];
+  const prefetchItems = (activeGroup?.items ?? []).filter((item) => item.id !== "settings");
   const prefetchKey = prefetchItems.map((item) => item.id).join(",");
   useEffect(() => {
     const timer = window.setTimeout(() => prefetchItems.forEach((item) => prefetchPanel(item.id)), 1_500);
@@ -530,18 +545,17 @@ function Shell({
             />
           ))}
 
-          <SidebarGroup
-            id="settings"
+          <SidebarGroup<Tab | SettingsSection>
+            id={SETTINGS_GROUP_ID}
             label={t("app.settings")}
             icon={Settings}
-            items={(identityIsAdmin ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.slice(0, 1)).map((item) => ({
-              ...item, label: t(item.labelKey),
-            }))}
-            current={visibleTab === "settings" ? activeSettingsSection : ""}
-            expanded={expandedGroupId === "settings"}
+            items={settingsItems}
+            current={visibleTab === "settings" ? activeSettingsSection : inSettings ? visibleTab : ""}
+            expanded={expandedGroupId === SETTINGS_GROUP_ID}
             disabled={navigationLocked}
-            onToggle={() => toggleGroup("settings", visibleTab === "settings" ? null : "settings")}
-            onSelect={selectSettingsSection}
+            onToggle={() => toggleGroup(SETTINGS_GROUP_ID, inSettings ? null : settingsGroup?.items[0]?.id)}
+            onSelect={(id) => isSettingsSection(id) ? selectSettingsSection(id) : setTab(id)}
+            onPrefetch={(id) => { if (!isSettingsSection(id)) prefetchPanel(id); }}
             badges={identityIsAdmin && updateAvailable ? { about: t("settings.updateBadge") } : undefined}
           />
         </nav>
@@ -620,12 +634,14 @@ function Shell({
         <div className="workspace-canvas">
           <header className="workspace-header">
           <div className="title-row">
-            <ActiveIcon size={20} />
-            <h1>{t(active.labelKey)}</h1>
-            {visibleTab === "settings" && (
+            {inSettings ? <Settings size={20} /> : <ActiveIcon size={20} />}
+            <h1>{t(inSettings ? "app.settings" : active.labelKey)}</h1>
+            {inSettings && (
               <span className="settings-breadcrumb">
                 <ChevronRight size={13} aria-hidden="true" />
-                {t(SETTINGS_SECTIONS.find((item) => item.id === activeSettingsSection)!.labelKey)}
+                {t(visibleTab === "settings"
+                  ? SETTINGS_SECTIONS.find((item) => item.id === activeSettingsSection)!.labelKey
+                  : active.labelKey)}
               </span>
             )}
             <span className={`system-pill${fleetWarnings.length || identity.state === "error" ? " warning" : ""}`} role="status">

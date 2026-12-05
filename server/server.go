@@ -24,6 +24,7 @@ import (
 	"github.com/wangning19940904/AgentMux/framework/health"
 	"github.com/wangning19940904/AgentMux/historysearch"
 	"github.com/wangning19940904/AgentMux/internal/hostmetrics"
+	"github.com/wangning19940904/AgentMux/internal/keepawake"
 	linkpkg "github.com/wangning19940904/AgentMux/link"
 	"github.com/wangning19940904/AgentMux/liveturns"
 	"github.com/wangning19940904/AgentMux/mailbox"
@@ -104,7 +105,7 @@ type Server struct {
 	slackDirectory     superagent.SlackDirectory
 	feishuUserAuthMu   sync.Mutex
 	feishuUserAuths    map[string]feishuUserAuthSession
-	keepAwake          *keepAwakeManager
+	keepAwake          *keepawake.Manager
 	hostMetrics        *hostmetrics.Sampler
 	channelPeers       channelPeerClient
 	meetingPeers       meetingPeerClient
@@ -195,7 +196,7 @@ func New(deps Dependencies) *Server {
 		moduleRuntime:     deps.ModuleRuntime,
 		workspace:         deps.Workspace,
 		sessions:          sessionstore.New(),
-		keepAwake:         newKeepAwakeManager(),
+		keepAwake:         keepawake.New(),
 		hostMetrics:       hostmetrics.New(hostmetrics.Options{}),
 		ttsModels:         ttspkg.NewManager("", log),
 		openAIResponses:   newOpenAIResponseRegistry(),

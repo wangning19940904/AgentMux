@@ -122,8 +122,7 @@ The ratchet records their non-test line counts as `<glob> <lines>`, with one
 | `fleet.go` | 395 | Fleet query and execute fan-out |
 | `feishu_setup_automation.go` | 706 | Feishu Open Platform automation |
 | `openai_*.go` | 2222 | The OpenAI Responses implementation |
-| `keep_awake.go` | 463 | macOS power assertions and activity simulation |
-| `total` | 4827 | |
+| `total` | 4364 | |
 
 A count must equal the code. Above it, the business logic grew: put the new
 code in a service package and call it from the handler. Below it, the file
