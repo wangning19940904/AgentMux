@@ -29,8 +29,17 @@ const (
 	stableDuration = 30 * time.Second
 )
 
+// Dialer opens a connection to the hub by some other route than the network,
+// such as an SSH tunnel. The address the caller would have dialed is ignored.
+type Dialer func(ctx context.Context) (net.Conn, error)
+
 // Pair exchanges a join token's one-time code for this device's membership.
 func Pair(ctx context.Context, join JoinToken, info core.DeviceInfo) (State, error) {
+	return PairVia(ctx, join, info, nil)
+}
+
+// PairVia pairs like Pair, reaching the hub through dial when it is not nil.
+func PairVia(ctx context.Context, join JoinToken, info core.DeviceInfo, dial Dialer) (State, error) {
 	body, _ := json.Marshal(pairRequest{Code: join.Code, Info: info})
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, join.HubURL+PairPath, bytes.NewReader(body))
 	if err != nil {
@@ -40,6 +49,11 @@ func Pair(ctx context.Context, join JoinToken, info core.DeviceInfo) (State, err
 	client := &http.Client{
 		Timeout:   30 * time.Second,
 		Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: clientTLS(join.Fingerprint)},
+	}
+	if dial != nil {
+		transport := client.Transport.(*http.Transport)
+		transport.Proxy = nil
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }
 	}
 	defer client.CloseIdleConnections()
 	response, err := client.Do(request)
@@ -95,6 +109,9 @@ type Client struct {
 	// DefaultReports; an empty list reports nothing.
 	Reports        []Report
 	ReportInterval time.Duration
+	// Dial, when set, opens the connection to the hub instead of the
+	// network (State.Via names the route).
+	Dial Dialer
 
 	mu           sync.Mutex
 	status       ClientStatus
@@ -230,6 +247,11 @@ func (c *Client) connect(ctx context.Context) error {
 	dialer := websocket.Dialer{
 		Proxy: http.ProxyFromEnvironment, HandshakeTimeout: 20 * time.Second,
 		TLSClientConfig: clientTLS(c.State.Fingerprint),
+	}
+	if c.Dial != nil {
+		dial := c.Dial
+		dialer.Proxy = nil
+		dialer.NetDialContext = func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }
 	}
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+c.State.Token)

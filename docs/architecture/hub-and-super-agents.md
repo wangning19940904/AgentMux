@@ -251,6 +251,34 @@ Setting up a standby has one manual step: copy the primary's `hub-cert.pem` and
 certificate, so it cannot tell a hub that still presents its own certificate to
 follow. Once the hub follows, it keeps the copy current itself.
 
+**Backup hub on a server (no relay).** A person running AgentMux on a laptop
+can make a server they reach over SSH its backup hub from the Devices page
+(`server/hub_backup.go`). Two machines with no third to arbitrate cannot both
+take part in the lease scheme above: a relay on the server would fence the
+laptop whenever the server is unreachable, and a fenced hub refuses even its
+own Console's sign-in. So the pair uses two other modes of the controller
+(`hubha.ModeLead`, `hubha.ModeFollow`), each kept in `hub-pair.json` in the hub
+state directory:
+
+- **The server leads.** It is always the primary, takes no lease and is never
+  fenced. It stays up while the laptop sleeps, so devices and phones keep a hub.
+- **The laptop follows** over its own link to the server, which runs through
+  the SSH route the remote manager already keeps (`link.State.Via` names the
+  SSH entry; the link ends at the server's management API). It pairs over that
+  route too, so the server needs no public port. Like any standby it hands its
+  accounts to the server first and then loads a snapshot.
+- **Out of reach, the laptop serves on its own.** When its copy has not synced
+  for two minutes it takes the primary role by itself (`isolated`), so its
+  Console and agents keep working. Every 15 seconds it asks the server
+  (`/uplink/v1/hub/state`). Once the server answers, the laptop follows again
+  and reloads its copy. What it wrote meanwhile is dropped, except accounts,
+  which it hands over first. Sessions are not handed over, as elsewhere.
+- Setup refuses a laptop that has machines paired with it, since they would
+  lose their hub. It also refuses a laptop that is a node of another hub, uses
+  a relay, or follows already, and a server that is itself a node or follows.
+  Stopping keeps the laptop's copy and makes it a lone hub again. The server
+  forgets the laptop's device and, with no follower left, stops leading.
+
 ### 4.3 The node link
 
 **Enrollment**

@@ -77,6 +77,9 @@ type State struct {
 	Token       string    `json:"token"`
 	Name        string    `json:"name,omitempty"`
 	JoinedAt    time.Time `json:"joined_at"`
+	// Via names the route to the hub when it is not the network: the id of
+	// a machine this one reaches over SSH, whose tunnel carries the link.
+	Via string `json:"via,omitempty"`
 }
 
 // StateDir is where the link's files live: dir when it is set, otherwise the

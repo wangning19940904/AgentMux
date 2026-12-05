@@ -390,7 +390,9 @@ func (s *Server) forwardAccountOp(ctx context.Context, op accountOp) (accountOpR
 }
 
 // waitForHubCopy waits until this standby applied the primary's changes up
-// to head, so what a person just changed shows here.
+// to head, so what a person just changed shows here. A standby with no copy
+// yet does not wait: the snapshot it loads next holds the change, and the
+// accounts it hands over just before loading one would otherwise hold it up.
 func (s *Server) waitForHubCopy(ctx context.Context, head int64) {
 	if head <= 0 || s.st == nil || !s.st.IsPostgres() {
 		return
@@ -398,7 +400,7 @@ func (s *Server) waitForHubCopy(ctx context.Context, head int64) {
 	deadline := time.Now().Add(accountCopyWait)
 	for {
 		state, err := s.st.HubReplication(ctx)
-		if err == nil && (state.Role != store.HubRoleStandby || state.AppliedSeq >= head) {
+		if err == nil && (state.Role != store.HubRoleStandby || state.AppliedSeq == 0 || state.AppliedSeq >= head) {
 			return
 		}
 		if !time.Now().Before(deadline) {

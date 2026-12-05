@@ -114,6 +114,17 @@
   border-radius: var(--radius);
 }
 
+.remote-hub-elsewhere-note {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+}
+
+.remote-hub-elsewhere-note .ghost-action {
+  justify-self: start;
+  margin-top: 4px;
+}
+
 .remote-proxy-note > svg {
   flex: 0 0 auto;
   margin-top: 1px;
@@ -2337,3 +2348,25 @@
 
 /* Channels or triggers no agent owns, offered for review. */
 .agent-unassigned-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+.remote-backup-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.remote-backup-line > svg {
+  flex: 0 0 auto;
+}
+
+.remote-backup-line.success {
+  color: var(--green, var(--text-soft));
+}
+
+.remote-backup-line.warning {
+  color: var(--amber);
+}

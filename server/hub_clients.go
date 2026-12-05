@@ -43,9 +43,9 @@ func isHubClient(r *http.Request) bool {
 func (s *Server) hubListenerHandler() http.Handler {
 	mux := http.NewServeMux()
 	s.linkHub.Register(mux)
-	if s.hubHA != nil {
+	if ha := s.ha(); ha != nil && ha.controller.Mode == hubha.ModeRelay {
 		// The relay in front of two hubs reaches each through this listener.
-		mux.HandleFunc("POST "+hubha.LeasePath, s.hubHA.controller.ServeLease)
+		mux.HandleFunc("POST "+hubha.LeasePath, ha.controller.ServeLease)
 	}
 	if s.cfg.Hub.ClientAPI {
 		mux.Handle("/api/v1/", s.hubClientAPI(s.withAuth(s.mux)))

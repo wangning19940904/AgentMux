@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wangning19940904/AgentMux/checkpoint"
@@ -79,7 +80,9 @@ type Server struct {
 	standbyForTest    string
 	followsForTest    bool
 	nodeOfHubForTest  bool
-	deviceAccount     deviceAccountState
+	// sshDialForTest stands in for the SSH route to a machine (hub_backup.go).
+	sshDialForTest func(ctx context.Context, id string) (net.Conn, error)
+	deviceAccount  deviceAccountState
 	// deviceSaved guards the saved-accounts file (device_saved_accounts.go).
 	deviceSaved sync.Mutex
 	// approvals are the node sign-ins waiting for a hub (hub_account_approval.go).
@@ -93,7 +96,9 @@ type Server struct {
 	push            *pushpkg.Service
 	devices         *deviceBackend
 	node            *nodeLink
-	hubHA           *hubStandby
+	hubHA           atomic.Pointer[hubStandby] // hubstandby.go; read with s.ha()
+	haMu            sync.Mutex
+	haCtx           context.Context
 	superAgents     *superagent.Service
 	checkpoints     *checkpoint.Service // checkpoints.go
 	frameworkHealth *health.Service

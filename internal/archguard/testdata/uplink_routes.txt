@@ -52,3 +52,4 @@ prefix /uplink/v1/hub/
 GET /uplink/v1/hub/changes
 GET /uplink/v1/hub/snapshot
 GET /uplink/v1/hub/identity
+GET /uplink/v1/hub/state

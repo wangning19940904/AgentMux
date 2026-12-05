@@ -13,6 +13,7 @@ import {
   Save,
   Server,
   ShieldAlert,
+  ShieldCheck,
   Smartphone,
   Trash2,
   WifiOff,
@@ -27,6 +28,7 @@ import {
   DevicePairingCode,
   DiscoveredRemoteHost,
   FleetView,
+  type HubBackupView,
   notifyRemoteHostsChanged,
   type PairedDevice,
   RemoteConnectionError,
@@ -45,6 +47,8 @@ import {
   type RemoteHostSnapshot,
 } from "./remoteHostModel";
 import { confirmAction } from "../components/ConfirmDialog";
+import { isHostedDesktop } from "../api/desktop";
+import { isHostedPage } from "../hosted/hostedRoute";
 
 type RemoteForm = {
   id?: string;
@@ -117,6 +121,14 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
   // This machine, listed first: its name and its part as a hub ("hub",
   // "standby", or "" when it does not serve as one).
   const [localMachine, setLocalMachine] = useState<{ name: string; role: "" | "hub" | "standby" } | null>(null);
+  // The Console is not on the hub's machine (Online mode, or the hosted page
+  // in a browser): SSH discovery reads the hub machine's ~/.ssh/config and
+  // the hub connects with that machine's keys, not this computer's.
+  const hubElsewhere = isHostedDesktop() || isHostedPage();
+  // This machine's part in a backup Hub pair (server/hub_backup.go).
+  const [backup, setBackup] = useState<HubBackupView | null>(null);
+  const [backupBusy, setBackupBusy] = useState("");
+  const hubMachineName = localMachine?.name || t("remote.hubMachine");
   const [snapshots, setSnapshots] = useState<Record<string, RemoteHostSnapshot>>({});
   // The hub's view of which machines are connected, or null before it is
   // known or where this machine has none.
@@ -288,13 +300,69 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
     }
   };
 
+  const loadBackup = async () => {
+    try {
+      setBackup(await api.hubBackup());
+    } catch {
+      setBackup(null);
+    }
+  };
+
+  // The SSH entry a machine is reached through, which a backup Hub needs.
+  const sshEntryID = (host: RemoteHost) =>
+    host.kind === "link" ? host.paths?.find((path) => path.via === "ssh")?.host_id ?? "" : host.id;
+
+  const startBackup = async (host: RemoteHost) => {
+    const id = sshEntryID(host);
+    if (!id || backupBusy) return;
+    if (!(await confirmAction(t("remote.backup.useConfirm", { name: host.name }), {
+      title: t("remote.backup.useTitle"), confirmLabel: t("remote.backup.use"),
+    }))) return;
+    setBackupBusy(id);
+    setMessage("");
+    setError("");
+    try {
+      setBackup(await api.startHubBackup(id));
+      setMessage(t("remote.backup.started", { name: host.name }));
+      void loadFleet();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBackupBusy("");
+    }
+  };
+
+  const stopBackup = async () => {
+    const name = backup?.host_name ?? "";
+    if (backupBusy || !(await confirmAction(t("remote.backup.stopConfirm", { name }), {
+      title: t("remote.backup.stop"), confirmLabel: t("remote.backup.stop"), danger: true,
+    }))) return;
+    setBackupBusy("stop");
+    setMessage("");
+    setError("");
+    try {
+      const result = await api.stopHubBackup();
+      setMessage(result.warning || t("remote.backup.stopped"));
+      await loadBackup();
+      void loadFleet();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBackupBusy("");
+    }
+  };
+
   useEffect(() => {
-    const timer = window.setInterval(() => void loadFleet(), 15_000);
+    const timer = window.setInterval(() => {
+      void loadFleet();
+      void loadBackup();
+    }, 15_000);
     return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
     void load();
+    void loadBackup();
     void api.hubReplication()
       .then((info) => setLocalMachine({
         name: info.name || t("remote.localMachine"),
@@ -799,6 +867,20 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                 {error || message}
               </div>
             )}
+            {hubElsewhere && (
+              <div className="remote-proxy-note remote-hub-elsewhere-note" role="note">
+                <Server size={17} />
+                <div>
+                  <strong>{t("remote.sshConfigOnHub", { name: hubMachineName })}</strong>
+                  <span>{t("remote.sshConfigOnHubHint")}</span>
+                  <button className="ghost-action" type="button" disabled={Boolean(importingName)}
+                    onClick={() => { closeHostDialog(); setPairingOpen(true); }}>
+                    <Link2 size={14} />
+                    {t("remote.linkAdd")}
+                  </button>
+                </div>
+              </div>
+            )}
             {!discoveryLoading && discoveredHosts.some((host) => host.proxy_jump || host.proxy_command) && (
               <div className="remote-proxy-note">
                 <ShieldAlert size={17} />
@@ -820,7 +902,9 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                 <div className="empty-state remote-discovery-empty">
                   <KeyRound size={25} />
                   <strong>{t("remote.noneDiscovered")}</strong>
-                  <span>{t("remote.noneDiscoveredHint")}</span>
+                  <span>{hubElsewhere
+                    ? t("remote.noneDiscoveredOnHubHint", { name: hubMachineName })
+                    : t("remote.noneDiscoveredHint")}</span>
                 </div>
               )}
               {!discoveryLoading && !discoveryError && discoveredHosts.map((host) => {
@@ -1043,8 +1127,17 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                     </span>
                   </span>
                 </header>
+                {backup?.mode && <BackupLine backup={backup} />}
               </div>
-              <div className="remote-host-actions" />
+              <div className="remote-host-actions">
+                {backup?.mode === "follow" && (
+                  <button className="ghost-action danger-action" type="button" disabled={Boolean(backupBusy)}
+                    onClick={() => void stopBackup()}>
+                    <X size={14} />
+                    {backupBusy === "stop" ? t("remote.backup.stopping") : t("remote.backup.stop")}
+                  </button>
+                )}
+              </div>
             </article>
           )}
           {fleet?.stale && (
@@ -1123,6 +1216,12 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                         <span className="status-badge" title={t(host.hub_role === "hub" ? "remote.hubRoleHubHint" : "remote.hubRoleStandbyHint")}>
                           <Server size={13} />
                           {t(host.hub_role === "hub" ? "remote.hubRoleHub" : "remote.hubRoleStandby")}
+                        </span>
+                      )}
+                      {backup?.mode === "follow" && backup.host_id && backup.host_id === sshEntryID(host) && (
+                        <span className="status-badge success" title={t("remote.backup.badgeHint")}>
+                          <ShieldCheck size={13} />
+                          {t("remote.backup.badge")}
                         </span>
                       )}
                       <span className={`status-badge ${healthTone}`} title={snapshot.error}>
@@ -1220,6 +1319,14 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                           ? t("remote.update")
                           : t("remote.checkUpdates")}
                   </button>
+                  {backup?.available && !backup.mode && !hubElsewhere && host.trusted && sshEntryID(host) && (
+                    <button className="ghost-action" type="button" disabled={Boolean(backupBusy)}
+                      title={t("remote.backup.useHint", { name: host.name })}
+                      onClick={() => void startBackup(host)}>
+                      <ShieldCheck size={14} />
+                      {backupBusy === sshEntryID(host) ? t("remote.backup.starting") : t("remote.backup.use")}
+                    </button>
+                  )}
                   {!linked && (
                     <button className="ghost-action" onClick={() => edit(host)}>
                       <Pencil size={14} />
@@ -1278,5 +1385,36 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
         <PhoneDevices watching={phoneOpen} />
       </section>
     </div>
+  );
+}
+
+// BackupLine says how this machine's backup Hub pair stands.
+function BackupLine({ backup }: { backup: HubBackupView }) {
+  const { t } = useI18n();
+  const name = backup.host_name ?? "";
+  if (backup.mode === "lead") {
+    const names = (backup.followers ?? []).map((follower) => follower.name || follower.device_id).join(", ");
+    return (
+      <p className="remote-backup-line">
+        <ShieldCheck size={13} />
+        {t("remote.backup.lead", { names: names || "—" })}
+      </p>
+    );
+  }
+  if (backup.status?.isolated) {
+    return (
+      <p className="remote-backup-line warning" role="status">
+        <WifiOff size={13} />
+        {t("remote.backup.isolated", { name })}
+      </p>
+    );
+  }
+  const synced = backup.linked && backup.status?.role === "standby" && Boolean(backup.status.follower?.last_sync);
+  return (
+    <p className={`remote-backup-line${synced ? " success" : ""}`} role="status"
+      title={backup.status?.follower?.last_error}>
+      {synced ? <CheckCircle2 size={13} /> : <RefreshCw size={13} className="spin" />}
+      {t(synced ? "remote.backup.following" : "remote.backup.connecting", { name })}
+    </p>
   );
 }

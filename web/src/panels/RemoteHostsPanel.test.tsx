@@ -11,6 +11,9 @@ vi.mock("../api", () => ({
     remoteHosts: vi.fn(),
     localStatus: vi.fn(),
     hubReplication: vi.fn(),
+    hubBackup: vi.fn(),
+    startHubBackup: vi.fn(),
+    stopHubBackup: vi.fn(),
     fleet: vi.fn(),
     statusRemoteHost: vi.fn(),
     deleteRemoteHost: vi.fn(),
@@ -93,6 +96,80 @@ beforeEach(async () => {
   document.body.append(container);
   root = createRoot(container);
   await act(async () => { root.render(<I18nProvider language="zh"><RemoteHostsPanel /></I18nProvider>); });
+});
+
+describe("a backup Hub on an SSH server", () => {
+  async function render() {
+    await act(async () => { root.render(<I18nProvider language="zh"><RemoteHostsPanel key={Math.random()} /></I18nProvider>); });
+  }
+
+  it("makes an SSH machine the backup Hub after confirming", async () => {
+    vi.mocked(api.hubBackup).mockResolvedValue({ available: true });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.startHubBackup).mockResolvedValue({
+      available: true, mode: "follow", host_id: "ecs_cn", host_name: "ecs_cn", linked: true,
+      status: { role: "standby", follower: { running: true, applied_seq: 4, primary_head: 4, last_sync: "2026-12-04T10:00:00Z" } },
+    });
+    await render();
+    const row = Array.from(container.querySelectorAll("article")).find((item) => item.textContent?.includes("ecs_cn"))!;
+    await click(button(row, "设为备用 Hub"));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("之后由 ecs_cn 运行 Hub"));
+    expect(api.startHubBackup).toHaveBeenCalledWith("ecs_cn");
+    expect(container.textContent).toContain("ecs_cn 已成为备用 Hub");
+    expect(container.querySelector(".local-machine-card")?.textContent).toContain("副本已与备用 Hub ecs_cn 同步");
+    // Paired, no machine offers it any more; the server's row says what it is.
+    expect(container.textContent).not.toContain("设为备用 Hub");
+    const serverRow = Array.from(container.querySelectorAll("article")).find((item) => item.textContent?.includes("ecs_cn") && !item.classList.contains("local-machine-card"))!;
+    expect(serverRow.textContent).toContain("备用 Hub");
+  });
+
+  it("says when this machine runs on its own and stops the pair", async () => {
+    vi.mocked(api.hubBackup).mockResolvedValue({
+      available: true, mode: "follow", host_id: "ecs_cn", host_name: "ecs_cn", linked: false,
+      status: { role: "primary", isolated: true },
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.stopHubBackup).mockResolvedValue({ ok: true });
+    await render();
+    const local = container.querySelector<HTMLElement>(".local-machine-card")!;
+    expect(local.textContent).toContain("连不上 ecs_cn");
+    vi.mocked(api.hubBackup).mockResolvedValue({ available: true });
+    await click(button(local, "停止备用 Hub"));
+    expect(api.stopHubBackup).toHaveBeenCalled();
+    expect(container.textContent).toContain("已停止备用 Hub");
+    expect(container.querySelector(".local-machine-card")?.textContent).not.toContain("ecs_cn");
+  });
+
+  it("offers nothing where pairing is not possible", async () => {
+    vi.mocked(api.hubBackup).mockResolvedValue({ available: false, reason: "a backup hub needs PostgreSQL on this machine" });
+    await render();
+    expect(container.textContent).not.toContain("设为备用 Hub");
+  });
+});
+
+describe("SSH discovery when the hub runs on another machine", () => {
+  afterEach(() => { delete document.documentElement.dataset.hosted; });
+
+  it("says whose ~/.ssh/config is listed and offers pairing instead", async () => {
+    document.documentElement.dataset.hosted = "true";
+    vi.mocked(api.hubReplication).mockResolvedValue({ enabled: false, name: "important-light-1" } as Awaited<ReturnType<typeof api.hubReplication>>);
+    vi.mocked(api.discoveredRemoteHosts).mockResolvedValue([]);
+    await act(async () => { root.render(<I18nProvider language="zh"><RemoteHostsPanel key="hosted" /></I18nProvider>); });
+    await click(button(container, "连接远程服务器"));
+    const note = container.querySelector<HTMLElement>(".remote-hub-elsewhere-note")!;
+    expect(note.textContent).toContain("important-light-1");
+    expect(container.textContent).toContain("important-light-1 的 ~/.ssh/config 中没有");
+    await click(button(note, "配对一台机器"));
+    expect(container.querySelector(".remote-host-dialog")).toBeNull();
+    expect(container.querySelector(".remote-pairing")).not.toBeNull();
+  });
+
+  it("shows no such note when the hub is this machine", async () => {
+    vi.mocked(api.discoveredRemoteHosts).mockResolvedValue([]);
+    await click(button(container, "连接远程服务器"));
+    expect(container.querySelector(".remote-hub-elsewhere-note")).toBeNull();
+    expect(container.textContent).toContain("请在 ~/.ssh/config 中添加");
+  });
 });
 
 describe("SSH proxy imports", () => {

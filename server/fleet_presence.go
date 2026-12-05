@@ -155,7 +155,7 @@ func (s *Server) isPrimaryHub(ctx context.Context) bool {
 	if s.primaryHubForTest != nil {
 		return *s.primaryHubForTest
 	}
-	if s.hubHA == nil || s.st == nil {
+	if s.ha() == nil || s.st == nil {
 		return false
 	}
 	state, err := s.st.HubReplication(ctx)
