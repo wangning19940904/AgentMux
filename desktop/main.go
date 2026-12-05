@@ -37,6 +37,7 @@ import (
 	"github.com/wangning19940904/AgentMux/config"
 	"github.com/wangning19940904/AgentMux/internal/consolelogin"
 	"github.com/wangning19940904/AgentMux/internal/desktophost"
+	"github.com/wangning19940904/AgentMux/internal/keepawake"
 )
 
 //go:embed all:frontend/dist
@@ -125,6 +126,12 @@ type App struct {
 	// hostingMode is the desktophost.Mode in use; hosting holds the rest.
 	hostingMode atomic.Value
 	hosting     desktopHosting
+
+	// keepAwake holds this Mac's power assertion in hosted mode, where the
+	// local daemon is stopped and the central server cannot reach this Mac.
+	// In local mode the daemon owns keep-awake as before.
+	keepAwake    *keepawake.Manager
+	keepAwakeAPI *http.ServeMux
 }
 
 func newApp() *App {
@@ -133,6 +140,9 @@ func newApp() *App {
 	app.apiToken.Store("")
 	app.databaseSetupError.Store("")
 	app.hostingMode.Store(desktophost.ModeUnset)
+	app.keepAwake = keepawake.New()
+	app.keepAwakeAPI = http.NewServeMux()
+	app.keepAwake.Register(app.keepAwakeAPI)
 	app.apiProxy = &httputil.ReverseProxy{
 		Director: func(request *http.Request) {
 			target := app.apiTarget.Load().(*url.URL)

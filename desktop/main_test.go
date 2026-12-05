@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/wangning19940904/AgentMux/config"
 	"github.com/wangning19940904/AgentMux/internal/desktophost"
+	"github.com/wangning19940904/AgentMux/internal/keepawake"
 	"github.com/wangning19940904/AgentMux/store"
 )
 
@@ -326,5 +329,46 @@ func TestDesktopHostedModeSendsAPIToHostedServer(t *testing.T) {
 
 	if _, err := app.SetHosting("cloud"); err == nil {
 		t.Fatal("unknown mode accepted")
+	}
+}
+
+// Keep-awake holds a power assertion on this Mac, so in hosted mode the app
+// answers it itself instead of sending it to the central server.
+func TestDesktopHostedModeAnswersKeepAwakeOnThisMac(t *testing.T) {
+	var hostedPaths []string
+	hosted := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		hostedPaths = append(hostedPaths, request.URL.Path)
+		http.Error(response, "bad gateway", http.StatusBadGateway)
+	}))
+	defer hosted.Close()
+	t.Setenv(desktophost.EnvHostedURL, hosted.URL)
+	dir := t.TempDir()
+
+	app := newApp()
+	app.hosting.statePath = filepath.Join(dir, desktophost.StateFile)
+	app.prepareHostedLocked(slog.New(slog.NewTextHandler(io.Discard, nil)), dir)
+	if _, err := app.SetHosting("hosted"); err != nil {
+		t.Fatal(err)
+	}
+	handler := app.assetServerMiddleware(http.NotFoundHandler())
+
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://wails.localhost"+keepawake.Path, nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("keep-awake status = %d %q", response.Code, response.Body.String())
+	}
+	var status keepawake.Status
+	if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.Supported != (runtime.GOOS == "darwin") || status.Enabled {
+		t.Fatalf("keep-awake status = %+v", status)
+	}
+
+	// Everything else still goes to the hosted server.
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://wails.localhost/api/v1/system/keep-awake-other", nil))
+	if len(hostedPaths) != 1 || hostedPaths[0] != "/api/v1/system/keep-awake-other" {
+		t.Fatalf("hosted server saw %v", hostedPaths)
 	}
 }

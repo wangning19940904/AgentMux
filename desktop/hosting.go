@@ -11,10 +11,12 @@ import (
 	"net/http/httputil"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/wangning19940904/AgentMux/config"
 	"github.com/wangning19940904/AgentMux/internal/desktophost"
+	"github.com/wangning19940904/AgentMux/internal/keepawake"
 	linkpkg "github.com/wangning19940904/AgentMux/link"
 )
 
@@ -144,6 +146,11 @@ func (a *App) serveHostingAPI(response http.ResponseWriter, request *http.Reques
 		}
 		a.apiProxy.ServeHTTP(response, request)
 	case desktophost.ModeHosted:
+		if isKeepAwakePath(request.URL.Path) {
+			// Keep-awake acts on this Mac, which the central server cannot.
+			a.keepAwakeAPI.ServeHTTP(response, request)
+			return
+		}
 		a.hosting.mu.Lock()
 		proxy, problem := a.hosting.hostedProxy, a.hosting.hostedError
 		a.hosting.mu.Unlock()
@@ -155,6 +162,10 @@ func (a *App) serveHostingAPI(response http.ResponseWriter, request *http.Reques
 	default:
 		http.Error(response, "choose where AgentMux runs first", http.StatusConflict)
 	}
+}
+
+func isKeepAwakePath(path string) bool {
+	return path == keepawake.Path || strings.HasPrefix(path, keepawake.Path+"/")
 }
 
 // GetHosting tells the Console where AgentMux runs.
@@ -198,6 +209,8 @@ func (a *App) SetHosting(raw string) (HostingStatus, error) {
 		a.log.Info("hosting mode changed", "mode", mode)
 	}
 	if mode == desktophost.ModeLocal {
+		// The local daemon owns keep-awake again; release the app's own.
+		a.keepAwake.Stop()
 		a.startLocalBackend()
 	} else {
 		a.stopLocalBackend()

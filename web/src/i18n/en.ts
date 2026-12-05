@@ -1111,7 +1111,6 @@ export const en = {
     "nav.guard": "Guard",
     "nav.group.agents": "Agents",
     "nav.group.operations": "Runtime & Analytics",
-    "nav.group.system": "System",
     "nav.primary": "Primary navigation",
     "nav.short.connectivity": "Connect",
     "nav.short.operations": "Runtime",

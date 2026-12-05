@@ -70,7 +70,7 @@ it("lists every group in the drawer and closes on Escape", () => {
     <MobileDrawer
       open
       overview={ITEMS[4]}
-      groups={[{ id: "system", labelKey: "nav.group.system", icon: Settings, items: [ITEMS[2], ITEMS[1]] }]}
+      groups={[{ id: "settings", labelKey: "app.settings", icon: Settings, items: [ITEMS[2], ITEMS[1]] }]}
       active="machines"
       isDisabled={(id) => id === "settings"}
       onSelect={onSelect}
@@ -81,7 +81,7 @@ it("lists every group in the drawer and closes on Escape", () => {
   );
   expect(container.querySelector('[role="dialog"]')?.getAttribute("aria-modal")).toBe("true");
   expect(container.textContent).toContain("Overview");
-  expect(container.querySelector("h2")?.textContent).toBe("System");
+  expect(container.querySelector("h2")?.textContent).toBe("Settings");
   const current = container.querySelector('[aria-current="page"]') as HTMLButtonElement;
   expect(current.textContent).toBe("Devices");
   expect(document.activeElement).toBe(current);

@@ -146,8 +146,9 @@ export const NAVIGATION_GROUP_SEARCH_ALIASES: Record<string, ReadonlyArray<strin
     "yunxingyufenxi", "yun xing yu fen xi", "yxyfx",
     "runtime analytics", "analytics", "operations", "ops", "governance", "monitoring", "session history", "usage",
   ],
-  system: [
-    "系统", "系统管理", "xitong", "xi tong", "xt",
-    "system", "administration", "infrastructure", "system management",
+  // Settings took over the former System group; its old names still find it.
+  settings: [
+    "设置", "系统", "系统管理", "shezhi", "she zhi", "xitong", "xi tong", "xt",
+    "settings", "system", "administration", "infrastructure", "system management",
   ],
 };
