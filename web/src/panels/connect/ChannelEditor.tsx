@@ -55,7 +55,7 @@ export function ChannelEditor({
   const isFeishuLike = draft.type === "feishu" || draft.type === "lark";
   const isRichChannel = isFeishuLike || draft.type === "slack";
   const selectedAgent = agents.find((agent) => agent.id === draft.agent_id);
-	const isCodexAgent = selectedAgent?.runtime_id === "codex" || selectedAgent?.runtime_id === "codex-app";
+	const isCodexAgent = selectedAgent?.runtime_id === "codex" || selectedAgent?.runtime_id === "codex-app" || selectedAgent?.runtime_id === "traecli";
   const autoSetupPlatformRef = useRef("");
   const draftRef = useRef<Partial<Channel>>(draft);
   const setup = useFeishuRegistration(async (res) => {

@@ -7,6 +7,7 @@ const modelLogos: Record<string, string> = {
   deepseek: new URL("./model-logos/deepseek-color.svg", import.meta.url).href,
   grok: new URL("./model-logos/grok.svg", import.meta.url).href,
   qwen: new URL("./model-logos/qwen-color.svg", import.meta.url).href,
+  doubao: new URL("./model-logos/doubao-color.svg", import.meta.url).href,
   glm: new URL("./model-logos/chatglm-color.svg", import.meta.url).href,
 };
 
@@ -18,6 +19,7 @@ const MODEL_BRANDS = [
   { pattern: /deepseek|(?:^|\/)dsh(?:$|[.-])/i, runtime: "deepseek" },
   { pattern: /grok|xai/i, runtime: "grok" },
   { pattern: /qwen/i, runtime: "qwen" },
+  { pattern: /doubao|seed/i, runtime: "doubao" },
   { pattern: /glm|zhipu/i, runtime: "glm" },
 ] as const;
 
