@@ -1,5 +1,5 @@
 import { BellOff, Bot, ChevronRight, FolderOpen, HardDrive, Plus, Save, Server, Trash2, X, Zap } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../../api";
 import { isDesktopApp, isHostedDesktop } from "../../api/desktop";
@@ -39,17 +39,23 @@ export type SuperAgentFormProps = {
   onClose: () => void;
   // prepare saves the agent's router and returns the Super Agent to save.
   onSave: (prepare: () => Promise<SuperAgent>) => void;
+  // The new router's draft, when whoever opened the form keeps it: a new
+  // agent's setup does, so it survives a move between its two setups.
+  router?: SuperAgentRouter | null;
+  onRouterChange?: (router: SuperAgentRouter | null) => void;
+  // Shown in the form's head, before Close.
+  headerActions?: ReactNode;
 };
 
 const isLocal = (item: { target_id?: string }) => !item.target_id || item.target_id === "local";
 
-function machineName(target: MachineTarget | undefined, id: string, localLabel: string) {
+export function machineName(target: MachineTarget | undefined, id: string, localLabel: string) {
   if (id === "local" || target?.kind === "local") return localLabel;
   return target?.name || id;
 }
 
 // MachineField names the machine an agent lives on, and picks it for a new one.
-function MachineField({ machine, machines, onChange }: { machine: string; machines: MachineTarget[]; onChange?: (machine: string) => void }) {
+export function MachineField({ machine, machines, onChange }: { machine: string; machines: MachineTarget[]; onChange?: (machine: string) => void }) {
   const { t } = useI18n();
   const local = t("remote.localMachine");
   const current = machines.find((target) => target.id === machine);
@@ -83,11 +89,24 @@ export function routerNameFor(agent: SuperAgent, runtime: string) {
   return `${agent.name.trim() || (runtime ? `Super Agent (${runtime})` : "Super Agent")} router`;
 }
 
-function modelChoice(router: SuperAgentRouter): ModelChoice {
+export function modelChoice(router: SuperAgentRouter): ModelChoice {
   return { model: router.model ?? "", reasoning_effort: router.reasoning_effort ?? "", service_tier: router.service_tier ?? "" };
 }
 
-export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machines = [], onMachineChange, onChange, onClose, onSave }: SuperAgentFormProps) {
+// editableRouter is a saved router as the forms edit it.
+export function editableRouter(router: SuperAgentRouter): SuperAgentRouter {
+  return { ...router, ...modelChoice(router), approval_mode: router.approval_mode ?? "", mcp_servers: [...router.mcp_servers] };
+}
+
+// saveAgentRouter saves the router an agent's form holds and returns it with
+// the agent that now names it. A new router is named after its agent.
+export async function saveAgentRouter(agent: SuperAgent, router: SuperAgentRouter, approvalMode: string): Promise<{ agent: SuperAgent; router: SuperAgentRouter }> {
+  const name = router.id ? router.name : agent.name.trim() ? routerNameFor(agent, router.runtime_id) : "";
+  const saved = await api.saveSuperAgentRouter({ ...router, name, approval_mode: approvalMode });
+  return { agent: { ...agent, router_agent_id: saved.id, router_runtime: "" }, router: editableRouter(saved) };
+}
+
+export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machines = [], onMachineChange, onChange, onClose, onSave, router, onRouterChange, headerActions }: SuperAgentFormProps) {
   const { t } = useI18n();
   const hosts = useAsync(() => api.remoteHosts().catch(() => []), []);
   const channels = useAsync(() => api.channels(), []);
@@ -98,7 +117,9 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
   // shows none, and the agent runs on its defaults.
   const promptParts = useAsync(() => api.superAgentPrompts().then((parts) => Array.isArray(parts) ? parts : []).catch(() => []), []);
   const setPrompts = (prompts: SuperAgent["prompts"]) => onChange({ ...draft, prompts });
-  const [routerDraft, setRouterDraft] = useState<SuperAgentRouter | null>(null);
+  const [ownRouter, setOwnRouter] = useState<SuperAgentRouter | null>(null);
+  const routerDraft = onRouterChange ? router ?? null : ownRouter;
+  const setRouterDraft = onRouterChange ?? setOwnRouter;
   const [routerError, setRouterError] = useState("");
 
   const feishuChannels = useMemo(() => (channels.data ?? []).filter((channel) => isLocal(channel) && (channel.type === "feishu" || channel.type === "lark")), [channels.data]);
@@ -130,9 +151,10 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
     if (started.current || !routers.data || frameworks.loading) return;
     started.current = true;
     if (savedRouter) {
-      setRouterDraft({ ...savedRouter, ...modelChoice(savedRouter), approval_mode: savedRouter.approval_mode ?? "", mcp_servers: [...savedRouter.mcp_servers] });
+      setRouterDraft(editableRouter(savedRouter));
     } else if (!draft.router_agent_id) {
-      setRouterDraft(newRouter(routableFramework));
+      // A router chosen in the other setup is kept.
+      if (!routerDraft) setRouterDraft(newRouter(routableFramework));
       if (routableFramework && workerRuntimes.length === 0 && draft.workers.length === 0) onChange(withWorkerRuntimes(draft, [routableFramework]));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,13 +170,11 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
 
   async function prepare(): Promise<SuperAgent> {
     if (!routerDraft) return draft;
-    const name = routerDraft.id ? routerDraft.name : draft.name.trim() ? routerNameFor(draft, routerDraft.runtime_id) : "";
     try {
-      const saved = await api.saveSuperAgentRouter({ ...routerDraft, name, approval_mode: routerApproval });
-      const next = { ...draft, router_agent_id: saved.id, router_runtime: "" };
-      setRouterDraft({ ...saved, ...modelChoice(saved), approval_mode: saved.approval_mode ?? "", mcp_servers: [...saved.mcp_servers] });
-      onChange(next);
-      return next;
+      const saved = await saveAgentRouter(draft, routerDraft, routerApproval);
+      setRouterDraft(saved.router);
+      onChange(saved.agent);
+      return saved.agent;
     } catch (error) {
       setRouterError(error instanceof Error ? error.message : String(error));
       throw error;
@@ -251,6 +271,7 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
             </div>
           </div>
           <div className="table-actions">
+            {headerActions}
             <button className="ghost-action drawer-close" type="button" onClick={onClose}><X size={15} aria-hidden="true" />{t("common.close")}</button>
           </div>
         </div>
@@ -516,6 +537,10 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
                 <label className="field"><span>{t("superAgentForm.memoryOwners")}</span>
                   <input value={(draft.memory_owners ?? []).join(", ")} onChange={(event) => onChange({ ...draft, memory_owners: event.target.value.split(/[,\s]+/).filter(Boolean) })} />
                   <small>{t("superAgentForm.memoryOwnersHelp")}</small>
+                </label>
+                <label className="field"><span>{t("superAgentForm.sharedMemory")}</span>
+                  <span className="super-agent-check"><input type="checkbox" checked={draft.shared_memory !== "off"} onChange={(event) => onChange({ ...draft, shared_memory: event.target.checked ? undefined : "off" })} /> {t("superAgentForm.sharedMemoryOn")}</span>
+                  <small>{t("superAgentForm.sharedMemoryHelp")}</small>
                 </label>
                 <DailyReportFields draft={draft} machine={machine} onChange={onChange} />
                 <DeliveryFields value={draft.delivery ?? {}} onChange={(delivery) => onChange({ ...draft, delivery })} />

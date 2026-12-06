@@ -1763,6 +1763,9 @@ export interface SuperAgent extends TargetMetadata {
   // People whose turns teach memory without a "from:" tag, in the
   // triggers' identities. Console requests are always the owner's.
   memory_owners?: string[];
+  // Whether the brain is shown the shared library's memory topics: on
+  // (empty) or off. The library's instructions and skills are not affected.
+  shared_memory?: "" | "off";
   // A short report of the day, written by the brain once a day.
   daily_report?: SuperAgentDailyReport;
   // Rules for messages the agent sends without a person asking in that turn.

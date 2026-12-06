@@ -1502,6 +1502,10 @@ topic, up to about 4,000 characters for each list; what does not fit is counted,
 not shown. Neither is shown when the library is empty. A skill installed or turned
 off outside the library's own routes shows within 20 seconds.
 
+An agent whose `shared_memory` setting is `off` (empty is on) is shown no memory
+topics, and its workers get none: a `context` on its `accept` is ignored. The shared
+instructions and skills still reach it.
+
 A router's thread is one conversation that is resumed for every event, so the
 listing an earlier event carried is still in front of the brain. The instructions
 and the listing therefore go out in full on a conversation's first event, and later

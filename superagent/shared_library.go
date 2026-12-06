@@ -45,6 +45,37 @@ func (s *Service) libraryCatalog(ctx context.Context) *library.Catalog {
 	return &catalog
 }
 
+// sharedMemoryOff is the SharedMemory setting that keeps the shared memory
+// from an agent.
+const sharedMemoryOff = "off"
+
+func normalizeSharedMemory(agent *core.SuperAgent) error {
+	switch mode := strings.ToLower(strings.TrimSpace(agent.SharedMemory)); mode {
+	case "", "on":
+		agent.SharedMemory = ""
+	case sharedMemoryOff:
+		agent.SharedMemory = mode
+	default:
+		return fmt.Errorf("shared_memory must be empty (on) or %s", sharedMemoryOff)
+	}
+	return nil
+}
+
+// libraryFor is the shared library as one agent's brain is shown it: without
+// the memory topics when the agent has the shared memory off, and nil when
+// that leaves nothing to show.
+func libraryFor(agent core.SuperAgent, catalog *library.Catalog) *library.Catalog {
+	if catalog == nil || agent.SharedMemory != sharedMemoryOff {
+		return catalog
+	}
+	own := *catalog
+	own.Topics, own.MemoryDir = nil, ""
+	if own.Empty() {
+		return nil
+	}
+	return &own
+}
+
 // maxLibraryListRunes bounds the skills and memory topics listed for a brain.
 const maxLibraryListRunes = 8000
 
@@ -52,6 +83,7 @@ const (
 	brainInstructionsNote = "SHARED INSTRUCTIONS (%s, which the operator keeps for every agent of this AgentMux. They apply to you, and AgentMux sends them to every worker with its ticket, so leave them out of your instructions):"
 	brainLibraryNote      = "SHARED LIBRARY (what you can give a new ticket's worker, by name, on its accept. A worker gets only what you name.):"
 	brainMemoryNote       = "\"skills\" and \"context\" take the skills and memory topics below; the topics are files in %s, which you can read yourself when an event needs one."
+	brainSkillsNote       = "\"skills\" takes the skills below."
 	brainMCPNote          = "\"mcp_servers\" takes the MCP servers below, for a Claude Code or Codex worker on this machine."
 
 	workerInstructionsNote = "SHARED INSTRUCTIONS (the AGENTS.md this AgentMux's operator keeps for every agent here; they apply to this ticket too):"
@@ -88,7 +120,13 @@ func writeLibrary(prompt *strings.Builder, catalog *library.Catalog, mcpServers 
 	}
 	listing := map[string]any{}
 	note := brainLibraryNote
-	if len(catalog.Skills) > 0 || len(catalog.Topics) > 0 {
+	if catalog.MemoryDir == "" && len(catalog.Topics) == 0 {
+		// An agent with the shared memory off is told of skills only.
+		if len(catalog.Skills) > 0 {
+			listing["skills"] = entries(catalog.Skills)
+			note += " " + brainSkillsNote
+		}
+	} else if len(catalog.Skills) > 0 || len(catalog.Topics) > 0 {
 		listing["skills"], listing["memory"] = entries(catalog.Skills), entries(catalog.Topics)
 		note = fmt.Sprintf(note+" "+brainMemoryNote, catalog.MemoryDir)
 	}
@@ -111,7 +149,11 @@ func (s *Service) libraryBackground(ctx context.Context, agent core.SuperAgent, 
 		return nil
 	}
 	remote := worker.HostID != ""
-	selected := s.library.Select(ctx, library.Selection{Skills: action.Skills, Topics: action.Context}, remote)
+	topics := action.Context
+	if agent.SharedMemory == sharedMemoryOff {
+		topics = nil
+	}
+	selected := s.library.Select(ctx, library.Selection{Skills: action.Skills, Topics: topics}, remote)
 	if len(selected.Unknown) > 0 {
 		s.log.Warn("accept names what the shared library does not hold", "super_agent", agent.ID, "unknown", strings.Join(selected.Unknown, ", "))
 	}

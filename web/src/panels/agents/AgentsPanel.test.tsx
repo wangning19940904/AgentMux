@@ -165,6 +165,7 @@ it("shows every kind of agent on one page, with its workers and activity", async
 it("creates every new agent as a Super Agent, and keeps the old form for agents made before", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.setItem("agentmux:active-remote", "local");
+  localStorage.setItem("agentmux:agent-setup-mode", "advanced");
   for (const key of ["agentInstances", "channels", "triggers", "mcp", "skills", "remoteHosts"] as const) vi.spyOn(api, key).mockResolvedValue([]);
   vi.spyOn(api, "agents").mockResolvedValue(["codex"]);
   vi.spyOn(api, "superAgents").mockResolvedValue([]);
@@ -265,6 +266,7 @@ it("lists an agent that lives on another machine and opens it there", async () =
 it("makes a new agent on the machine picked in its form", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.setItem("agentmux:active-remote", "all");
+  localStorage.setItem("agentmux:agent-setup-mode", "advanced");
   vi.spyOn(api, "agentInstances").mockResolvedValue([]);
   vi.spyOn(api, "superAgents").mockResolvedValue([]);
   vi.spyOn(api, "fleetTargets").mockResolvedValue([

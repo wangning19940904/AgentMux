@@ -252,3 +252,64 @@ func TestAFailedRouterTurnListsTheLibraryAgain(t *testing.T) {
 		t.Fatalf("an agent without a library got %q", note)
 	}
 }
+
+func TestAnAgentWithSharedMemoryOffIsNotShownIt(t *testing.T) {
+	for mode, want := range map[string]string{"": "", " On ": "", "OFF": "off"} {
+		agent := core.SuperAgent{SharedMemory: mode}
+		if err := normalizeSharedMemory(&agent); err != nil || agent.SharedMemory != want {
+			t.Errorf("shared_memory %q = %q, %v; want %q", mode, agent.SharedMemory, err, want)
+		}
+	}
+	if err := normalizeSharedMemory(&core.SuperAgent{SharedMemory: "some"}); err == nil {
+		t.Error("an unknown shared_memory must be refused")
+	}
+
+	catalog := newLibraryStub().catalog
+	off := core.SuperAgent{Name: "sa", SharedMemory: "off"}
+	if libraryFor(core.SuperAgent{Name: "sa"}, &catalog) != &catalog {
+		t.Error("an agent with the shared memory on is shown the library as it is")
+	}
+	var prompt strings.Builder
+	writeRouterContext(&prompt, off, nil, routerContext{Library: libraryFor(off, &catalog)})
+	text := prompt.String()
+	for _, want := range []string{"Never push to main.", "SHARED LIBRARY", `"name": "review"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the brain's context lacks %q:\n%s", want, text)
+		}
+	}
+	for _, unwanted := range []string{"people.md", "/lib/memory", `"memory"`} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("an agent with the shared memory off is shown %q:\n%s", unwanted, text)
+		}
+	}
+	if len(catalog.Topics) != 1 {
+		t.Error("the library's own catalog must not change")
+	}
+	if shown := libraryFor(off, &library.Catalog{MemoryDir: "/lib/memory", Topics: catalog.Topics}); shown != nil {
+		t.Errorf("a library of memory only leaves nothing to show: %+v", shown)
+	}
+}
+
+func TestAWorkerOfAnAgentWithSharedMemoryOffGetsNoTopics(t *testing.T) {
+	h := newHarness(t)
+	h.service.library = newLibraryStub()
+	h.agent.SharedMemory = "off"
+	if _, err := h.service.Save(context.Background(), h.agent); err != nil {
+		t.Fatal(err)
+	}
+	h.router.answer = onFirstEvent(actions("On it.",
+		`{"action":"accept","worker_id":"local","title":"Review the fix","skills":["review"],"context":["people.md"]}`))
+	inputs := captureInputs(h)
+	h.ingest("alice", "github:o/r#1", "review it", true)
+	h.settle()
+	if len(inputs()) != 1 {
+		t.Fatalf("worker turns = %d", len(inputs()))
+	}
+	input := inputs()[0]
+	if strings.Contains(input, "SHARED MEMORY") || strings.Contains(input, "Ana owns billing.") {
+		t.Errorf("a topic reached the worker of an agent with the shared memory off:\n%s", input)
+	}
+	if !strings.Contains(input, "SKILLS FOR THIS TICKET") || !strings.Contains(input, "Never push to main.") {
+		t.Errorf("skills and shared instructions still reach the worker:\n%s", input)
+	}
+}
