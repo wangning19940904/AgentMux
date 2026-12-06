@@ -4,6 +4,6 @@ export function shouldAutoStartChannelSetup(
 ): boolean {
   const platform = draft.type ?? "";
   return !draft.id &&
-    (platform === "feishu" || platform === "lark") &&
+    (platform === "feishu" || platform === "lark" || platform === "wechat") &&
     startedPlatform !== platform;
 }

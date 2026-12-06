@@ -117,6 +117,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/meetings/response-mode", s.handleMeetingResponseMode)
 	s.mux.HandleFunc("POST /api/v1/meetings/invitations/respond", s.handleMeetingInvitationRespond)
 	s.mux.HandleFunc("POST /api/v1/meetings/join", s.handleMeetingJoin)
+	s.mux.HandleFunc("POST /api/v1/setup/wechat/begin", s.handleWeChatSetupBegin)
+	s.mux.HandleFunc("POST /api/v1/setup/wechat/poll", s.handleWeChatSetupPoll)
 	s.mux.HandleFunc("POST /api/v1/setup/feishu/begin", s.handleFeishuSetupBegin)
 	s.mux.HandleFunc("POST /api/v1/setup/feishu/poll", s.handleFeishuSetupPoll)
 	s.mux.HandleFunc("POST /api/v1/setup/feishu/automation/begin", s.handleFeishuAutomationBegin)

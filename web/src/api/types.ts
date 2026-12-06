@@ -910,6 +910,21 @@ export interface MeetingOverview {
   warnings?: string[];
 }
 
+export interface WeChatSetupBeginResponse {
+  qrcode: string;
+  qr_url: string;
+}
+
+export interface WeChatSetupPollResponse {
+  status: "pending" | "scanned" | "need_verify_code" | "verify_code_blocked" | "expired" | "already_bound" | "completed" | "error";
+  poll_base_url?: string;
+  bot_token?: string;
+  base_url?: string;
+  account_id?: string;
+  owner_user_id?: string;
+  error?: string;
+}
+
 export interface FeishuSetupBeginResponse {
   device_code: string;
   qr_url: string;

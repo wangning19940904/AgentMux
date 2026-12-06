@@ -72,6 +72,8 @@ import type {
   PassiveDeviceAdded,
   DiscoveredRemoteHost,
   FeishuSetupBeginResponse,
+  WeChatSetupBeginResponse,
+  WeChatSetupPollResponse,
   FeishuSetupPollResponse,
   FeishuAutomationBeginResponse,
   FeishuAutomationPollResponse,
@@ -944,6 +946,11 @@ export const api = {
   setMeetingResponseMode: (targetID: string, channelID: string, mode: MeetingResponseMode) =>
     postChecked<{ channel_id: string; response_mode: MeetingResponseMode }>("/api/v1/remote/meetings/response-mode", {
       target_id: targetID, channel_id: channelID, mode,
+    }),
+  beginWeChatSetup: () => postChecked<WeChatSetupBeginResponse>("/api/v1/setup/wechat/begin", {}),
+  pollWeChatSetup: (qrcode: string, pollBaseUrl = "", verifyCode = "") =>
+    postChecked<WeChatSetupPollResponse>("/api/v1/setup/wechat/poll", {
+      qrcode, poll_base_url: pollBaseUrl, verify_code: verifyCode,
     }),
   beginFeishuSetup: () => postChecked<FeishuSetupBeginResponse>("/api/v1/setup/feishu/begin", {}),
   pollFeishuSetup: (deviceCode: string, baseUrl = "") =>

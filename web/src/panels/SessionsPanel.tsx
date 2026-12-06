@@ -903,6 +903,7 @@ function providerLabel(provider: string) {
 function channelTypeLabel(channelType: string) {
   if (channelType === "feishu" || channelType === "lark") return "Feishu";
   if (channelType === "dingtalk") return "DingTalk";
+  if (channelType === "wechat") return "WeChat";
   if (channelType === "telegram") return "Telegram";
   if (channelType === "discord") return "Discord";
   if (channelType === "slack") return "Slack";
