@@ -17,6 +17,7 @@ import (
 	observationpkg "github.com/wangning19940904/AgentMux/observability"
 	"github.com/wangning19940904/AgentMux/server"
 	"github.com/wangning19940904/AgentMux/store"
+	"github.com/wangning19940904/AgentMux/superagent"
 	"github.com/wangning19940904/AgentMux/tools"
 	"github.com/wangning19940904/AgentMux/usage"
 )
@@ -45,7 +46,7 @@ func cliNotes(ctx context.Context, st tools.DescriptionStore, ids []string) []co
 
 // attachObservability builds the observation runtime and fans it out to the
 // engine, the provider proxy and the server's observability API.
-func attachObservability(ctx context.Context, log *slog.Logger, cfg *config.Config, st *store.Store, srv *server.Server, eng *core.Engine, usageEngine *usage.Engine, history *historysearch.Service) error {
+func attachObservability(ctx context.Context, log *slog.Logger, cfg *config.Config, st *store.Store, srv *server.Server, eng *core.Engine, usageEngine *usage.Engine, history *historysearch.Service, superAgents *superagent.Service) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -98,6 +99,11 @@ func attachObservability(ctx context.Context, log *slog.Logger, cfg *config.Conf
 	}
 	srv.SetObservability(cfg.Observability, observationRuntime.Recorder, observationRuntime.Insights, nativeManager, observationRuntime.Ingest)
 	attachHistorySearch(history, cfg.Observability, observationRuntime)
+	if superAgents != nil {
+		// Which memory topics a brain opens decides what its memory forgets.
+		observationRuntime.Bus.Subscribe("super-agent-memory-use", superAgents.ObserveMemoryUse)
+		superAgents.WatchMemoryUse()
+	}
 	// Start runs heavy DB-bound initialization, daily aggregation, and insight
 	// materialization off the HTTP startup path.
 	go func() {

@@ -66,3 +66,28 @@ describe("MemoryHistory", () => {
     expect(container.textContent).toContain("Restored.");
   });
 });
+
+describe("MemoryTopics", () => {
+  it("lists the topics by tier and moves one at a person's request", async () => {
+    const { MemoryTopics } = await import("./SuperAgentPersona");
+    const hot = { file: "memory/people.md", line: "- [People](people.md) — who decides what", cold: false, bytes: 40, reads: 3, used_at: "2026-12-01T02:00:00Z", cools_at: "2026-12-31T02:00:00Z" };
+    const cold = { file: "memory/cold/deploys.md", line: "- [Deploys](deploys.md) — how we ship", cold: true, bytes: 20, reads: 0, cold_since: "2026-11-20T02:00:00Z" };
+    vi.spyOn(api, "superAgentMemoryTopics").mockResolvedValue({ topics: [hot, cold], forgetting: false, reason: "observability is off on this machine", cool_after_days: 30, delete_after_days: 0 });
+    const move = vi.spyOn(api, "moveSuperAgentMemoryTopic").mockResolvedValue({ topics: [hot, { ...cold, file: "memory/deploys.md", cold: false }], forgetting: true, cool_after_days: 30, delete_after_days: 0 });
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => root!.render(<I18nProvider language="en"><MemoryTopics agentID="sa_1" /></I18nProvider>));
+    await settle();
+    expect(container.textContent).toContain("In the index (1)");
+    expect(container.textContent).toContain("Cold storage (1)");
+    expect(container.textContent).toContain("opened 3 times");
+    expect(container.textContent).toContain("Nothing goes cold now: observability is off on this machine.");
+    const back = [...container.querySelectorAll("button")].find((item) => item.textContent === "Bring back")!;
+    await act(async () => { back.click(); });
+    expect(move).toHaveBeenCalledWith("sa_1", "memory/cold/deploys.md", false);
+    expect(container.textContent).toContain("In the index (2)");
+    expect(container.textContent).not.toContain("Cold storage");
+    expect(container.textContent).not.toContain("Nothing goes cold now");
+  });
+});

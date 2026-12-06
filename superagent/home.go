@@ -20,6 +20,7 @@ import (
 //	<state>/super-agents/<id>/
 //	├── CLAUDE.md, AGENTS.md   what this directory is, for the router and workers
 //	├── memory/MEMORY.md       the router's memory index, shown with every event
+//	├── memory/cold/           topics the router stopped using (memory_forget.go)
 //	└── tickets/<ticket id>/
 //	    ├── ticket.json        the Ticket as AgentMux last saved it
 //	    ├── inputs.md          everything AgentMux sent the worker
@@ -51,6 +52,9 @@ This directory belongs to a Super Agent in AgentMux. Its router works here,
 and each ticket's worker works in a folder below it.
 
 - memory/ is the router's memory. memory/MEMORY.md indexes it, one line per file.
+  AgentMux moves a topic the router has not opened or changed for a while to
+  memory/cold/, with its index line in memory/cold/MEMORY.md, and back when the
+  router opens it. A topic whose index line holds #keep always stays.
 - PERSONA.md is the agent's character and role, which the router may refine.
 - tickets/<ticket id>/ holds one ticket:
   - ticket.json: its status, worker and working directory, kept current by AgentMux
@@ -149,6 +153,9 @@ func (s *Service) memoryIndex(superAgentID string) string {
 	index := strings.TrimSpace(string(data))
 	if runes := []rune(index); len(runes) > maxMemoryIndexRunes {
 		index = string(runes[:maxMemoryIndexRunes]) + "\n… (cut short; keep MEMORY.md brief and put details in the files it lists)"
+	}
+	if note := s.coldMemoryNote(superAgentID); note != "" {
+		index += "\n" + note
 	}
 	return index
 }

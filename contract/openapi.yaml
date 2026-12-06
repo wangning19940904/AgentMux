@@ -1144,6 +1144,65 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/memory/topics:
+    get:
+      tags: [agent-plans]
+      operationId: listAgentMemoryTopics
+      summary: An agent's memory topics by tier, with when each was last used
+      description: >
+        A topic the brain has not opened or changed for `cool_after_days`
+        leaves `memory/` and its index for `memory/cold/`, and comes back
+        after the brain opens it. The brain must also have worked on a third
+        as many days without using it. Lists the hot topics, then the cold ones,
+        each by name, and says whether topics go cold now and, if not, why.
+      x-stability: beta
+      parameters:
+        - { name: agent_id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The topics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentMemoryTiers" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/super-agents/memory/topics/move:
+    post:
+      tags: [agent-plans]
+      operationId: moveAgentMemoryTopic
+      summary: Send a memory topic to cold storage, or bring it back
+      description: >
+        Moves the file and its index line at once, without waiting for the
+        brain's next turn, and keeps what was there in the memory history. A
+        topic brought back gets a full period before it can go cold again.
+      x-stability: beta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id, file, cold]
+              properties:
+                agent_id: { type: string }
+                file: { type: string, description: "memory/<name>.md or memory/cold/<name>.md, as it is now" }
+                cold: { type: boolean, description: "true sends it to cold storage, false brings it back" }
+      responses:
+        "200":
+          description: The topics after the move
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentMemoryTiers" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/super-agents/persona:
     get:
       tags: [agent-plans]
@@ -2179,6 +2238,33 @@ components:
         cause: { type: string, description: "What replaced it: a brain turn and whom it spoke for, a Console save or a restore" }
         size: { type: integer }
         content: { type: string, description: "Only when one version is asked for" }
+
+    AgentMemoryTiers:
+      type: object
+      required: [topics, forgetting, cool_after_days, delete_after_days]
+      properties:
+        topics:
+          type: array
+          items: { $ref: "#/components/schemas/AgentMemoryTopic" }
+        forgetting: { type: boolean, description: "Whether unused topics go cold now" }
+        reason: { type: string, description: "Why they do not: turned off, or AgentMux cannot see which topics the brain opens" }
+        cool_after_days: { type: integer }
+        delete_after_days: { type: integer, description: "0 never deletes" }
+
+    AgentMemoryTopic:
+      type: object
+      required: [file, cold, bytes, reads]
+      properties:
+        file: { type: string, description: "memory/<name>.md, or memory/cold/<name>.md" }
+        line: { type: string, description: "Its line in the index of its tier" }
+        cold: { type: boolean }
+        kept: { type: boolean, description: "Its index line holds #keep, so it never goes cold" }
+        bytes: { type: integer }
+        used_at: { type: string, format: date-time, description: "When the brain last opened or changed it, or when AgentMux first saw it" }
+        reads: { type: integer, description: "Tool calls of the brain that named the file" }
+        cold_since: { type: string, format: date-time }
+        cools_at: { type: string, format: date-time, description: "The earliest a hot topic goes cold if it stays unused; later while the agent has little work" }
+        deleted_at: { type: string, format: date-time, description: "The earliest a cold topic is deleted if it stays unopened; absent unless delete_after_days is set" }
 
     AgentPersona:
       type: object

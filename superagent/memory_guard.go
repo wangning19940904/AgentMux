@@ -34,7 +34,8 @@ import (
 //
 // PERSONA.md gets a history too, but no tags: it is character, not facts.
 //
-// There is no tidy-up pass: AgentMux does not rewrite memory beyond the tags.
+// AgentMux does not rewrite what a topic says beyond the tags. It does move
+// topics the brain stopped using out of the index; see memory_forget.go.
 
 const (
 	provenanceMark        = " · from: "
@@ -180,7 +181,8 @@ func (s *Service) endMemoryTurn(agent core.SuperAgent, trigger core.SuperAgentTr
 		return
 	}
 	cause := fmt.Sprintf("turn on %s (%s)", trigger.ID, firstNonEmpty(tag, "owner"))
-	for _, path := range changedFiles(before, after) {
+	changed := changedFiles(before, after)
+	for _, path := range changed {
 		old, had := before[path]
 		current, has := after[path]
 		if had {
@@ -196,6 +198,11 @@ func (s *Service) endMemoryTurn(agent core.SuperAgent, trigger core.SuperAgentTr
 			}
 			after[path] = tagged
 		}
+	}
+	// Topics move between the tiers only while no other turn of the agent
+	// could be writing them; see memory_forget.go.
+	if s.tierMemory(agent, changed, len(guard.turns[agent.ID]) == 0) {
+		after = s.memoryFiles(agent.ID)
 	}
 	guard.baseline[agent.ID] = after
 }

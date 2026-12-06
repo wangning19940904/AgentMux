@@ -1,6 +1,7 @@
 import { Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import type { SuperAgentMemoryTiers, SuperAgentMemoryTopic } from "../api/types";
 import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
 
@@ -37,6 +38,67 @@ export function PersonaEditor({ agentID }: { agentID: string }) {
         <button className="action" disabled={busy || !changed} onClick={() => void save()}><Save size={13} /> {t("superAgents.persona.save")}</button>
         <small>{persona.data?.seed ? t("superAgents.persona.seed") : persona.data?.summary ? t("superAgents.persona.summary", { summary: persona.data.summary }) : ""}</small>
       </div>
+    </div>
+  );
+}
+
+// The agent's memory topics by tier: the ones in the index it sees with every
+// event, and the ones that went unused and wait in cold storage. A person can
+// move a topic either way without waiting for the agent's next turn.
+export function MemoryTopics({ agentID }: { agentID: string }) {
+  const { t } = useI18n();
+  const loaded = useAsync(() => api.superAgentMemoryTopics(agentID), [agentID]);
+  const [tiers, setTiers] = useState<SuperAgentMemoryTiers | null>(null);
+  const [busy, setBusy] = useState("");
+  const [failure, setFailure] = useState("");
+  useEffect(() => { setTiers(loaded.data ?? null); }, [loaded.data]);
+  const move = async (topic: SuperAgentMemoryTopic) => {
+    setBusy(topic.file);
+    setFailure("");
+    try {
+      setTiers(await api.moveSuperAgentMemoryTopic(agentID, topic.file, !topic.cold));
+    } catch (error) {
+      setFailure(String(error));
+    } finally {
+      setBusy("");
+    }
+  };
+  const day = (value?: string) => (value ? new Date(value).toLocaleDateString() : "");
+  const facts = (topic: SuperAgentMemoryTopic) => [
+    topic.used_at ? t("superAgents.memoryTopics.used", { when: day(topic.used_at) }) : "",
+    topic.reads > 0 ? t("superAgents.memoryTopics.reads", { count: String(topic.reads) }) : "",
+    topic.kept ? t("superAgents.memoryTopics.kept") : "",
+    topic.cools_at ? t("superAgents.memoryTopics.coolsAt", { when: day(topic.cools_at) }) : "",
+    topic.cold_since ? t("superAgents.memoryTopics.coldSince", { when: day(topic.cold_since) }) : "",
+    topic.deleted_at ? t("superAgents.memoryTopics.deletedAt", { when: day(topic.deleted_at) }) : "",
+  ].filter(Boolean).join(" · ");
+  const list = (cold: boolean) => (tiers?.topics ?? []).filter((topic) => topic.cold === cold);
+  return (
+    <div className="super-agent-memory-history">
+      <p className="muted">
+        {t("superAgents.memoryTopics.help", { days: String(tiers?.cool_after_days ?? 30) })}
+        {(tiers?.delete_after_days ?? 0) > 0 && ` ${t("superAgents.memoryTopics.deleteHelp", { days: String(tiers?.delete_after_days) })}`}
+      </p>
+      {(loaded.error || failure) && <div className="session-notice warning" role="alert">{loaded.error || failure}</div>}
+      {tiers && !tiers.forgetting && tiers.reason && <div className="session-notice" role="status">{t("superAgents.memoryTopics.paused", { reason: tiers.reason })}</div>}
+      {tiers && tiers.topics.length === 0 && <small>{t("superAgents.memoryTopics.none")}</small>}
+      {[false, true].map((cold) => list(cold).length > 0 && (
+        <div key={String(cold)}>
+          <h5>{t(cold ? "superAgents.memoryTopics.cold" : "superAgents.memoryTopics.hot")} ({list(cold).length})</h5>
+          <ul className="super-agent-memory-versions">
+            {list(cold).map((topic) => (
+              <li key={topic.file}>
+                <code>{topic.file}</code>{topic.line ? ` ${topic.line}` : ""}
+                <br />
+                <small>{facts(topic)}</small>{" "}
+                <button className="ghost-action" disabled={busy !== ""} onClick={() => void move(topic)}>
+                  {t(topic.cold ? "superAgents.memoryTopics.toHot" : "superAgents.memoryTopics.toCold")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }

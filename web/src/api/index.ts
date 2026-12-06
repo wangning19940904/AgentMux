@@ -45,6 +45,7 @@ import type {
   SuperAgentQuestionAsk,
   NeedsYouItem,
   SuperAgentPersona,
+  SuperAgentMemoryTiers,
   SuperAgentMemoryVersion,
   SuperAgentTicketDiff,
   SuperAgentTicket,
@@ -1208,6 +1209,11 @@ export const api = {
     getChecked<SuperAgentMemoryVersion>(`/api/v1/super-agents/memory/history?agent_id=${encodeURIComponent(agentID)}&file=${encodeURIComponent(file)}&version=${encodeURIComponent(version)}`),
   restoreSuperAgentMemoryVersion: (agentID: string, file: string, version: string) =>
     postChecked<SuperAgentMemoryVersion>("/api/v1/super-agents/memory/restore", { agent_id: agentID, file, version }),
+  // An agent's memory topics by tier, and moving one between the tiers.
+  superAgentMemoryTopics: (agentID: string) =>
+    getChecked<SuperAgentMemoryTiers>(`/api/v1/super-agents/memory/topics?agent_id=${encodeURIComponent(agentID)}`),
+  moveSuperAgentMemoryTopic: (agentID: string, file: string, cold: boolean) =>
+    postChecked<SuperAgentMemoryTiers>("/api/v1/super-agents/memory/topics/move", { agent_id: agentID, file, cold }),
   // A Ticket's change, and a person's notes on its lines sent to its worker.
   superAgentTicketDiff: (ticketID: string) =>
     getChecked<SuperAgentTicketDiff>(`/api/v1/super-agents/tickets/diff?id=${encodeURIComponent(ticketID)}`),

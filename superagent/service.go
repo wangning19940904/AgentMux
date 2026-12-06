@@ -259,6 +259,9 @@ type Service struct {
 	// memory_guard.go.
 	memory      memoryGuard
 	brainMemory brainMemoryTurns
+	// memoryUse is when the brain last used each memory topic; see
+	// memory_forget.go. Its lock is taken after the guard's, never before.
+	memoryUse memoryUseTracker
 
 	// deliveryMu makes each unprompted message under an agent's delivery
 	// rules one step; it is never taken while mu is held. chatActivity is
