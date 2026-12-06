@@ -378,7 +378,14 @@ func (e *Engine) driveReplyStream(ctx context.Context, sess AgentSession, stream
 		finalCtx, cancelFinal = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	}
 	defer cancelFinal()
-	if err := e.finalizeReplyStream(finalCtx, stream, tools.render(thinking, answer, true), failed, data); err != nil {
+	finalBody := tools.render(thinking, answer, true)
+	if bare, ok := stream.(AnswerOnlyReplyStream); ok && bare.AnswerOnly() {
+		finalBody = answer
+		if strings.TrimSpace(finalBody) == "" {
+			finalBody = "(no reply)"
+		}
+	}
+	if err := e.finalizeReplyStream(finalCtx, stream, finalBody, failed, data); err != nil {
 		e.log.Error("stream finalize", "err", err)
 	}
 	if speech != nil && !failed && answer != "" && answer != "NO_REPLY" {

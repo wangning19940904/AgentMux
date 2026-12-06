@@ -336,6 +336,15 @@ type PlainTextReplyStream interface {
 	PlainText() bool
 }
 
+// AnswerOnlyReplyStream is an optional ReplyStream capability for transports
+// that cannot edit a message once sent (WeChat). Such a stream delivers only
+// the terminal Update, so the engine hands it the bare answer there, without
+// the folded thinking and tool summary meant for an in-place card.
+type AnswerOnlyReplyStream interface {
+	ReplyStream
+	AnswerOnly() bool
+}
+
 // SpeechReplier is an optional Platform capability that mirrors only the
 // assistant's textual answer to a speech destination. Unlike ReplyStream it
 // never receives thinking summaries or tool progress, so those implementation

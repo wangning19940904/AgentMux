@@ -9,4 +9,5 @@ import (
 	_ "github.com/wangning19940904/AgentMux/platform/slack"
 	_ "github.com/wangning19940904/AgentMux/platform/telegram"
 	_ "github.com/wangning19940904/AgentMux/platform/webhook"
+	_ "github.com/wangning19940904/AgentMux/platform/wechat"
 )

@@ -86,6 +86,8 @@ export const CHANNEL_FIELDS: Record<string, { key: string; labelKey: string; sec
     { key: "app_token", labelKey: "connect.cfgSlackAppToken", secret: true },
   ],
   discord: [{ key: "token", labelKey: "connect.cfgBotToken", secret: true }],
+  // The bot token comes from the QR login; only extra senders are typed in.
+  wechat: [{ key: "allow_users", labelKey: "connect.cfgWeChatAllowUsers" }],
   webhook: [
     { key: "listen", labelKey: "connect.cfgListen" },
     { key: "outbound_url", labelKey: "connect.cfgOutboundUrl" },
@@ -193,6 +195,8 @@ export function platformLabel(platform: string) {
       return "Lark";
     case "slack":
       return "Slack";
+    case "wechat":
+      return "WeChat";
     default:
       return platform;
   }

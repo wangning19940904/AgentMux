@@ -25,7 +25,7 @@ export const NAVIGATION_SEARCH_ALIASES = {
     // its row.
     "渠道", "连接器", "接入", "消息渠道", "qudao", "qu dao", "qd",
     "channel", "channels", "connector",
-    "飞书", "feishu", "lark", "slack", "telegram", "discord", "钉钉", "dingtalk",
+    "飞书", "feishu", "lark", "slack", "telegram", "discord", "钉钉", "dingtalk", "微信", "wechat", "weixin",
     "定时任务", "定时", "计划任务", "周期任务", "Cron", "dingshirenwu", "ding shi ren wu", "dsrw",
     "schedule", "schedules", "scheduled task", "cron", "recurring task",
     "触发器", "Webhook", "入站", "chufaqi", "chu fa qi", "cfq",

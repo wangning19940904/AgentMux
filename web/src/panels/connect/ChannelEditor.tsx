@@ -29,6 +29,7 @@ import {
 } from "./connectShared";
 import { shouldAutoStartChannelSetup } from "./channelSetupModel";
 import { useFeishuAutomation, useFeishuRegistration } from "./feishuScan";
+import { completeWeChatDraft, useWeChatLogin, type WeChatLogin } from "./wechatLogin";
 import { SlackSetupGuide } from "./SlackSetupGuide";
 
 export function ChannelEditor({
@@ -65,6 +66,13 @@ export function ChannelEditor({
     await onAutoSave(nextDraft);
   }, t("connect.scanError"));
   const automation = useFeishuAutomation(t("connect.openPlatformMissingApp"));
+  const isWeChat = draft.type === "wechat";
+  const wechatLogin = useWeChatLogin(async (res) => {
+    const nextDraft = completeWeChatDraft(draftRef.current ?? draft, res);
+    draftRef.current = nextDraft;
+    setDraft(nextDraft);
+    await onAutoSave(nextDraft);
+  }, t("connect.wechatError"));
   const [automationVisibility, setAutomationVisibility] = useState<"owner" | "all">("owner");
 
   useEffect(() => {
@@ -85,17 +93,19 @@ export function ChannelEditor({
   function resetSetup() {
     setup.reset();
     automation.reset();
+    wechatLogin.reset();
   }
 
   useEffect(() => {
-    if (!isFeishuLike) {
+    if (!isFeishuLike && !isWeChat) {
       autoSetupPlatformRef.current = "";
       return;
     }
     if (!shouldAutoStartChannelSetup(draft, autoSetupPlatformRef.current)) return;
     autoSetupPlatformRef.current = draft.type ?? "feishu";
-    startFeishuSetup();
-  }, [draft.id, draft.type, isFeishuLike]);
+    if (isWeChat) wechatLogin.start();
+    else startFeishuSetup();
+  }, [draft.id, draft.type, isFeishuLike, isWeChat]);
 
   return (
     <div className="route-card editor-card">
@@ -200,6 +210,13 @@ export function ChannelEditor({
             </div>
           )}
         </>
+      )}
+      {isWeChat && (
+        <WeChatSetupBox
+          login={wechatLogin}
+          accountID={draft.config?.account_id ?? ""}
+          ownerUserID={draft.config?.owner_user_id ?? ""}
+        />
       )}
       {draft.type === "slack" && (
         <SlackSetupGuide draft={draft} onFillName={(name) => update({ name })} />
@@ -684,6 +701,103 @@ export function FeishuSetupBox({
       <span>{message}</span>
       {(phase === "expired" || phase === "denied" || phase === "error" || phase === "completed") && (
         <button className="ghost-action" onClick={phase === "completed" ? onReset : onStart}>
+          <RefreshCw size={14} />
+          {phase === "completed" ? t("connect.scanAgain") : t("connect.retryScan")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function WeChatSetupBox({
+  login,
+  accountID,
+  ownerUserID,
+}: {
+  login: WeChatLogin;
+  accountID: string;
+  ownerUserID: string;
+}) {
+  const { t } = useI18n();
+  const [pin, setPin] = useState("");
+  const { phase } = login;
+
+  if (phase === "idle") {
+    return (
+      <div className="qr-setup">
+        <span className="provider-icon">
+          <Smartphone size={15} />
+        </span>
+        <span>
+          <strong>WeChat</strong>
+          {accountID ? (
+            <small className="muted"> · {t("connect.wechatLinked").replace("{owner}", ownerUserID || accountID)}</small>
+          ) : null}
+        </span>
+        <button className="ghost-action" onClick={login.start}>
+          <Smartphone size={14} />
+          {accountID ? t("connect.wechatRelogin") : t("connect.wechatScan")}
+        </button>
+      </div>
+    );
+  }
+
+  const message =
+    phase === "loading"
+      ? t("connect.scanGenerating")
+      : phase === "scanning"
+        ? t("connect.wechatWaiting")
+        : phase === "scanned"
+          ? t("connect.wechatScanned")
+          : phase === "need_pin"
+            ? (login.pinRejected ? t("connect.wechatPinWrong") : t("connect.wechatPinPrompt"))
+            : phase === "saving"
+              ? t("connect.scanSaving")
+              : phase === "completed"
+                ? t("connect.wechatCompleted")
+                : phase === "expired"
+                  ? t("connect.scanExpired")
+                  : phase === "already_bound"
+                    ? t("connect.wechatAlreadyBound")
+                    : login.error || t("connect.wechatError");
+  const failed = phase === "error" || phase === "already_bound";
+  const finished = failed || phase === "expired" || phase === "completed";
+
+  return (
+    <div className={`qr-setup ${failed ? "error" : ""}`}>
+      {phase === "loading" || phase === "saving" ? <Loader2 className="spin" size={16} /> : null}
+      {phase === "completed" ? <CheckCircle2 size={16} /> : null}
+      {phase === "expired" || failed ? <XCircle size={16} /> : null}
+      {(phase === "scanning" || phase === "scanned") && login.qrUrl && (
+        <span className="qr-frame">
+          <QRCodeSVG value={login.qrUrl} size={148} level="M" />
+        </span>
+      )}
+      <span>{message}</span>
+      {phase === "need_pin" && (
+        <form
+          className="control-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            login.submitPin(pin);
+            setPin("");
+          }}
+        >
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            aria-label={t("connect.wechatPinLabel")}
+            placeholder={t("connect.wechatPinLabel")}
+            value={pin}
+            onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))}
+          />
+          <button className="action" type="submit" disabled={!pin}>
+            {t("common.confirm")}
+          </button>
+        </form>
+      )}
+      {finished && (
+        <button className="ghost-action" onClick={phase === "completed" ? login.reset : login.start}>
           <RefreshCw size={14} />
           {phase === "completed" ? t("connect.scanAgain") : t("connect.retryScan")}
         </button>
