@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,14 @@ type fakeILink struct {
 	typing  []float64
 	headers http.Header
 	polls   []string // get_updates_buf of each poll
+
+	// Fake CDN: objects by download param; uploads recorded in order.
+	cdn          map[string][]byte
+	uploadReqs   []map[string]any
+	uploads      [][]byte
+	uploadStatus []int // statuses to answer uploads with before succeeding
+	fullUpload   bool  // answer getuploadurl with upload_full_url
+	baseURL      string
 }
 
 func (f *fakeILink) handler() http.Handler {
@@ -83,6 +92,49 @@ func (f *fakeILink) handler() http.Handler {
 		f.mu.Unlock()
 		_, _ = w.Write([]byte(`{"ret":0}`))
 	})
+	mux.HandleFunc("POST /ilink/bot/getuploadurl", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.uploadReqs = append(f.uploadReqs, body)
+		full := f.fullUpload
+		f.mu.Unlock()
+		if full {
+			_, _ = w.Write([]byte(`{"ret":0,"upload_full_url":"` + f.baseURL + `/c2c/upload?direct=1"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ret":0,"upload_param":"up+param/1"}`))
+	})
+	mux.HandleFunc("POST /c2c/upload", func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.Header.Get("Content-Type") != "application/octet-stream" {
+			f.t.Errorf("upload content type = %q", r.Header.Get("Content-Type"))
+		}
+		if len(f.uploadStatus) > 0 {
+			status := f.uploadStatus[0]
+			f.uploadStatus = f.uploadStatus[1:]
+			w.Header().Set("x-error-message", "busy")
+			w.WriteHeader(status)
+			return
+		}
+		f.uploads = append(f.uploads, data)
+		if r.URL.Query().Get("direct") == "" && (r.URL.Query().Get("encrypted_query_param") != "up+param/1" || r.URL.Query().Get("filekey") == "") {
+			f.t.Errorf("upload query = %s", r.URL.RawQuery)
+		}
+		w.Header().Set("x-encrypted-param", "dl-"+strconv.Itoa(len(f.uploads)))
+	})
+	mux.HandleFunc("GET /c2c/download", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		data, ok := f.cdn[r.URL.Query().Get("encrypted_query_param")]
+		f.mu.Unlock()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(data)
+	})
 	return mux
 }
 
@@ -91,9 +143,10 @@ func newTestPlatform(t *testing.T, f *fakeILink, extra map[string]any) *Platform
 	t.Setenv("HOME", t.TempDir())
 	server := httptest.NewServer(f.handler())
 	t.Cleanup(server.Close)
+	f.baseURL = server.URL
 	cfg := map[string]any{
 		ConfigBotToken: "tok-1", ConfigBaseURL: server.URL, ConfigOwnerUserID: "owner@im.wechat",
-		"project": "channel:channel-abc",
+		ConfigCDNBaseURL: server.URL + "/c2c", "project": "channel:channel-abc",
 	}
 	for k, v := range extra {
 		cfg[k] = v
@@ -103,6 +156,7 @@ func newTestPlatform(t *testing.T, f *fakeILink, extra map[string]any) *Platform
 		t.Fatal(err)
 	}
 	p.sleep = func(ctx context.Context, d time.Duration) bool { return ctx.Err() == nil }
+	p.mediaDir = t.TempDir()
 	return p
 }
 

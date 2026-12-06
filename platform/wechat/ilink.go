@@ -117,9 +117,32 @@ type wireMessage struct {
 type wireItem struct {
 	Type      int        `json:"type"`
 	TextItem  *textItem  `json:"text_item,omitempty"`
+	ImageItem *imageItem `json:"image_item,omitempty"`
 	VoiceItem *voiceItem `json:"voice_item,omitempty"`
 	FileItem  *fileItem  `json:"file_item,omitempty"`
+	VideoItem *videoItem `json:"video_item,omitempty"`
 	RefMsg    *refMsg    `json:"ref_msg,omitempty"`
+}
+
+// cdnMedia points at an AES-128-ECB encrypted object on WeChat's CDN.
+type cdnMedia struct {
+	EncryptQueryParam string `json:"encrypt_query_param,omitempty"`
+	// AESKey is base64 of either the 16 raw key bytes or their 32-char hex.
+	AESKey      string `json:"aes_key,omitempty"`
+	EncryptType int    `json:"encrypt_type,omitempty"`
+	FullURL     string `json:"full_url,omitempty"`
+}
+
+type imageItem struct {
+	Media *cdnMedia `json:"media,omitempty"`
+	// AESKey is the hex key; inbound images prefer it over Media.AESKey.
+	AESKey  string `json:"aeskey,omitempty"`
+	MidSize int64  `json:"mid_size,omitempty"`
+}
+
+type videoItem struct {
+	Media     *cdnMedia `json:"media,omitempty"`
+	VideoSize int64     `json:"video_size,omitempty"`
 }
 
 type textItem struct {
@@ -132,7 +155,10 @@ type voiceItem struct {
 }
 
 type fileItem struct {
-	FileName string `json:"file_name,omitempty"`
+	Media    *cdnMedia `json:"media,omitempty"`
+	FileName string    `json:"file_name,omitempty"`
+	// Len is the plaintext size in bytes, as a decimal string.
+	Len string `json:"len,omitempty"`
 }
 
 type refMsg struct {
@@ -176,6 +202,11 @@ func (c *client) getUpdates(ctx context.Context, cursor string, timeout time.Dur
 
 // sendText delivers one text message to a WeChat user.
 func (c *client) sendText(ctx context.Context, toUserID, contextToken, text string) (string, error) {
+	return c.sendItem(ctx, toUserID, contextToken, wireItem{Type: itemText, TextItem: &textItem{Text: text}})
+}
+
+// sendItem delivers one message item; iLink takes exactly one per message.
+func (c *client) sendItem(ctx context.Context, toUserID, contextToken string, item wireItem) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	msg := map[string]any{
@@ -184,7 +215,7 @@ func (c *client) sendText(ctx context.Context, toUserID, contextToken, text stri
 		"client_id":     newClientID(),
 		"message_type":  messageTypeBot,
 		"message_state": messageStateDone,
-		"item_list":     []wireItem{{Type: itemText, TextItem: &textItem{Text: text}}},
+		"item_list":     []wireItem{item},
 	}
 	if contextToken != "" {
 		msg["context_token"] = contextToken
