@@ -31,6 +31,9 @@ const (
 	// ConfigAllowUsers lists more WeChat user ids allowed to talk to the
 	// agent, separated by commas or whitespace. "*" allows anyone.
 	ConfigAllowUsers = "allow_users"
+	// ConfigCDNBaseURL overrides WeChat's media CDN; tests point it at a
+	// local server.
+	ConfigCDNBaseURL = "cdn_base_url"
 )
 
 const (
@@ -60,10 +63,14 @@ type Platform struct {
 	owner   string
 	allow   map[string]bool
 	anyone  bool
-	state   *state
-	log     *slog.Logger
-	now     func() time.Time
-	sleep   func(context.Context, time.Duration) bool
+	// cdnBaseURL is where media is fetched and uploaded when iLink gives no
+	// full URL; mediaDir is where inbound media is saved for the agent.
+	cdnBaseURL string
+	mediaDir   string
+	state      *state
+	log        *slog.Logger
+	now        func() time.Time
+	sleep      func(context.Context, time.Duration) bool
 
 	ticketsMu sync.Mutex
 	tickets   map[string]typingTicket
@@ -95,15 +102,16 @@ func newPlatform(cfg map[string]any, httpClient *http.Client) (*Platform, error)
 		return nil, err
 	}
 	p := &Platform{
-		api:     &client{http: httpClient, baseURL: baseURL, token: token},
-		project: str("project"),
-		owner:   str(ConfigOwnerUserID),
-		allow:   map[string]bool{},
-		log:     slog.Default().With("platform", "wechat"),
-		now:     time.Now,
-		sleep:   sleepContext,
-		tickets: map[string]typingTicket{},
-		health:  core.PlatformHealth{State: core.ChannelStateStarting},
+		api:        &client{http: httpClient, baseURL: baseURL, token: token},
+		project:    str("project"),
+		owner:      str(ConfigOwnerUserID),
+		allow:      map[string]bool{},
+		log:        slog.Default().With("platform", "wechat"),
+		now:        time.Now,
+		sleep:      sleepContext,
+		tickets:    map[string]typingTicket{},
+		cdnBaseURL: DefaultCDNBaseURL,
+		health:     core.PlatformHealth{State: core.ChannelStateStarting},
 	}
 	for _, id := range strings.FieldsFunc(str(ConfigAllowUsers), func(r rune) bool {
 		return r == ',' || r == '，' || r == ';' || r == ' ' || r == '\n' || r == '\t'
@@ -121,6 +129,12 @@ func newPlatform(cfg map[string]any, httpClient *http.Client) (*Platform, error)
 	// answers anyone who can reach it, as the plugin does.
 	if len(p.allow) == 0 {
 		p.anyone = true
+	}
+	if cdn := str(ConfigCDNBaseURL); cdn != "" {
+		if err := checkMediaURL(cdn); err != nil {
+			return nil, err
+		}
+		p.cdnBaseURL = cdn
 	}
 	stateKey := strings.TrimPrefix(p.project, "channel:")
 	if stateKey == "" {
@@ -169,7 +183,7 @@ func (p *Platform) Start(ctx context.Context, inbound chan<- *core.Message) erro
 			p.pollWindow = min(max(time.Duration(resp.LongPollingTimeoutMs)*time.Millisecond, 5*time.Second), 2*time.Minute)
 		}
 		for i := range resp.Msgs {
-			msg := p.inboundMessage(&resp.Msgs[i])
+			msg := p.inboundMessage(ctx, &resp.Msgs[i])
 			if msg == nil {
 				continue
 			}
@@ -194,7 +208,7 @@ func (p *Platform) Start(ctx context.Context, inbound chan<- *core.Message) erro
 // inboundMessage converts an iLink message, or returns nil for one the agent
 // should not see: the bot's own messages, group messages and senders outside
 // the allow list.
-func (p *Platform) inboundMessage(m *wireMessage) *core.Message {
+func (p *Platform) inboundMessage(ctx context.Context, m *wireMessage) *core.Message {
 	if m.MessageType == messageTypeBot || m.FromUserID == "" || m.GroupID != "" {
 		return nil
 	}
@@ -211,6 +225,12 @@ func (p *Platform) inboundMessage(m *wireMessage) *core.Message {
 	if text == "" {
 		return nil
 	}
+	// Images, files and videos are saved for the agent; the text keeps the
+	// [图片]-style label, and a download that fails is explained there.
+	attachments, notes := p.downloadAttachments(ctx, m)
+	for _, note := range notes {
+		text += "\n[" + note + "]"
+	}
 	id := m.MessageID.String()
 	if id == "" {
 		id = m.ClientID
@@ -220,14 +240,15 @@ func (p *Platform) inboundMessage(m *wireMessage) *core.Message {
 		ts = time.UnixMilli(ms)
 	}
 	return &core.Message{
-		ID:        id,
-		ChatID:    m.FromUserID,
-		ChatType:  "p2p",
-		UserID:    m.FromUserID,
-		Text:      text,
-		Timestamp: ts,
-		Platform:  "wechat",
-		Project:   p.project,
+		ID:          id,
+		ChatID:      m.FromUserID,
+		ChatType:    "p2p",
+		UserID:      m.FromUserID,
+		Text:        text,
+		Attachments: attachments,
+		Timestamp:   ts,
+		Platform:    "wechat",
+		Project:     p.project,
 	}
 }
 
@@ -480,6 +501,8 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 
 var _ interface {
 	core.Platform
+	core.ChannelImageReplier
+	core.ChannelFileReplier
 	core.StreamMessageReplier
 	core.MessagePoster
 	core.PlatformHealthReporter
