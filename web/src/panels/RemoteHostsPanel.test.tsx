@@ -155,6 +155,10 @@ describe("SSH discovery when the hub runs on another machine", () => {
     vi.mocked(api.hubReplication).mockResolvedValue({ enabled: false, name: "important-light-1" } as Awaited<ReturnType<typeof api.hubReplication>>);
     vi.mocked(api.discoveredRemoteHosts).mockResolvedValue([]);
     await act(async () => { root.render(<I18nProvider language="zh"><RemoteHostsPanel key="hosted" /></I18nProvider>); });
+    const card = container.querySelector<HTMLElement>(".local-machine-card")!;
+    expect(card.querySelector("strong")?.textContent).toBe("AgentMux Hub");
+    expect(card.textContent).toContain("important-light-1");
+    expect(card.textContent).not.toContain("本机");
     await click(button(container, "连接远程服务器"));
     const note = container.querySelector<HTMLElement>(".remote-hub-elsewhere-note")!;
     expect(note.textContent).toContain("important-light-1");

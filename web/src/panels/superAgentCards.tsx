@@ -7,6 +7,7 @@ import type { SuperAgentActivity, SuperAgentPlan, SuperAgentTicket } from "../ap
 import { useI18n } from "../i18n";
 import { WorkerFace, workerPersona } from "./agents/avatars";
 import { TicketDiffReview } from "./SuperAgentDiffNotes";
+import { localMachineLabel } from "../machineLabel";
 
 // What a card needs from the page around it: the agent's activity, the
 // action in flight, and how to run one.
@@ -84,11 +85,11 @@ function TicketFacts({ ticket, context }: { ticket: SuperAgentTicket; context: C
         </small>
       )}
       {ticket.workspace?.held_since && ["queued", "running"].includes(ticket.status) && (
-        <small className="super-agent-ticket-holds">{t("superAgents.ticketHolds", { dir: ticket.workspace.dir ?? "", machine: ticket.workspace.host_id ? (machineName(activity, ticket.workspace.host_id) ?? ticket.workspace.host_id) : t("superAgents.thisMachine") })}</small>
+        <small className="super-agent-ticket-holds">{t("superAgents.ticketHolds", { dir: ticket.workspace.dir ?? "", machine: ticket.workspace.host_id ? (machineName(activity, ticket.workspace.host_id) ?? ticket.workspace.host_id) : localMachineLabel(t) })}</small>
       )}
       {ticket.placement && (
         <small className="super-agent-ticket-moved" title={ticket.placement.reason}>
-          {t("superAgents.ticketMoved", { from: ticket.placement.requested_worker_id, to: ticket.placement.worker_id, machine: ticket.placement.machine || t("superAgents.thisMachine") })}: {ticket.placement.reason}
+          {t("superAgents.ticketMoved", { from: ticket.placement.requested_worker_id, to: ticket.placement.worker_id, machine: ticket.placement.machine || localMachineLabel(t) })}: {ticket.placement.reason}
         </small>
       )}
       {(ticket.done_when ?? []).length > 0 && (

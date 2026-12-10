@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { activeMachineScope, api, type RemoteHost, type SystemDirectoryListing } from "../../api";
 import { workDirErrorMessage } from "./agentUtils";
+import { localMachineLabel } from "../../machineLabel";
 
 
 export function RemoteDirectoryPicker({
@@ -157,7 +158,7 @@ export function RemoteDirectoryPicker({
                   setBrowseTarget(event.target.value);
                 }}>
                   <option value="">{t("agents.workDirChooseMachine")}</option>
-                  <option value="local">{t("remote.localMachine")}</option>
+                  <option value="local">{localMachineLabel(t)}</option>
                   {hosts.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}
                 </select>
               </label>

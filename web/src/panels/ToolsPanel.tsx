@@ -44,6 +44,7 @@ import {
   toolUpdateCandidates,
 } from "./tools/toolCatalogModel";
 import { confirmAction } from "../components/ConfirmDialog";
+import { localMachineLabel } from "../machineLabel";
 
 type ToolBusyAction = "install" | "update" | "uninstall" | "check" | "auth" | "description";
 type InternalInstallTarget = { candidate: ToolInstallCandidate; targetIDs: string[] };
@@ -658,12 +659,12 @@ function ToolInstallDialog({
                         return (
                           <label className="tool-target-choice" key={targetID}>
                             <input checked={selected.includes(targetID)} disabled={candidateBusy} onChange={(event) => onSelectionChange(candidate.key, event.target.checked ? [...selected, targetID] : selected.filter((id) => id !== targetID))} type="checkbox" />
-                            <span>{targetID === "local" ? t("remote.localMachine") : target?.name || targetID}</span>
+                            <span>{targetID === "local" ? localMachineLabel(t) : target?.name || targetID}</span>
                           </label>
                         );
                       })}
                     </span>
-                  ) : <span className="target-badge">{candidate.missingTargetIDs[0] === "local" ? t("remote.localMachine") : targetByID.get(candidate.missingTargetIDs[0])?.name || candidate.missingTargetIDs[0]}</span>}
+                  ) : <span className="target-badge">{candidate.missingTargetIDs[0] === "local" ? localMachineLabel(t) : targetByID.get(candidate.missingTargetIDs[0])?.name || candidate.missingTargetIDs[0]}</span>}
                 </span>
                 <button className="action" disabled={candidateBusy || selected.length === 0} onClick={() => onInstall(candidate)} type="button"><Plus size={14} />{candidateBusy ? t("frameworks.installing") : t("frameworks.install")}</button>
                 {progress[candidate.key] && <OperationProgressView progress={progress[candidate.key]} />}
@@ -708,7 +709,7 @@ function resolveAvailableTargets(targets: MachineTarget[], cli: Array<{ target_i
 
 function fallbackMachine(scope: string, t: (key: string) => string): MachineTarget {
   const id = scope === "all" ? "local" : scope;
-  return { id, name: id === "local" ? t("remote.localMachine") : id, kind: id === "local" ? "local" : "ssh", trusted: true, online: true };
+  return { id, name: id === "local" ? localMachineLabel(t) : id, kind: id === "local" ? "local" : "ssh", trusted: true, online: true };
 }
 
 function cliAuthSessionTerminal(state: CLIAuthSession["state"]) {

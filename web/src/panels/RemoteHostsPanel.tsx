@@ -47,8 +47,7 @@ import {
   type RemoteHostSnapshot,
 } from "./remoteHostModel";
 import { confirmAction } from "../components/ConfirmDialog";
-import { isHostedDesktop } from "../api/desktop";
-import { isHostedPage } from "../hosted/hostedRoute";
+import { hubElsewhere as isHubElsewhere, localMachineLabel } from "../machineLabel";
 
 type RemoteForm = {
   id?: string;
@@ -124,7 +123,7 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
   // The Console is not on the hub's machine (Online mode, or the hosted page
   // in a browser): SSH discovery reads the hub machine's ~/.ssh/config and
   // the hub connects with that machine's keys, not this computer's.
-  const hubElsewhere = isHostedDesktop() || isHostedPage();
+  const hubElsewhere = isHubElsewhere();
   // This machine's part in a backup Hub pair (server/hub_backup.go).
   const [backup, setBackup] = useState<HubBackupView | null>(null);
   const [backupBusy, setBackupBusy] = useState("");
@@ -365,7 +364,7 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
     void loadBackup();
     void api.hubReplication()
       .then((info) => setLocalMachine({
-        name: info.name || t("remote.localMachine"),
+        name: info.name || (hubElsewhere ? "" : localMachineLabel(t)),
         role: info.enabled && info.status?.role === "standby" ? "standby" : info.hub || info.enabled ? "hub" : "",
       }))
       .catch(() => setLocalMachine(null));
@@ -1108,14 +1107,22 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
               <div className="remote-host-main">
                 <header>
                   <div>
-                    <strong>{localMachine.name}</strong>
+                    {/* Where the Console is not on the hub's machine, this card
+                        is the hub server, not this computer: name it as the
+                        hub and keep its host name in the subtitle. */}
+                    <strong>{hubElsewhere ? t("remote.hubCardName") : localMachine.name}</strong>
                     <span>
-                      {t("remote.localSubtitle")}
-                      {localVersion && ` · v${localVersion.replace(/^v/, "")}`}
+                      {hubElsewhere ? localMachine.name : t("remote.localSubtitle")}
+                      {localVersion && `${hubElsewhere && !localMachine.name ? "" : " · "}v${localVersion.replace(/^v/, "")}`}
                     </span>
                   </div>
                   <span className="remote-host-badges">
-                    {localMachine.role && (
+                    {hubElsewhere ? (
+                      <span className="status-badge" title={t(localMachine.role === "standby" ? "remote.serverStandbyHint" : "remote.serverHubHint")}>
+                        <Server size={13} />
+                        {t(localMachine.role === "standby" ? "remote.hubRoleStandby" : "remote.hubRoleHub")}
+                      </span>
+                    ) : localMachine.role && (
                       <span className="status-badge" title={t(localMachine.role === "hub" ? "remote.localHubHint" : "remote.localStandbyHint")}>
                         <Server size={13} />
                         {t(localMachine.role === "hub" ? "remote.localHub" : "remote.localStandby")}

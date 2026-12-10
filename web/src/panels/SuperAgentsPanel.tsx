@@ -20,6 +20,7 @@ import type { CardContext } from "./superAgentCards";
 import { timerTitle } from "./workModel";
 import { SuperAgentChat } from "./SuperAgentChat";
 import { SuperAgentReports } from "./SuperAgentReports";
+import { localMachineLabel } from "../machineLabel";
 
 type WorkView = "chat" | "form" | "reports";
 const workViewKey = "agentmux.agentWork.view";
@@ -209,7 +210,7 @@ export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandl
                   {selected.auto_workers && (selected.worker_machines ?? []).map((machine, index) => {
                     const local = !machine.host_id;
                     const status = activity.data?.machines?.find((item) => item.host_id === machine.host_id);
-                    const name = local ? t("superAgents.thisMachine") : status?.name || machine.host_id;
+                    const name = local ? localMachineLabel(t) : status?.name || machine.host_id;
                     const tools = [...new Set(Object.values(status?.tools ?? {}).flat())];
                     return (
                       <span key={machine.id || `${machine.host_id}-${index}`} className="super-agent-chip" title={[status?.detail || machine.capabilities, machine.dir].filter(Boolean).join(" · ")}>
@@ -322,7 +323,7 @@ export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandl
                     <div className="orchestration-task-list super-agent-workspace-claims">
                       {(activity.data?.workspace_claims ?? []).map((claim) => (
                         <article key={`${claim.ticket_id}-${claim.dir}`}>
-                          <header><strong>{claim.dir}</strong><span className="status-badge status-running">{claim.host_id ? claim.machine : t("superAgents.thisMachine")}</span></header>
+                          <header><strong>{claim.dir}</strong><span className="status-badge status-running">{claim.host_id ? claim.machine : localMachineLabel(t)}</span></header>
                           <small>{claim.title} · {claim.ticket_id}{claim.agent_id !== selected.id ? ` · ${t("superAgents.workspaceClaimOther", { agent: claim.agent_id })}` : ""}</small>
                           <time>{time(claim.since)}</time>
                         </article>

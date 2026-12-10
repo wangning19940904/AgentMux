@@ -55,6 +55,7 @@ import {
   useFrameworkOperations,
 } from "./frameworks/frameworkOperations";
 import { CustomCommandConfirmDialog, CustomCommandEntry, FrameworkInstallSettingsDialog } from "./frameworks/FrameworkInstallSettingsDialog";
+import { localMachineLabel } from "../machineLabel";
 
 export function FrameworksPanel() {
   const { t } = useI18n();
@@ -108,7 +109,7 @@ export function FrameworksPanel() {
     ? t("remote.allMachines")
     : selectedRemoteID
       ? remoteHosts.data?.find((host) => host.id === selectedRemoteID)?.name || t("remote.currentMachine")
-      : t("remote.localMachine");
+      : localMachineLabel(t);
   const nodeMissing = Boolean(prereqs && (!prereqs.node || !prereqs.npm));
   // Install settings belong to one machine and are edited on that machine.
   const settingsEditable = !activeRemoteID();
@@ -117,7 +118,7 @@ export function FrameworksPanel() {
   const listLoading = !frameworks.hasValue && frameworks.loading;
 
   function machineLabel(item: Framework) {
-    if (item.target_id === "local") return t("remote.localMachine");
+    if (item.target_id === "local") return localMachineLabel(t);
     return item.target_name || item.target_id || currentMachine;
   }
 

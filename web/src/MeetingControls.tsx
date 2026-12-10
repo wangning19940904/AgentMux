@@ -6,6 +6,7 @@ import { api } from "./api";
 import type { MeetingChannel, MeetingInvitation } from "./api";
 import { useMeetings } from "./MeetingContext";
 import { useI18n } from "./i18n";
+import { localMachineLabel } from "./machineLabel";
 
 function channelKey(channel: Pick<MeetingChannel, "channel_id" | "target_id">) {
   return `${channel.target_id ?? ""}::${channel.channel_id}`;
@@ -93,7 +94,7 @@ export function MeetingInvitationOverlay() {
               </div>
               <div>
                 <dt>{t("meeting.location")}</dt>
-                <dd>{pendingInvitation.target_name || t("meeting.localMachine")}</dd>
+                <dd>{pendingInvitation.target_name || localMachineLabel(t)}</dd>
               </div>
             </dl>
             {pendingInvitation.last_error && <div className="session-notice error">{pendingInvitation.last_error}</div>}

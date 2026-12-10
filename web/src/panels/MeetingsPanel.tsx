@@ -10,6 +10,7 @@ import { SlidingSelection } from "../components/SlidingSelection";
 import { NewCallButton, NewCallDialog, ProviderSignIn, primaryProvider } from "../PhoneCallControls";
 import type { CallDraft } from "../PhoneCallControls";
 import { PhoneCallDetail, callStatusLabel, callTitle } from "./PhoneCallDetail";
+import { localMachineLabel } from "../machineLabel";
 
 // The Meetings workspace holds two kinds of live conversation the Agent takes
 // part in: video meetings it joined and phone calls an AI voice agent places.
@@ -106,7 +107,7 @@ export function MeetingsPanel({ channelKeys, help }: { channelKeys: string[]; he
               <button className={`meeting-list-item${meetingKey(meeting) === activeKey ? " active" : ""}`} key={meetingKey(meeting)} onClick={() => setSelectedKey(meetingKey(meeting))} type="button">
                 <span className="meeting-list-live"><span /><Video size={12} />{meeting.meeting_number || meeting.id}</span>
                 <strong>{meeting.topic || t("meeting.untitled")}</strong>
-                <small>{meeting.target_name || t("meeting.localMachine")} · {meeting.channel_name}</small>
+                <small>{meeting.target_name || localMachineLabel(t)} · {meeting.channel_name}</small>
                 <span className="meeting-list-meta"><Users size={13} />{meeting.participant_count ?? 0}<span>{meeting.agent_name || meeting.bot_name}</span></span>
               </button>
             ))}

@@ -3,13 +3,14 @@ import { useMemo, useState } from "react";
 import { api, type FleetSyncApplyResult, type FleetSyncPathMapping, type FleetSyncPreview, type RemoteHost } from "../api";
 import { useI18n } from "../i18n";
 import { confirmAction } from "../components/ConfirmDialog";
+import { localMachineLabel } from "../machineLabel";
 
 const CATEGORIES = ["agents", "channels", "triggers", "mcp", "skills", "guard", "memory"] as const;
 
 export function FleetSyncCenter({ hosts }: { hosts: RemoteHost[] }) {
   const { t } = useI18n();
   const targets = useMemo(() => [
-    { id: "local", name: t("remote.localMachine") },
+    { id: "local", name: localMachineLabel(t) },
     ...hosts.filter((host) => host.trusted).map((host) => ({ id: host.id, name: host.name })),
   ], [hosts, t]);
   const [source, setSource] = useState("local");

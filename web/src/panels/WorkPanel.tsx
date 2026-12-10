@@ -26,6 +26,7 @@ import {
   type WorkTicket,
   type WorkTimer,
 } from "./workModel";
+import { localMachineLabel } from "../machineLabel";
 
 const POLL_INTERVAL_MS = 5_000;
 // How many finished tasks one page of the table shows.
@@ -132,7 +133,7 @@ export function WorkPanel() {
   // A time in the table's narrow columns, such as 11/26 13:05.
   const shortTime = (value?: string) => value ? new Date(value).toLocaleString(locale, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
   const since = (value?: string) => value ? formatDuration(Date.now() - Date.parse(value)) : "";
-  const machineLabel = (targetID: string, name: string) => targetID === "local" ? t("remote.localMachine") : name || targetID;
+  const machineLabel = (targetID: string, name: string) => targetID === "local" ? localMachineLabel(t) : name || targetID;
   const multiMachine = new Set((machines.data ?? []).map((machine) => machine.target_id)).size > 1;
 
   async function run(label: string, action: () => Promise<unknown>) {
