@@ -124,15 +124,17 @@ describe("a backup Hub on an SSH server", () => {
     });
     await render();
     const row = Array.from(container.querySelectorAll("article")).find((item) => item.textContent?.includes("ecs_cn"))!;
-    await click(button(row, "设为备用 Hub"));
+    await click(button(row, "改由服务器运行 Hub"));
     expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("之后由 ecs_cn 运行 Hub"));
     expect(api.startHubBackup).toHaveBeenCalledWith("ecs_cn");
-    expect(container.textContent).toContain("ecs_cn 已成为备用 Hub");
-    expect(container.querySelector(".local-machine-card")?.textContent).toContain("副本已与备用 Hub ecs_cn 同步");
+    expect(container.textContent).toContain("ecs_cn 现在运行 Hub");
+    expect(container.querySelector(".local-machine-card")?.textContent).toContain("副本已与 ecs_cn 上的 Hub 同步");
     // Paired, no machine offers it any more; the server's row says what it is.
-    expect(container.textContent).not.toContain("设为备用 Hub");
+    expect(container.textContent).not.toContain("改由服务器运行 Hub");
     const serverRow = Array.from(container.querySelectorAll("article")).find((item) => item.textContent?.includes("ecs_cn") && !item.classList.contains("local-machine-card"))!;
-    expect(serverRow.textContent).toContain("备用 Hub");
+    // The server runs the Hub: its row says so, not "backup".
+    expect(serverRow.textContent).toContain("主 Hub");
+    expect(serverRow.textContent).not.toContain("备用 Hub");
   });
 
   it("says when this machine runs on its own and stops the pair", async () => {
@@ -146,16 +148,16 @@ describe("a backup Hub on an SSH server", () => {
     const local = container.querySelector<HTMLElement>(".local-machine-card")!;
     expect(local.textContent).toContain("连不上 ecs_cn");
     vi.mocked(api.hubBackup).mockResolvedValue({ available: true });
-    await click(button(local, "停止备用 Hub"));
+    await click(button(local, "改回本机运行 Hub"));
     expect(api.stopHubBackup).toHaveBeenCalled();
-    expect(container.textContent).toContain("已停止备用 Hub");
+    expect(container.textContent).toContain("这台电脑重新单独运行 Hub");
     expect(container.querySelector(".local-machine-card")?.textContent).not.toContain("ecs_cn");
   });
 
   it("offers nothing where pairing is not possible", async () => {
     vi.mocked(api.hubBackup).mockResolvedValue({ available: false, reason: "a backup hub needs PostgreSQL on this machine" });
     await render();
-    expect(container.textContent).not.toContain("设为备用 Hub");
+    expect(container.textContent).not.toContain("改由服务器运行 Hub");
   });
 });
 

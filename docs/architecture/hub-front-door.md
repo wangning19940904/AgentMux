@@ -170,7 +170,9 @@ List view:
   **停止担任主 Hub** (back to one Hub on the server; the machine keeps its
   copy as a lone hub only if the user asks).
 - The existing laptop-and-SSH-server pair keeps its button, renamed to say what
-  it does: "让服务器运行 Hub，本机保存副本".
+  it does: "改由服务器运行 Hub" (it was "设为备用 Hub", though the server
+  becomes the primary); the server's row shows "主 Hub", and stopping reads
+  "改回本机运行 Hub".
 
 Hub diagram:
 
