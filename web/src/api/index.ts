@@ -136,6 +136,7 @@ import type {
   Status,
   SystemDirectoryListing,
   Account,
+  AccountData,
   AccountIdentity,
   OwnAccount,
   AccountRole,
@@ -564,6 +565,12 @@ export const api = {
   // saveAccount with status "active".
   rejectRegistration: (id: string) =>
     postChecked<{ ok: boolean }>("/api/v1/accounts/reject", { id }, { local: true }),
+  // accountData counts what an account owns; deleteAccount deletes it, and
+  // what it owns too when deleteData is set (otherwise that passes to the
+  // administrators).
+  accountData: (id: string) => getChecked<AccountData>(`/api/v1/accounts/data?id=${encodeURIComponent(id)}`, { local: true }),
+  deleteAccount: (id: string, deleteData: boolean) =>
+    postChecked<{ ok: boolean }>("/api/v1/accounts/delete", { id, delete_data: deleteData }, { local: true }),
   pairedDevices: () => getChecked<{ devices: PairedDevice[] }>("/api/v1/devices", { local: true }).then((result) => result.devices ?? []),
   removePairedDevice: (id: string) => delChecked(`/api/v1/devices?id=${encodeURIComponent(id)}`),
   // phones lists the phone apps signed in (an administrator sees every

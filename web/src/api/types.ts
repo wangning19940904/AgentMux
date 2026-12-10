@@ -572,6 +572,15 @@ export interface Account extends AccountIdentity {
   last_sign_in_at?: string;
 }
 
+// AccountData counts what an account owns, for the choice to keep it or
+// delete it with the account.
+export interface AccountData {
+  devices: number;
+  pairing_codes: number;
+  network_cards: number;
+  messages: number;
+}
+
 // AuthSession says who the Console is and whether it must sign in first.
 export interface AuthSession {
   accounts_enabled: boolean;

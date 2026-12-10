@@ -40,6 +40,7 @@ import (
 //	POST /api/v1/accounts       — create or update an account; status "active" approves a registration (administrator)
 //	POST /api/v1/accounts/password — reset an account's password (administrator)
 //	POST /api/v1/accounts/reject   — turn a registration down (administrator)
+//	POST /api/v1/accounts/delete   — delete an account, keeping or deleting its data (administrator, account_delete.go)
 
 const (
 	accountSessionTTL = 7 * 24 * time.Hour
@@ -84,6 +85,7 @@ func (s *Server) registerAccountRoutes() {
 	s.mux.HandleFunc("POST /api/v1/accounts", s.handleAccountSave)
 	s.mux.HandleFunc("POST /api/v1/accounts/password", s.handleAccountPasswordReset)
 	s.mux.HandleFunc("POST /api/v1/accounts/reject", s.handleAccountReject)
+	s.registerAccountDeleteRoutes()
 	s.registerDeviceAccountRoutes()
 	s.registerHubApprovalRoutes()
 	s.registerAccountEmailRoutes()

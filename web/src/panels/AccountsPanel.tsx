@@ -1,5 +1,5 @@
 import { Check, Copy, KeyRound, Laptop, Link2, LogOut, Mail, Plus, RefreshCw, Trash2, Unlink, UserRound, UserPlus, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { api, type Account, type AccountRole, type AuthSession, type DevicePairingCode } from "../api";
 import { useI18n } from "../i18n";
 import { useAsync } from "../useAsync";
@@ -17,7 +17,8 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-// onAccountsChanged runs after an account is created, enabled or disabled.
+// onAccountsChanged runs after an account is created, enabled, disabled or
+// deleted.
 export function AccountsPanel({ onAccountsChanged }: { onAccountsChanged?: () => void } = {}) {
   const session = useAsync(() => api.authSession(), []);
   const state = session.data;
@@ -269,6 +270,8 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
   // registered: during first-run setup, the login name already has an
   // account elsewhere in the hub group, so setup signs in with it.
   const [registered, setRegistered] = useState("");
+  // deleting: the account whose deletion dialog is open.
+  const [deleting, setDeleting] = useState<Account | null>(null);
 
   // checkRegistered looks the setup login up, so a person who already has
   // an account on another hub signs in with it instead of making a second.
@@ -426,6 +429,12 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
       <Drawer open={creating} onClose={() => setCreating(false)} className="agent-drawer" title={t("accounts.create")} subtitle={t("accounts.subtitle")}>
         {form_}
       </Drawer>
+      {deleting && (
+        <DeleteAccountDrawer account={deleting} busy={busy} notice={notice} onClose={() => setDeleting(null)}
+          onDelete={async (deleteData) => {
+            if (await run(() => api.deleteAccount(deleting.id, deleteData))) setDeleting(null);
+          }} />
+      )}
       {pending.length > 0 && (
         <div className="accounts-pending-block" aria-label={t("accounts.pendingTitle")}>
           <div className="accounts-pending-head">
@@ -512,12 +521,74 @@ function AccountsAdmin({ session, onChanged }: { session: AuthSession; onChanged
                 }))}>
                   {t(account.status === "active" ? "accounts.disable" : "accounts.enable")}
                 </button>
+                <button className="ghost-action danger-action" disabled={busy || account.id === self}
+                  title={account.id === self ? t("accounts.deleteSelf") : undefined}
+                  onClick={() => { setNotice(""); setDeleting(account); }}>
+                  <Trash2 size={14} /> {t("accounts.delete")}
+                </button>
               </div>
             </article>
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+// DeleteAccountDrawer asks whether what an account owns goes with it or
+// passes to the administrators, showing how much there is.
+function DeleteAccountDrawer({ account, busy, notice, onClose, onDelete }: {
+  account: Account;
+  busy: boolean;
+  // notice: why the last attempt failed.
+  notice: string;
+  onClose: () => void;
+  onDelete: (deleteData: boolean) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  const data = useAsync(() => api.accountData(account.id), [account.id]);
+  const [deleteData, setDeleteData] = useState(false);
+  const counts = data.data;
+  const empty = counts && counts.devices + counts.pairing_codes + counts.network_cards + counts.messages === 0;
+  return (
+    <Drawer open onClose={onClose} className="agent-drawer"
+      title={t("accounts.deleteTitle", { name: accountLabel(account) })} subtitle={t("accounts.deleteSubtitle")}>
+      <form className="drawer-form" onSubmit={(event) => { event.preventDefault(); void onDelete(deleteData); }}>
+        <div className="field">
+          <span>{t("accounts.deleteOwns")}</span>
+          {data.error ? (
+            <p className="muted" role="status">{data.error}</p>
+          ) : !counts ? (
+            <p className="muted">{t("common.loading")}</p>
+          ) : (
+            <p className="muted" role="status">
+              {empty ? t("accounts.deleteNothing") : t("accounts.deleteCounts", {
+                devices: String(counts.devices), codes: String(counts.pairing_codes),
+                cards: String(counts.network_cards), messages: String(counts.messages),
+              })}
+            </p>
+          )}
+        </div>
+        <fieldset className="agent-conversation-modes" disabled={busy}>
+          <label className={`agent-conversation-option${deleteData ? "" : " selected"}`}>
+            <input type="radio" name={`${id}-data`} checked={!deleteData} onChange={() => setDeleteData(false)} />
+            <span><strong>{t("accounts.deleteKeep")}</strong><small>{t("accounts.deleteKeepHelp")}</small></span>
+          </label>
+          <label className={`agent-conversation-option${deleteData ? " selected" : ""}`}>
+            <input type="radio" name={`${id}-data`} checked={deleteData} onChange={() => setDeleteData(true)} />
+            <span><strong>{t("accounts.deleteData")}</strong><small>{t("accounts.deleteDataHelp")}</small></span>
+          </label>
+        </fieldset>
+        {notice && <p className="error" role="alert">{notice}</p>}
+        <div className="control-row">
+          <button className="ghost-action" type="button" onClick={onClose}>{t("common.cancel")}</button>
+          <button className="ghost-action danger-action" type="submit" disabled={busy}>
+            <Trash2 size={14} /> {t("accounts.deleteConfirm")}
+          </button>
+        </div>
+      </form>
+    </Drawer>
   );
 }
 
