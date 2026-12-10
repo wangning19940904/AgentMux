@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RemoteHost } from "../api";
-import { buildHubTopology } from "./hubTopologyModel";
+import { buildHubTopology, hubVerdict, type HubTopology, type HubTopologyHub } from "./hubTopologyModel";
 
 const link = (id: string, name: string, extra: Partial<RemoteHost> = {}): RemoteHost => ({
   id, name, host: "", port: 0, user: "", remote_addr: "", trusted: true, kind: "link", online: true, ...extra,
@@ -105,5 +105,49 @@ describe("buildHubTopology", () => {
     expect(topology.primary).toMatchObject({ name: "Hub", state: "unknown" });
     expect(topology.standbys.map((hub) => hub.name)).toEqual(["spare"]);
     expect(topology.nodes.map((node) => [node.name, node.here])).toEqual([["this-mac", true], ["other", false]]);
+  });
+});
+
+describe("hubVerdict", () => {
+  const hub = (name: string, state: HubTopologyHub["state"], extra: Partial<HubTopologyHub> = {}): HubTopologyHub => ({
+    id: name, name, here: false, state, ...extra,
+  });
+  const topology = (mode: HubTopology["mode"], primary: HubTopologyHub, standbys: HubTopologyHub[], extra: Partial<HubTopology> = {}): HubTopology => ({
+    mode, primary, standbys, nodes: [], ...extra,
+  });
+
+  it("calls a following standby protection, a few changes behind or not", () => {
+    expect(hubVerdict(topology("front", hub("mac", "ok"), [hub("server", "ok", { lag: 0 })])))
+      .toEqual({ tone: "success", key: "protected", params: { hub: "mac", standby: "server" } });
+    expect(hubVerdict(topology("relay", hub("mac", "ok"), [hub("spare", "ok", { lag: 3 })])))
+      .toMatchObject({ tone: "success", key: "protected" });
+  });
+
+  it("warns while the standby is still catching up", () => {
+    expect(hubVerdict(topology("front", hub("mac", "ok"), [hub("server", "syncing", { lag: 40 })])))
+      .toMatchObject({ tone: "warning", key: "behind", params: { count: 40 } });
+    expect(hubVerdict(topology("relay", hub("mac", "ok"), [hub("spare", "syncing")])))
+      .toMatchObject({ tone: "warning", key: "syncing" });
+  });
+
+  it("warns when nothing could take over", () => {
+    expect(hubVerdict(topology("single", hub("mac", "ok"), []))).toMatchObject({ tone: "warning", key: "unprotected" });
+    expect(hubVerdict(topology("relay", hub("mac", "ok"), [hub("spare", "offline")])))
+      .toMatchObject({ tone: "warning", key: "standbyDown", params: { standby: "spare" } });
+  });
+
+  it("puts a primary that cannot serve, and a switch under way, first", () => {
+    const ready = [hub("spare", "ok", { lag: 0 })];
+    expect(hubVerdict(topology("relay", hub("mac", "fenced"), ready))).toMatchObject({ tone: "danger", key: "fenced" });
+    expect(hubVerdict(topology("front", hub("mac", "offline"), ready))).toMatchObject({ tone: "danger", key: "primaryDown" });
+    expect(hubVerdict(topology("pair", hub("server", "offline"), [hub("this-mac", "isolated")])))
+      .toMatchObject({ tone: "warning", key: "isolated" });
+    expect(hubVerdict(topology("front", hub("mac", "ok"), ready, { front: { switching: "server", failovers: 0 } })))
+      .toMatchObject({ tone: "warning", key: "switching" });
+  });
+
+  it("on a machine that reports to a Hub, names that Hub", () => {
+    expect(hubVerdict(topology("node", hub("hub", "unknown"), []))).toMatchObject({ tone: "neutral", key: "node" });
+    expect(hubVerdict(topology("node", hub("hub", "offline"), []))).toMatchObject({ tone: "warning", key: "nodeHubOffline" });
   });
 });

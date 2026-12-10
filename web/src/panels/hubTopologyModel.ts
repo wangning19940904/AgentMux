@@ -280,3 +280,44 @@ function buildFrontTopology(input: HubTopologyInput, front: HubFrontView): HubTo
     },
   };
 }
+
+export type HubVerdictTone = "success" | "warning" | "danger" | "neutral";
+
+// HubVerdict is the one line that heads the diagram: whether the Hub would
+// survive losing its primary right now, or what stands in the way. key is an
+// i18n key under hubTopology.verdict.
+export interface HubVerdict {
+  tone: HubVerdictTone;
+  key: string;
+  params: Record<string, string | number>;
+}
+
+// hubVerdict reads the worst thing first: a switch under way, a primary that
+// cannot serve, then whether any standby could take over.
+export function hubVerdict(topology: HubTopology): HubVerdict {
+  const { mode, primary, standbys, front } = topology;
+  const hub = primary.name;
+  if (front?.switching) return { tone: "warning", key: "switching", params: {} };
+  if (mode === "node") {
+    return primary.state === "offline"
+      ? { tone: "warning", key: "nodeHubOffline", params: { hub } }
+      : { tone: "neutral", key: "node", params: { hub } };
+  }
+  const isolated = standbys.find((standby) => standby.state === "isolated");
+  if (isolated) return { tone: "warning", key: "isolated", params: { hub, standby: isolated.name } };
+  if (primary.state === "fenced") return { tone: "danger", key: "fenced", params: { hub } };
+  if (primary.state === "offline") return { tone: "danger", key: "primaryDown", params: { hub } };
+  if (standbys.length === 0) return { tone: "warning", key: "unprotected", params: { hub } };
+  // Copies stream continuously, so a following standby is often a few
+  // changes behind: that still counts as ready. Only one still loading or
+  // catching up is not.
+  const ready = standbys.find((standby) => standby.state === "ok");
+  if (ready) return { tone: "success", key: "protected", params: { hub, standby: ready.name } };
+  const catching = standbys.find((standby) => standby.state === "syncing");
+  if (catching) {
+    return typeof catching.lag === "number" && catching.lag > 0
+      ? { tone: "warning", key: "behind", params: { hub, standby: catching.name, count: catching.lag } }
+      : { tone: "warning", key: "syncing", params: { hub, standby: catching.name } };
+  }
+  return { tone: "warning", key: "standbyDown", params: { hub, standby: standbys[0].name } };
+}
