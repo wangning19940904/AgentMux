@@ -163,11 +163,44 @@ func TestBootstrapLeavesAMachineOfAnotherHubAlone(t *testing.T) {
 	_, err := fixture.manager(noInstall(t)).bootstrap(ctx, BootstrapRequest{
 		Host: fixture.host, HostKeyFingerprint: fixture.fingerprint, JoinToken: fixture.token(fixture.hubURL),
 	})
-	if err == nil || !strings.Contains(err.Error(), "already belongs to the hub at https://other-hub.example") {
-		t.Fatalf("error = %v", err)
+	var other *OtherHubError
+	if !errors.As(err, &other) || other.HubURL != "https://other-hub.example" || other.Machine != "intranet-box" {
+		t.Fatalf("error = %v, want the other hub", err)
 	}
 	if fixture.joins != 0 {
 		t.Fatal("replaced the machine's hub")
+	}
+}
+
+func TestBootstrapMovesAMachineOfAnotherHubWhenAsked(t *testing.T) {
+	fixture := newBootstrapFixture(t)
+	fixture.joined = "https://other-hub.example"
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	result, err := fixture.manager(noInstall(t)).bootstrap(ctx, BootstrapRequest{
+		Host: fixture.host, HostKeyFingerprint: fixture.fingerprint, JoinToken: fixture.token(fixture.hubURL),
+		Replace: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fixture.joins != 1 || fixture.joinBody["replace"] != true || result.HubURL != fixture.hubURL || fixture.joined != fixture.hubURL {
+		t.Fatalf("join = %d %+v, result %+v", fixture.joins, fixture.joinBody, result)
+	}
+}
+
+func TestBootstrapSendsNoReplaceForAMachineOfNoHub(t *testing.T) {
+	fixture := newBootstrapFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := fixture.manager(noInstall(t)).bootstrap(ctx, BootstrapRequest{
+		Host: fixture.host, HostKeyFingerprint: fixture.fingerprint, JoinToken: fixture.token(fixture.hubURL),
+		Replace: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.joinBody["replace"] != false {
+		t.Fatalf("join body = %+v", fixture.joinBody)
 	}
 }
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeRemoteID, api, notifyRemoteHostsChanged, RemoteConnectionError, setActiveMachineScope, type RemoteHost } from "../api";
 import { canSetUpFromThisComputer, isHostedDesktop, listLocalSSHHosts, setUpSSHHostFromThisComputer } from "../api/desktop";
 import { I18nProvider } from "../i18n";
+import * as confirmDialog from "../components/ConfirmDialog";
 import { RemoteHostsPanel } from "./RemoteHostsPanel";
 
 vi.mock("../api", () => ({
@@ -266,6 +267,59 @@ describe("setting a host up from this computer when the hub runs on a server", (
     await click(button(row, "设置并配对"));
     expect(api.createDevicePairingCode).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain("build-box 已经属于这个 Hub");
+  });
+
+  it("offers to move a machine that belongs to another hub, and asks for its key only once", async () => {
+    const row = await openOnThisComputer();
+    vi.mocked(setUpSSHHostFromThisComputer).mockResolvedValueOnce({
+      name: "build-box", host_key_fingerprint: "SHA256:build-key", installed: false, hub_url: "", confirm_host_key: true,
+    });
+    await click(button(row, "设置并配对"));
+    vi.mocked(setUpSSHHostFromThisComputer).mockResolvedValueOnce({
+      name: "build-box", host_key_fingerprint: "SHA256:build-key", installed: false, hub_url: "",
+      other_hub_url: "https://old-hub.example",
+    });
+    await click(button(row, "信任并设置"));
+    // The key box is gone; the row says which hub has the machine.
+    expect(row.querySelector(".host-key-confirmation:not(.remote-other-hub)")).toBeNull();
+    const note = row.querySelector<HTMLElement>(".remote-other-hub")!;
+    expect(note.textContent).toContain("build-box 已属于另一个 Hub");
+    expect(note.textContent).toContain("https://old-hub.example");
+    expect(container.querySelector(".remote-feedback.error")).toBeNull();
+
+    // Declining the confirmation changes nothing.
+    const confirm = vi.spyOn(confirmDialog, "confirmAction").mockResolvedValueOnce(false);
+    const calls = vi.mocked(setUpSSHHostFromThisComputer).mock.calls.length;
+    await click(button(note, "改为加入这个 Hub"));
+    expect(confirm.mock.calls[0][0]).toContain("https://old-hub.example");
+    expect(setUpSSHHostFromThisComputer).toHaveBeenCalledTimes(calls);
+
+    confirm.mockResolvedValueOnce(true);
+    vi.mocked(setUpSSHHostFromThisComputer).mockResolvedValueOnce({
+      name: "build-box", host_key_fingerprint: "SHA256:build-key", installed: false,
+      hub_url: "https://hub.example", device_id: "dev-8",
+    });
+    await click(button(note, "改为加入这个 Hub"));
+    expect(setUpSSHHostFromThisComputer).toHaveBeenLastCalledWith({
+      ssh_alias: "build-box", host_key_fingerprint: "SHA256:build-key", join_token: "amxj_token", name: "build-box",
+      replace: true,
+    });
+    expect(api.createDevicePairingCode).toHaveBeenCalledTimes(1);
+    expect(row.querySelector(".remote-other-hub")).toBeNull();
+    expect(container.textContent).toContain("build-box 已与 Hub 配对");
+    confirm.mockRestore();
+  });
+
+  it("drops the key box when a setup with a confirmed key fails", async () => {
+    const row = await openOnThisComputer();
+    vi.mocked(setUpSSHHostFromThisComputer).mockResolvedValueOnce({
+      name: "build-box", host_key_fingerprint: "SHA256:build-key", installed: false, hub_url: "", confirm_host_key: true,
+    });
+    await click(button(row, "设置并配对"));
+    vi.mocked(setUpSSHHostFromThisComputer).mockRejectedValueOnce("install failed");
+    await click(button(row, "信任并设置"));
+    expect(row.querySelector(".host-key-confirmation")).toBeNull();
+    expect(container.querySelector(".remote-feedback.error")?.textContent).toContain("install failed");
   });
 
   it("is not offered outside the desktop app", async () => {

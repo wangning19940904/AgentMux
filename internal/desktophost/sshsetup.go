@@ -27,6 +27,8 @@ type SSHSetupRequest struct {
 	// JoinToken is the pairing code the Console created on the hub.
 	JoinToken string `json:"join_token"`
 	Name      string `json:"name"`
+	// Replace moves a machine that belongs to another hub to this one.
+	Replace bool `json:"replace,omitempty"`
 }
 
 // SSHSetupResult is how it went.
@@ -35,6 +37,9 @@ type SSHSetupResult struct {
 	// ConfirmHostKey says nothing was done yet: the person confirms
 	// HostKeyFingerprint and asks again with it.
 	ConfirmHostKey bool `json:"confirm_host_key,omitempty"`
+	// OtherHubURL says nothing was changed: the machine belongs to the hub
+	// at this address. Asking again with Replace moves it here.
+	OtherHubURL string `json:"other_hub_url,omitempty"`
 }
 
 // SSHSetup runs a setup with this computer's SSH config.
@@ -75,12 +80,20 @@ func (s SSHSetup) Run(ctx context.Context, request SSHSetupRequest) (SSHSetupRes
 		HostKeyFingerprint: strings.TrimSpace(request.HostKeyFingerprint),
 		JoinToken:          request.JoinToken,
 		Name:               name,
+		Replace:            request.Replace,
 	})
 	var unknown *remote.UnknownHostKeyError
 	if errors.As(err, &unknown) {
 		return SSHSetupResult{
 			BootstrapResult: remote.BootstrapResult{Name: found.Name, HostKeyFingerprint: unknown.Fingerprint},
 			ConfirmHostKey:  true,
+		}, nil
+	}
+	var other *remote.OtherHubError
+	if errors.As(err, &other) {
+		return SSHSetupResult{
+			BootstrapResult: remote.BootstrapResult{Name: found.Name, HostKeyFingerprint: result.HostKeyFingerprint},
+			OtherHubURL:     other.HubURL,
 		}, nil
 	}
 	if err != nil {

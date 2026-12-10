@@ -41,6 +41,9 @@ type BootstrapRequest struct {
 	JoinToken string
 	// Name is what the hub calls the machine; empty keeps the code's name.
 	Name string
+	// Replace has a machine that belongs to another hub leave it and join
+	// this one. Without it Bootstrap stops with *OtherHubError.
+	Replace bool
 }
 
 // BootstrapResult says how the setup went.
@@ -55,6 +58,17 @@ type BootstrapResult struct {
 	// AlreadyJoined says the machine already belonged to this hub, so the
 	// pairing code was not used.
 	AlreadyJoined bool `json:"already_joined,omitempty"`
+}
+
+// OtherHubError means the machine already belongs to another hub. Nothing
+// was changed on it; Replace moves it to this hub.
+type OtherHubError struct {
+	Machine string
+	HubURL  string
+}
+
+func (e *OtherHubError) Error() string {
+	return fmt.Sprintf("%s already belongs to the hub at %s", e.Machine, e.HubURL)
 }
 
 // HubUnreachableError means the machine cannot open a connection to the
@@ -140,14 +154,21 @@ func (m *Manager) bootstrap(ctx context.Context, request BootstrapRequest) (Boot
 			result.AlreadyJoined = true
 			return result, nil
 		}
-		return result, fmt.Errorf("%s already belongs to the hub at %s; run `amux leave` there first, then set it up again", host.Name, link.HubURL)
+		if !request.Replace {
+			return result, &OtherHubError{Machine: host.Name, HubURL: link.HubURL}
+		}
 	}
 	var joined struct {
 		HubURL   string `json:"hub_url"`
 		DeviceID string `json:"device_id"`
 		Name     string `json:"name"`
 	}
-	body := map[string]any{"token": strings.TrimSpace(request.JoinToken), "name": strings.TrimSpace(request.Name)}
+	// replace has the machine leave the hub it belongs to (handleLinkJoin);
+	// it is only sent when that hub is another one.
+	body := map[string]any{
+		"token": strings.TrimSpace(request.JoinToken), "name": strings.TrimSpace(request.Name),
+		"replace": link.Joined && request.Replace,
+	}
 	if err := remoteJSON(ctx, transport, host, http.MethodPost, "/api/v1/link/join", body, &joined); err != nil {
 		return result, fmt.Errorf("join %s to the hub: %w", host.Name, err)
 	}

@@ -79,3 +79,21 @@ func TestSSHSetupPassesOnAnUnreachableHub(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestSSHSetupReportsAnotherHubAndMovesTheMachineWhenAsked(t *testing.T) {
+	setup, calls := setupWith([]remote.DiscoveredHost{intranetHost}, func(request remote.BootstrapRequest) (remote.BootstrapResult, error) {
+		if !request.Replace {
+			return remote.BootstrapResult{Name: "build-box", HostKeyFingerprint: "SHA256:key"},
+				&remote.OtherHubError{Machine: "build-box", HubURL: "https://old-hub.example"}
+		}
+		return remote.BootstrapResult{Name: "build-box", HubURL: "https://hub.example", DeviceID: "dev-9"}, nil
+	})
+	result, err := setup.Run(context.Background(), SSHSetupRequest{SSHAlias: "build-box", JoinToken: "amxj_token", HostKeyFingerprint: "SHA256:key"})
+	if err != nil || result.OtherHubURL != "https://old-hub.example" || result.HostKeyFingerprint != "SHA256:key" || result.DeviceID != "" {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	moved, err := setup.Run(context.Background(), SSHSetupRequest{SSHAlias: "build-box", JoinToken: "amxj_token", HostKeyFingerprint: "SHA256:key", Replace: true})
+	if err != nil || moved.OtherHubURL != "" || moved.DeviceID != "dev-9" || len(*calls) != 2 || !(*calls)[1].Replace {
+		t.Fatalf("moved = %+v, err = %v, calls = %+v", moved, err, *calls)
+	}
+}

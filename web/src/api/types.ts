@@ -421,6 +421,8 @@ export interface LocalSSHSetupRequest {
   host_key_fingerprint?: string;
   join_token: string;
   name?: string;
+  // replace: move a machine that belongs to another hub to this one.
+  replace?: boolean;
 }
 
 export interface LocalSSHSetupResult {
@@ -433,6 +435,9 @@ export interface LocalSSHSetupResult {
   already_joined?: boolean;
   // confirm_host_key: nothing was done; confirm host_key_fingerprint first.
   confirm_host_key?: boolean;
+  // other_hub_url: nothing was changed; the machine belongs to this other
+  // hub. Asking again with replace moves it here.
+  other_hub_url?: string;
 }
 
 export interface RemoteSSHConfigSyncResult {

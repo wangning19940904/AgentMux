@@ -135,8 +135,14 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
   const [localLoading, setLocalLoading] = useState(false);
   const [localError, setLocalError] = useState("");
   const [pendingLocalFingerprints, setPendingLocalFingerprints] = useState<Record<string, string>>({});
-  // A pairing code per alias, kept while the person confirms its host key.
+  // Machines that belong to another hub, by alias: that hub's address.
+  const [localOtherHubs, setLocalOtherHubs] = useState<Record<string, string>>({});
+  // A pairing code per alias, kept while the person confirms its host key
+  // or whether to move it from another hub.
   const localPairings = useRef<Record<string, DevicePairingCode>>({});
+  // Host keys confirmed in this dialog, by alias, so a later step (moving
+  // the machine, trying again) does not ask for the same key twice.
+  const confirmedLocalKeys = useRef<Record<string, string>>({});
   // This machine's part in a backup Hub pair (server/hub_backup.go).
   const [backup, setBackup] = useState<HubBackupView | null>(null);
   const [backupBusy, setBackupBusy] = useState("");
@@ -314,8 +320,15 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
   // setUpFromHere sets a host in this computer's SSH config up for the hub:
   // a pairing code from the hub, then this computer reaches the host once,
   // checks it can reach the hub, installs or checks AgentMux and pairs it.
-  const setUpFromHere = async (host: DiscoveredRemoteHost, fingerprint?: string) => {
+  const setUpFromHere = async (host: DiscoveredRemoteHost, confirmed?: string, replace = false) => {
     const alias = host.ssh_alias;
+    const fingerprint = confirmed || confirmedLocalKeys.current[alias];
+    const forget = (setter: typeof setPendingLocalFingerprints) => setter((current) => {
+      if (!(alias in current)) return current;
+      const next = { ...current };
+      delete next[alias];
+      return next;
+    });
     setImportingName(`local:${alias}`);
     setMessage("");
     setError("");
@@ -331,17 +344,27 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
         host_key_fingerprint: fingerprint,
         join_token: pairing.join_token,
         name: host.name,
+        replace: replace || undefined,
       });
       if (result.confirm_host_key) {
         finished = false;
+        delete confirmedLocalKeys.current[alias];
+        forget(setLocalOtherHubs);
         setPendingLocalFingerprints((current) => ({ ...current, [alias]: result.host_key_fingerprint }));
         return;
       }
-      setPendingLocalFingerprints((current) => {
-        const next = { ...current };
-        delete next[alias];
-        return next;
-      });
+      // The machine answered with this key: it is trusted for this dialog.
+      if (fingerprint || result.host_key_fingerprint) {
+        confirmedLocalKeys.current[alias] = fingerprint || result.host_key_fingerprint;
+      }
+      forget(setPendingLocalFingerprints);
+      if (result.other_hub_url) {
+        finished = false;
+        const otherHub = result.other_hub_url;
+        setLocalOtherHubs((current) => ({ ...current, [alias]: otherHub }));
+        return;
+      }
+      forget(setLocalOtherHubs);
       const name = result.name || host.name;
       setMessage(result.already_joined
         ? t("remote.setUpAlreadyJoined", { name })
@@ -351,6 +374,9 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
       const next = await load();
       if (next) notifyRemoteHostsChanged(next);
     } catch (cause) {
+      // Whatever was being confirmed on the row no longer applies.
+      forget(setPendingLocalFingerprints);
+      forget(setLocalOtherHubs);
       setError(t("remote.importFailed", {
         name: host.name,
         error: cause instanceof Error ? cause.message : String(cause),
@@ -359,6 +385,16 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
       if (finished) delete localPairings.current[alias];
       setImportingName("");
     }
+  };
+
+  // moveFromOtherHub has a machine of another hub leave it and join this
+  // one, after the person confirms.
+  const moveFromOtherHub = async (host: DiscoveredRemoteHost) => {
+    const otherHub = localOtherHubs[host.ssh_alias] ?? "";
+    if (!(await confirmAction(t("remote.moveHubConfirm", { name: host.name, hub: otherHub }), {
+      title: t("remote.moveHub"), confirmLabel: t("remote.moveHub"), danger: true,
+    }))) return;
+    await setUpFromHere(host, undefined, true);
   };
 
   const syncSSHConfig = async () => {
@@ -962,7 +998,9 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                 error={error}
                 busy={importingName}
                 pendingFingerprints={pendingLocalFingerprints}
+                otherHubs={localOtherHubs}
                 onSetUp={(host, fingerprint) => void setUpFromHere(host, fingerprint)}
+                onMove={(host) => void moveFromOtherHub(host)}
               />
             ) : (
             <>
@@ -1521,7 +1559,7 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
 // desktop app sets up for a hub on a server: once, from here, ending in a
 // pairing after which the host connects to the hub by itself.
 function LocalSetupList({
-  hosts, loading, loadError, message, error, busy, pendingFingerprints, onSetUp,
+  hosts, loading, loadError, message, error, busy, pendingFingerprints, otherHubs, onSetUp, onMove,
 }: {
   hosts: DiscoveredRemoteHost[];
   loading: boolean;
@@ -1530,7 +1568,9 @@ function LocalSetupList({
   error: string;
   busy: string;
   pendingFingerprints: Record<string, string>;
+  otherHubs: Record<string, string>;
   onSetUp: (host: DiscoveredRemoteHost, fingerprint?: string) => void;
+  onMove: (host: DiscoveredRemoteHost) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -1565,6 +1605,7 @@ function LocalSetupList({
         {!loading && !loadError && hosts.map((host) => {
           const settingUp = busy === `local:${host.ssh_alias}`;
           const fingerprint = pendingFingerprints[host.ssh_alias];
+          const otherHub = otherHubs[host.ssh_alias];
           return (
             <article key={host.ssh_alias} className="remote-host-card remote-discovered-card remote-local-card">
               <div className="remote-host-icon">
@@ -1597,6 +1638,19 @@ function LocalSetupList({
                     </div>
                     <button className="action" type="button" disabled={Boolean(busy)} onClick={() => onSetUp(host, fingerprint)}>
                       {t("remote.trustAndSetUp")}
+                    </button>
+                  </div>
+                )}
+                {otherHub && (
+                  <div className="host-key-confirmation remote-other-hub" role="alert">
+                    <ShieldAlert size={18} />
+                    <div>
+                      <strong>{t("remote.otherHub", { name: host.name })}</strong>
+                      <code>{otherHub}</code>
+                      <span>{t("remote.otherHubHint")}</span>
+                    </div>
+                    <button className="action" type="button" disabled={Boolean(busy)} onClick={() => onMove(host)}>
+                      {t("remote.moveHub")}
                     </button>
                   </div>
                 )}
