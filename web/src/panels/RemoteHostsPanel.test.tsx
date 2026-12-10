@@ -386,6 +386,29 @@ describe("machines that connect to the hub themselves", () => {
     expect(api.deleteRemoteHost).not.toHaveBeenCalled();
   });
 
+  it("switches to a diagram of how messages move between the Hubs", async () => {
+    const standby: RemoteHost = { id: "dev_standby", name: "standby-mac", host: "", port: 0, user: "", remote_addr: "", trusted: true, kind: "link", online: true, hub_role: "standby" };
+    vi.mocked(api.remoteHosts).mockResolvedValue([hosts[0], standby]);
+    vi.mocked(api.hubReplication).mockResolvedValue({
+      enabled: true, hub: true, name: "this-mac", status: { role: "primary", epoch: 6, head_seq: 40 }, standbys: { dev_standby: 38 },
+    });
+    await act(async () => { root.render(<I18nProvider language="zh"><RemoteHostsPanel key="diagram" /></I18nProvider>); });
+    expect(container.querySelector(".hub-topology")).toBeNull();
+    await click(button(container, "Hub 拓扑"));
+    const diagram = container.querySelector<HTMLElement>(".hub-topology")!;
+    expect(diagram.textContent).toContain("主备 Hub，经中继切换");
+    expect(diagram.textContent).toContain("任期 6");
+    const [, primaryColumn, standbyColumn] = Array.from(diagram.querySelectorAll(".hub-topology-column"));
+    expect(primaryColumn.textContent).toContain("this-mac");
+    expect(standbyColumn.textContent).toContain("standby-mac");
+    expect(standbyColumn.textContent).toContain("落后 2 条变更");
+    expect(diagram.textContent).toContain("amux hub standby");
+    expect(container.querySelector<HTMLElement>(".remote-host-list")!.hidden).toBe(true);
+    await click(button(container, "列表"));
+    expect(container.querySelector(".hub-topology")).toBeNull();
+    expect(container.querySelector<HTMLElement>(".remote-host-list")!.hidden).toBe(false);
+  });
+
   it("creates a one-time join command", async () => {
     vi.mocked(api.createDevicePairingCode).mockResolvedValue({
       code: "ABCD2345", expires_at: "2026-11-12T12:30:00Z", hub_url: "https://10.0.0.2:8766",

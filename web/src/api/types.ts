@@ -3002,14 +3002,26 @@ export interface HubBackupView {
   host_id?: string;
   host_name?: string;
   since?: string;
-  status?: {
-    role: "none" | "primary" | "standby" | "fenced";
-    isolated?: boolean;
-    applied_seq?: number;
-    follower?: { running: boolean; applied_seq: number; primary_head: number; last_sync?: string; last_error?: string };
-  };
+  status?: HubControllerStatus;
   followers?: { device_id: string; name: string; applied_seq?: number; last_seen_at?: string }[];
   linked?: boolean;
+}
+
+// HubControllerStatus is a hub's replication controller (hubha.Status): its
+// role, the lease epoch, how far its change log or its copy has got, and, on a
+// standby, how its follower is doing. Mode is absent for two hubs behind a
+// relay, "lead" or "follow" for a backup Hub pair.
+export interface HubControllerStatus {
+  role: "none" | "primary" | "standby" | "fenced";
+  epoch?: number;
+  applied_seq?: number;
+  head_seq?: number;
+  schema_version?: number;
+  lease_until?: string;
+  ready?: boolean;
+  mode?: "lead" | "follow";
+  isolated?: boolean;
+  follower?: { running: boolean; applied_seq: number; primary_head: number; last_sync?: string; last_error?: string };
 }
 
 export interface HubReplicationInfo {
@@ -3017,5 +3029,8 @@ export interface HubReplicationInfo {
   // Whether this machine serves as a hub, and its name.
   hub?: boolean;
   name?: string;
-  status?: { role: "none" | "primary" | "standby" | "fenced" };
+  status?: HubControllerStatus;
+  // On a primary, the standbys that asked for changes lately: device id to
+  // the last change each applied.
+  standbys?: Record<string, number>;
 }

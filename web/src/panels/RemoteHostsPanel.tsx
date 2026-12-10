@@ -29,6 +29,7 @@ import {
   DiscoveredRemoteHost,
   FleetView,
   type HubBackupView,
+  type HubReplicationInfo,
   notifyRemoteHostsChanged,
   type PairedDevice,
   RemoteConnectionError,
@@ -49,6 +50,8 @@ import {
 import { confirmAction } from "../components/ConfirmDialog";
 import { isHostedDesktop } from "../api/desktop";
 import { isHostedPage } from "../hosted/hostedRoute";
+import { HubTopology } from "./HubTopology";
+import { buildHubTopology } from "./hubTopologyModel";
 
 type RemoteForm = {
   id?: string;
@@ -121,6 +124,11 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
   // This machine, listed first: its name and its part as a hub ("hub",
   // "standby", or "" when it does not serve as one).
   const [localMachine, setLocalMachine] = useState<{ name: string; role: "" | "hub" | "standby" } | null>(null);
+  // The full answer of /hub/replication, which the Hub diagram reads.
+  const [replication, setReplication] = useState<HubReplicationInfo | null>(null);
+  // The machines as a list, or as a diagram of how messages move between
+  // the primary Hub, its standby and the machines reporting to it.
+  const [view, setView] = useState<"list" | "diagram">("list");
   // The Console is not on the hub's machine (Online mode, or the hosted page
   // in a browser): SSH discovery reads the hub machine's ~/.ssh/config and
   // the hub connects with that machine's keys, not this computer's.
@@ -352,23 +360,33 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
     }
   };
 
+  const loadReplication = async () => {
+    try {
+      const info = await api.hubReplication();
+      setReplication(info);
+      setLocalMachine({
+        name: info.name || t("remote.localMachine"),
+        role: info.enabled && info.status?.role === "standby" ? "standby" : info.hub || info.enabled ? "hub" : "",
+      });
+    } catch {
+      setReplication(null);
+      setLocalMachine(null);
+    }
+  };
+
   useEffect(() => {
     const timer = window.setInterval(() => {
       void loadFleet();
       void loadBackup();
+      if (view === "diagram") void loadReplication();
     }, 15_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [view]);
 
   useEffect(() => {
     void load();
     void loadBackup();
-    void api.hubReplication()
-      .then((info) => setLocalMachine({
-        name: info.name || t("remote.localMachine"),
-        role: info.enabled && info.status?.role === "standby" ? "standby" : info.hub || info.enabled ? "hub" : "",
-      }))
-      .catch(() => setLocalMachine(null));
+    void loadReplication();
   }, []);
 
   useEffect(() => {
@@ -981,6 +999,18 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
           <div className="remote-machines-heading">
             <h2>{t("remote.title")}</h2>
             <span className="pill">{hosts.length + (localMachine ? 1 : 0)}</span>
+            <SlidingSelection className="segmented remote-view-toggle" selected={view} role="tablist" aria-label={t("remote.view")}>
+              {(["list", "diagram"] as const).map((option) => (
+                <button key={option} type="button" role="tab" className={view === option ? "active" : ""}
+                  aria-selected={view === option} tabIndex={view === option ? 0 : -1}
+                  onClick={() => {
+                    setView(option);
+                    if (option === "diagram") void loadReplication();
+                  }}>
+                  {t(`remote.view.${option}`)}
+                </button>
+              ))}
+            </SlidingSelection>
           </div>
           <HeaderActions>
             <button className="ghost-action" type="button" aria-expanded={phoneOpen} onClick={() => setPhoneOpen((open) => !open)}>
@@ -1098,7 +1128,17 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
             {pairingError && <div className="remote-feedback error" role="alert">{pairingError}</div>}
           </div>
         </Drawer>
-        <div className="remote-host-list">
+        {view === "diagram" && (
+          <HubTopology
+            hubElsewhere={hubElsewhere}
+            topology={buildHubTopology({
+              replication, backup, hosts, fleet,
+              localName: localMachine?.name || t("remote.localMachine"),
+              hubName: t("remote.hubMachine"),
+            })}
+          />
+        )}
+        <div className="remote-host-list" hidden={view === "diagram"}>
           {loading && <div className="empty-state">{t("common.loading")}</div>}
           {localMachine && (
             <article className="remote-host-card local-machine-card">
