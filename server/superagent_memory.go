@@ -11,6 +11,8 @@ import (
 func (s *Server) registerSuperAgentMemoryRoutes() {
 	s.mux.HandleFunc("GET /api/v1/super-agents/memory/history", s.handleSuperAgentMemoryHistory)
 	s.mux.HandleFunc("POST /api/v1/super-agents/memory/restore", s.handleSuperAgentMemoryRestore)
+	s.mux.HandleFunc("GET /api/v1/super-agents/memory/topics", s.handleSuperAgentMemoryTopics)
+	s.mux.HandleFunc("POST /api/v1/super-agents/memory/topics/move", s.handleSuperAgentMemoryTopicMove)
 }
 
 // handleSuperAgentMemoryHistory lists a file's earlier versions, newest
@@ -60,4 +62,49 @@ func (s *Server) handleSuperAgentMemoryRestore(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeJSON(w, http.StatusOK, version)
+}
+
+// handleSuperAgentMemoryTopics lists an agent's memory topics by tier, with
+// when each was last used (superagent/memory_forget.go).
+func (s *Server) handleSuperAgentMemoryTopics(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperAgents(w) {
+		return
+	}
+	tiers, err := s.superAgents.MemoryTopics(r.Context(), strings.TrimSpace(r.URL.Query().Get("agent_id")))
+	if err != nil {
+		writeSuperAgentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tiers)
+}
+
+// handleSuperAgentMemoryTopicMove sends a topic to cold storage or brings it
+// back, and answers with the topics as they are then.
+func (s *Server) handleSuperAgentMemoryTopicMove(w http.ResponseWriter, r *http.Request) {
+	if !s.requireSuperAgents(w) {
+		return
+	}
+	body, ok := decodeJSON[struct {
+		AgentID string `json:"agent_id"`
+		File    string `json:"file"`
+		Cold    bool   `json:"cold"`
+	}](w, r)
+	if !ok {
+		return
+	}
+	by := "Console"
+	if principal := principalFrom(r.Context()); principal != nil && principal.Account != nil {
+		by = firstNonEmptyString(principal.Account.DisplayName, principal.Account.Login)
+	}
+	agentID := strings.TrimSpace(body.AgentID)
+	if err := s.superAgents.MoveMemoryTopic(r.Context(), agentID, body.File, body.Cold, by); err != nil {
+		writeSuperAgentError(w, err)
+		return
+	}
+	tiers, err := s.superAgents.MemoryTopics(r.Context(), agentID)
+	if err != nil {
+		writeSuperAgentError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tiers)
 }

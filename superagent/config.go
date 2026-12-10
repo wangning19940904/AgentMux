@@ -52,6 +52,7 @@ func (s *Service) Save(ctx context.Context, agent core.SuperAgent) (core.SuperAg
 	if err := s.store.UpsertSuperAgent(ctx, agent); err != nil {
 		return core.SuperAgent{}, err
 	}
+	s.brainsChanged()
 	if existing != nil {
 		s.releaseMachineWorkers(ctx, agent.ID, removedMachines(existing.WorkerMachines, agent.WorkerMachines))
 	}
@@ -98,6 +99,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err := s.store.DeleteSuperAgent(ctx, id); err != nil {
 		return err
 	}
+	s.forgetMemoryUse(id)
 	if err := s.deleteAutoWorkers(ctx, id); err != nil {
 		return err
 	}
@@ -123,6 +125,9 @@ func (s *Service) normalize(ctx context.Context, agent *core.SuperAgent, existin
 	agent.RouterAgentID = strings.TrimSpace(agent.RouterAgentID)
 	agent.Avatar = strings.TrimSpace(agent.Avatar)
 	agent.MemoryOwners = normalizeActors(agent.MemoryOwners)
+	if err := normalizeMemoryForgetting(agent); err != nil {
+		return err
+	}
 	if err := validAvatar(agent.Avatar); err != nil {
 		return err
 	}

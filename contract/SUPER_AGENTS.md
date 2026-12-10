@@ -132,7 +132,35 @@ When no available worker can do the work, the router tells the sender. An action
     Memory history (`GET /api/v1/super-agents/memory/history?agent_id=&file=[&version=]`)
     and restores one (`POST /api/v1/super-agents/memory/restore`
     `{agent_id, file, version}`); what the file held is kept as a version first.
-  - There is no tidy-up pass: AgentMux changes memory only by adding tags.
+  - AgentMux never rewrites what a topic says beyond the tags.
+- **Forgetting.** The index travels with every event, so a topic nobody needs any more
+  costs context for ever. The memory therefore has two tiers: `memory/<topic>.md`, whose
+  line is in `memory/MEMORY.md` and shown with every event, and `memory/cold/<topic>.md`,
+  whose line is in `memory/cold/MEMORY.md` and not shown. Below the index the brain is
+  told how many topics are cold and where their index is.
+  - A topic is **used** when the brain opens it (a tool call of the brain whose input
+    names `memory/<name>`, whatever the tool) or changes it. At the end of a brain turn,
+    with no other turn of the agent running, a hot topic unused for `cool_after_days`
+    (30) **goes cold** with its index line, and a cold topic used since **comes back**.
+    A topic whose index line holds `#keep` never goes cold: use it for a topic whose line
+    alone says what to do, which the brain follows without ever opening the file.
+  - Time alone forgets nothing. The brain must also have worked, on a third as many
+    days as the period has (10 of 30), without using the topic, so an agent nobody wrote
+    to for a while does not come back to an empty index.
+  - Nothing is deleted unless the agent sets `delete_after_days`: a topic cold and
+    unopened that long is then removed, and its last version stays in the memory history
+    for 90 days. Every move is in the history too, so a person can see why and undo it.
+  - The agent's `memory_forgetting` (`{disabled, cool_after_days, delete_after_days}`,
+    in the form's advanced settings) sets the pace or turns it off.
+  - Opening is seen on the observation bus. With observability off, or while no tool
+    call of the brain has arrived with its input for `cool_after_days`, nothing goes cold
+    or is deleted, since every topic would look unused; when tool calls are seen again,
+    every clock starts again. A search across the whole folder names no file and counts
+    for none.
+  - The agent's page lists the topics by tier with when each was last used
+    (`GET /api/v1/super-agents/memory/topics?agent_id=`), and a person can send one to
+    cold storage or bring it back (`POST /api/v1/super-agents/memory/topics/move`
+    `{agent_id, file, cold}`).
 
 ## Follow-ups
 
@@ -1750,6 +1778,7 @@ These routes are for Console administrators and are closed to member accounts.
 | `GET /api/v1/super-agents/tickets/diff?id=`, `POST /api/v1/super-agents/tickets/notes` | Beta. A Ticket's change, and a person's [notes on its lines](#review-notes-from-a-person) sent to its worker |
 | `GET /api/v1/checkpoints`, `GET /api/v1/checkpoints/diff`, `POST /api/v1/checkpoints/restore` | Beta. A conversation's (or a Ticket worker's, by `ticket_id`) per-turn [checkpoints](../docs/architecture/turn-checkpoints.md), what one changed, and restoring its files |
 | `GET /api/v1/super-agents/memory/history?agent_id=&file=[&version=]`, `POST /api/v1/super-agents/memory/restore` | Beta. Earlier versions of a memory file or `PERSONA.md`, and restoring one; see [The router's turn](#the-routers-turn) |
+| `GET /api/v1/super-agents/memory/topics?agent_id=`, `POST /api/v1/super-agents/memory/topics/move` | Beta. An agent's memory topics by tier, hot or cold, with when each was last used, and moving one between the tiers; see [The router's turn](#the-routers-turn) |
 | `GET`, `PUT /api/v1/super-agents/persona?agent_id=` | Beta. The agent's `PERSONA.md` (`text`, `seed`, `summary`); see [The router's turn](#the-routers-turn) |
 | `GET /api/v1/needs-you` | Beta. Everything waiting on the signed-in person ([Needs you](#needs-you)); members may call it |
 | `GET /api/v1/super-agents/questions?agent_id=`, `POST /api/v1/super-agents/questions/answer` | Beta. Posts with [questions](#questions-with-options) waiting for answers, and answering them |

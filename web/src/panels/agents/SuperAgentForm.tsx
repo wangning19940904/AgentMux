@@ -543,6 +543,7 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
                   <span className="super-agent-check"><input type="checkbox" checked={draft.shared_memory !== "off"} onChange={(event) => onChange({ ...draft, shared_memory: event.target.checked ? undefined : "off" })} /> {t("superAgentForm.sharedMemoryOn")}</span>
                   <small>{t("superAgentForm.sharedMemoryHelp")}</small>
                 </label>
+                <ForgettingFields draft={draft} onChange={onChange} />
                 <DailyReportFields draft={draft} machine={machine} onChange={onChange} />
                 <DeliveryFields value={draft.delivery ?? {}} onChange={(delivery) => onChange({ ...draft, delivery })} />
                 {(promptParts.data ?? []).length > 0 && (
@@ -598,6 +599,32 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
     </div>
   );
   return usePortal ? createPortal(drawerLayer, document.body) : drawerLayer;
+}
+
+// How the agent's memory forgets (core.SuperAgent.MemoryForgetting). Empty
+// fields follow the defaults: cold after 30 days, never deleted.
+function ForgettingFields({ draft, onChange }: { draft: SuperAgent; onChange: (draft: SuperAgent) => void }) {
+  const { t } = useI18n();
+  const forgetting = draft.memory_forgetting ?? {};
+  const update = (patch: NonNullable<SuperAgent["memory_forgetting"]>) => onChange({ ...draft, memory_forgetting: { ...forgetting, ...patch } });
+  const days = (value: string) => Math.max(0, Math.min(3650, Math.floor(Number(value) || 0)));
+  return (
+    <div className="field" role="group" aria-labelledby="saf-forgetting">
+      <span id="saf-forgetting">{t("superAgentForm.forgetting")}</span>
+      <span className="super-agent-check"><input type="checkbox" checked={!forgetting.disabled} onChange={(event) => update({ disabled: !event.target.checked })} /> {t("superAgentForm.forgetting.on")}</span>
+      {!forgetting.disabled && (
+        <>
+          <label className="field"><span>{t("superAgentForm.forgetting.coolAfter")}</span>
+            <input type="number" min={1} max={3650} value={forgetting.cool_after_days || ""} placeholder="30" onChange={(event) => update({ cool_after_days: days(event.target.value) })} />
+          </label>
+          <label className="field"><span>{t("superAgentForm.forgetting.deleteAfter")}</span>
+            <input type="number" min={0} max={3650} value={forgetting.delete_after_days || ""} placeholder={t("superAgentForm.forgetting.deleteNever")} onChange={(event) => update({ delete_after_days: days(event.target.value) })} />
+          </label>
+        </>
+      )}
+      <small>{t("superAgentForm.forgettingHelp")}</small>
+    </div>
+  );
 }
 
 function DailyReportFields({ draft, machine, onChange }: { draft: SuperAgent; machine: string; onChange: (draft: SuperAgent) => void }) {

@@ -207,7 +207,7 @@ func NewRuntime(parent context.Context, log *slog.Logger, cfg *config.Config, st
 	srv.SetCheckpoints(checkpoints)
 	srv.SetSlackDirectory(slackAPI)
 	if cfg.Observability.Enabled {
-		if obsErr := attachObservability(ctx, log, cfg, st, srv, engine, usageEngine, history); obsErr != nil {
+		if obsErr := attachObservability(ctx, log, cfg, st, srv, engine, usageEngine, history, superAgents); obsErr != nil {
 			if strictObservability {
 				cancel()
 				return nil, obsErr

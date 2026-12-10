@@ -15,7 +15,7 @@ import { WorkerFace, workerPersona } from "./agents/avatars";
 import { confirmAction } from "../components/ConfirmDialog";
 import { groupRaces, PlanCard, RaceCard, TicketCard, timerStatusClass, triggerStatusClass } from "./superAgentCards";
 import { QuestionCard } from "./SuperAgentQuestions";
-import { MemoryHistory, PersonaEditor } from "./SuperAgentPersona";
+import { MemoryHistory, MemoryTopics, PersonaEditor } from "./SuperAgentPersona";
 import type { CardContext } from "./superAgentCards";
 import { timerTitle } from "./workModel";
 import { SuperAgentChat } from "./SuperAgentChat";
@@ -266,6 +266,10 @@ export function SuperAgentsPanel({ createRequested = false, onCreateRequestHandl
                 <details className="super-agent-persona-section">
                   <summary>{t("superAgents.persona")}</summary>
                   <PersonaEditor agentID={selected.id} />
+                </details>
+                <details className="super-agent-persona-section">
+                  <summary>{t("superAgents.memoryTopics")}</summary>
+                  <MemoryTopics agentID={selected.id} />
                 </details>
                 <details className="super-agent-persona-section">
                   <summary>{t("superAgents.memoryHistory")}</summary>

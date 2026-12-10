@@ -273,6 +273,26 @@ type SuperAgent struct {
 	// shared library's memory topics and may give them to a worker. The
 	// library's instructions and skills reach the agent either way.
 	SharedMemory string `json:"shared_memory,omitempty"`
+	// MemoryForgetting is how the brain's memory forgets: a topic it has
+	// not opened or changed for a while leaves the index shown with every
+	// event and waits in memory/cold/. Nil forgets at the default pace and
+	// deletes nothing.
+	MemoryForgetting *SuperAgentMemoryForgetting `json:"memory_forgetting,omitempty"`
+}
+
+// SuperAgentMemoryForgetting sets the pace at which a brain's memory forgets.
+type SuperAgentMemoryForgetting struct {
+	// Disabled keeps every topic in the index however long it goes unused.
+	// Topics already cold stay cold until the brain opens them.
+	Disabled bool `json:"disabled,omitempty"`
+	// CoolAfterDays is how long a topic may go unopened and unchanged before
+	// it moves to cold storage. Zero is 30. The brain must also have worked
+	// on a third as many days in that time.
+	CoolAfterDays int `json:"cool_after_days,omitempty"`
+	// DeleteAfterDays is how long a cold topic may go unopened before it is
+	// deleted, counted from when it went cold. Zero never deletes. A deleted
+	// topic's last version stays in the memory history for its lifetime.
+	DeleteAfterDays int `json:"delete_after_days,omitempty"`
 }
 
 // SuperAgentDailyReport is when an agent writes its daily report and where it

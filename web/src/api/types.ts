@@ -1820,6 +1820,10 @@ export interface SuperAgent extends TargetMetadata {
   // Whether the brain is shown the shared library's memory topics: on
   // (empty) or off. The library's instructions and skills are not affected.
   shared_memory?: "" | "off";
+  // How the brain's memory forgets: a topic unopened and unchanged for
+  // cool_after_days (30) moves to memory/cold/; a cold one is deleted after
+  // delete_after_days, never when that is 0 or unset.
+  memory_forgetting?: { disabled?: boolean; cool_after_days?: number; delete_after_days?: number };
   // A short report of the day, written by the brain once a day.
   daily_report?: SuperAgentDailyReport;
   // Rules for messages the agent sends without a person asking in that turn.
@@ -2505,6 +2509,31 @@ export interface SuperAgentMemoryVersion {
   cause: string;
   size: number;
   content?: string;
+}
+
+// One topic of an agent's memory: hot (in memory/, its line shown with every
+// event) or cold (in memory/cold/), and how the brain has used it.
+export interface SuperAgentMemoryTopic {
+  file: string;
+  line?: string;
+  cold: boolean;
+  kept?: boolean;
+  bytes: number;
+  used_at?: string;
+  reads: number;
+  cold_since?: string;
+  cools_at?: string;
+  deleted_at?: string;
+}
+
+// An agent's memory by tier. forgetting: unused topics go cold now; reason
+// says why they do not.
+export interface SuperAgentMemoryTiers {
+  topics: SuperAgentMemoryTopic[];
+  forgetting: boolean;
+  reason?: string;
+  cool_after_days: number;
+  delete_after_days: number;
 }
 
 // An agent's PERSONA.md. seed: still what AgentMux wrote, not shown to the

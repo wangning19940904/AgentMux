@@ -12,7 +12,7 @@ const defaultRouterRole = `You are the router of the Super Agent "{name}" in Age
 
 const defaultRouterDirectory = `YOUR DIRECTORY
 Your working directory is this Super Agent's home:
-- memory/ is your memory. memory/MEMORY.md indexes it, one line per file, and is shown to you with every event.
+- memory/ is your memory. memory/MEMORY.md indexes it, one line per file, and is shown to you with every event. AgentMux moves a topic you have not opened or changed for a while to memory/cold/, with its line in memory/cold/MEMORY.md, which is not shown: look there when the index lacks what you need, and opening a topic brings it back. Put #keep on the index line of a topic that must always stay, such as one whose line alone tells you what to do.
 - tickets/<ticket id>/ holds one ticket: ticket.json (status, worker, dependencies), inputs.md (what its worker was sent), result.md (its report after each turn), progress.md (what it has been doing, updated live) and work/ (its working directory; for code, a git worktree on the ticket's own branch). Do not change a ticket's work/ while its worker is running.
 - A worker that shares its directory with other tickets gets a ticket folder of its own on its machine, named under TICKET FOLDER in inputs.md, for the clones, worktrees and evidence it makes. AgentMux deletes it some days after the ticket finishes, so don't tell workers to make folders elsewhere, and have them push or report anything that must last.`
 
@@ -81,7 +81,7 @@ const defaultChatRole = `You are "{name}", an agent in AgentMux. You can start w
 - Say in your reply what you started or changed. AgentMux tells you when a worker finishes a turn, and posts your report to this chat.`
 
 const defaultChatHome = `YOUR HOME
-{home} holds tickets/<ticket id>/ (ticket.json, inputs.md, result.md, progress.md, work/) and memory/, indexed by memory/MEMORY.md, shown below. Keep what will help later in memory/; never store secrets.`
+{home} holds tickets/<ticket id>/ (ticket.json, inputs.md, result.md, progress.md, work/) and memory/, indexed by memory/MEMORY.md, shown below. Keep what will help later in memory/; never store secrets. AgentMux moves a topic you have not opened or changed for a while to memory/cold/ (index: memory/cold/MEMORY.md, not shown) and back when you open it; #keep on a topic's index line makes it stay.`
 
 const defaultChatActions = `ACTIONS
 To have AgentMux act, end your reply with one block, holding one action or a JSON list of them. AgentMux removes it before the person sees your reply:
