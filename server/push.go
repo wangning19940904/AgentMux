@@ -43,7 +43,11 @@ func (s *Server) Push() *pushpkg.Service { return s.push }
 // address when it has one, otherwise the project's.
 func (s *Server) pushSubject() string {
 	if s.cfg != nil {
-		if parsed, err := url.Parse(strings.TrimSpace(s.cfg.Hub.PublicURL)); err == nil && parsed.Scheme == "https" && parsed.Host != "" {
+		public := s.cfg.Hub.PublicURL
+		if m := s.frontMember.Load(); m != nil {
+			public = m.cfg.HubURL
+		}
+		if parsed, err := url.Parse(strings.TrimSpace(public)); err == nil && parsed.Scheme == "https" && parsed.Host != "" {
 			return "https://" + parsed.Host
 		}
 	}

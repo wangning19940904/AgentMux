@@ -660,6 +660,10 @@ func (s *Server) hubJoinAddress(override string, pin *bool) (hubAddress, error) 
 	switch {
 	case strings.TrimSpace(override) != "":
 		raw, pinned = override, pin != nil && *pin
+	case s.frontMember.Load() != nil:
+		// The primary machine of a front door is reached at the server's
+		// address, whose certificate is an ordinary public one.
+		raw = s.frontMember.Load().cfg.HubURL
 	case hub.PublicURL != "":
 		raw, pinned = hub.PublicURL, hub.PinCertificate
 	case hub.Addr != "":
@@ -671,7 +675,7 @@ func (s *Server) hubJoinAddress(override string, pin *bool) (hubAddress, error) 
 	default:
 		raw = "http://" + reachableAddr(s.cfg.Server.Addr)
 	}
-	if pin != nil && strings.TrimSpace(override) == "" {
+	if pin != nil && strings.TrimSpace(override) == "" && s.frontMember.Load() == nil {
 		pinned = *pin
 	}
 	address, err := linkpkg.NormalizeHubURL(raw)
