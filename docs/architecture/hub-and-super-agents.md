@@ -547,6 +547,15 @@ one hub is the authority and the others hold a copy. The code is in
   no accounts at all there is no registration: the first administrator is
   created where AgentMux runs. First-run setup with a login and password that
   already belong to an account at the authority signs in with it.
+- **Deletion.** An administrator deletes another account
+  (`POST /api/v1/accounts/delete`) and chooses what happens to what it owns
+  (`GET /api/v1/accounts/data` counts it). Its sign-ins, address and reset
+  links and push subscriptions always go. Kept, its devices, pairing codes and
+  Agent Network cards and contacts pass to the administrators and its mailbox
+  conversations stay under its person address; with `delete_data` its devices
+  are unpaired and disconnected, and those cards, contacts and conversations
+  are deleted. The login name is free again either way, and the last active
+  administrator cannot be deleted.
 
 **One account per machine.** Each machine is signed in to one account, which
 its own AgentMux keeps in `device-account.json` in its hub state directory

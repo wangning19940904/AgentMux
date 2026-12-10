@@ -60,6 +60,10 @@ const (
 	accountOpSave          = "save"
 	accountOpResetPassword = "reset-password"
 	accountOpReject        = "reject"
+	// accountOpDelete deletes an account, with its data when DeleteData is
+	// set; accountOpAccountData counts what it owns (account_delete.go).
+	accountOpDelete      = "delete"
+	accountOpAccountData = "account-data"
 	accountOpImport        = "import"
 	// accountOpCheckSession resolves a session token to its account, for a
 	// machine that holds no copy of the sessions (a node's device sign-in).
@@ -138,6 +142,8 @@ type accountOp struct {
 	Token string  `json:"token,omitempty"`
 	// Code is the sign-up code mailed to Email (account_email.go).
 	Code string `json:"code,omitempty"`
+	// DeleteData deletes what an account owns along with it.
+	DeleteData bool `json:"delete_data,omitempty"`
 	// Google is a verified Google account (account_google.go);
 	// LinkAccountID links it to that account, and AppChallenge leaves the
 	// sign-in for the app holding its verifier, which Verifier collects.
@@ -166,6 +172,8 @@ type accountOpResult struct {
 	// account on the primary and signed them in with it.
 	Existing bool                  `json:"existing,omitempty"`
 	Handover *store.HandoverResult `json:"handover,omitempty"`
+	// Data counts what an account owns (account-data).
+	Data *store.AccountData `json:"data,omitempty"`
 	// HubAccounts are the accounts the hub machines are signed in as.
 	HubAccounts []hubAccount `json:"hub_accounts,omitempty"`
 	// Approval is one sign-in waiting for a hub; ApprovalSecret, given only
@@ -206,7 +214,7 @@ func accountStoreError(err error) error {
 		return accountFailure(http.StatusConflict, "email_taken", err.Error())
 	case errors.Is(err, store.ErrAccountsExist):
 		return accountFailure(http.StatusConflict, accountCodeAccountsExist, err.Error())
-	case errors.Is(err, store.ErrLastAdmin), errors.Is(err, store.ErrAccountNotPending):
+	case errors.Is(err, store.ErrLastAdmin), errors.Is(err, store.ErrAccountNotPending), errors.Is(err, store.ErrDeleteSelf):
 		return accountFailure(http.StatusConflict, "", err.Error())
 	}
 	var opErr *accountOpError
@@ -664,6 +672,9 @@ func (s *Server) applyAccountOp(ctx context.Context, op accountOp) (accountOpRes
 			return accountOpResult{}, err
 		}
 		return accountOpResult{}, nil
+
+	case accountOpDelete, accountOpAccountData:
+		return s.applyAccountDeleteOp(ctx, op)
 
 	case accountOpHubAccounts:
 		accounts, err := s.hubMachineAccounts(ctx)
