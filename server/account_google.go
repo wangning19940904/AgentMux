@@ -148,7 +148,7 @@ func (s *Server) registerGoogleRoutes() {
 // is configured and the Console has an address Google can send people back
 // to.
 func (s *Server) googleEnabled() bool {
-	return s.cfg != nil && s.cfg.Auth.Google.Enabled() && strings.TrimSpace(s.cfg.Server.ConsoleURL) != ""
+	return s.cfg != nil && s.googleAuth().Enabled() && strings.TrimSpace(s.publicConsoleURL()) != ""
 }
 
 // googleStartURL is where an app sends a browser to sign in with Google here.
@@ -156,11 +156,11 @@ func (s *Server) googleStartURL() string {
 	if !s.googleEnabled() {
 		return ""
 	}
-	return strings.TrimRight(s.cfg.Server.ConsoleURL, "/") + "/api/v1/auth/google/start"
+	return strings.TrimRight(s.publicConsoleURL(), "/") + "/api/v1/auth/google/start"
 }
 
 func (s *Server) googleRedirectURI() string {
-	return strings.TrimRight(s.cfg.Server.ConsoleURL, "/") + googleCallbackPath
+	return strings.TrimRight(s.publicConsoleURL(), "/") + googleCallbackPath
 }
 
 func googleRandom(bytes int) string {
@@ -207,7 +207,7 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.consoleIsHTTPS(),
 	})
 	params := url.Values{
-		"client_id":             {s.cfg.Auth.Google.ClientID},
+		"client_id":             {s.googleAuth().ClientID},
 		"redirect_uri":          {s.googleRedirectURI()},
 		"response_type":         {"code"},
 		"scope":                 {"openid email profile"},
@@ -221,7 +221,7 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) consoleIsHTTPS() bool {
-	return s.cfg != nil && strings.HasPrefix(strings.ToLower(s.cfg.Server.ConsoleURL), "https://")
+	return s.cfg != nil && strings.HasPrefix(strings.ToLower(s.publicConsoleURL()), "https://")
 }
 
 func (s *Server) googleAuthorizeEndpoint() string {
@@ -367,8 +367,8 @@ func (s *Server) exchangeGoogleCode(ctx context.Context, code string, flow googl
 	}
 	form := url.Values{
 		"code":          {code},
-		"client_id":     {s.cfg.Auth.Google.ClientID},
-		"client_secret": {s.cfg.Auth.Google.ClientSecret},
+		"client_id":     {s.googleAuth().ClientID},
+		"client_secret": {s.googleAuth().ClientSecret},
 		"redirect_uri":  {s.googleRedirectURI()},
 		"grant_type":    {"authorization_code"},
 		"code_verifier": {flow.Verifier},
@@ -399,7 +399,7 @@ func (s *Server) exchangeGoogleCode(ctx context.Context, code string, flow googl
 	if response.StatusCode != http.StatusOK || tokens.IDToken == "" {
 		return nil, fmt.Errorf("Google answered %d %s %s", response.StatusCode, tokens.Error, tokens.Detail)
 	}
-	return checkGoogleIDToken(tokens.IDToken, s.cfg.Auth.Google.ClientID, flow.Nonce, time.Now())
+	return checkGoogleIDToken(tokens.IDToken, s.googleAuth().ClientID, flow.Nonce, time.Now())
 }
 
 // checkGoogleIDToken reads an ID token that came straight from Google's token

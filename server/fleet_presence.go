@@ -221,6 +221,11 @@ func (s *Server) ownDeviceIDs() map[string]bool {
 	if id := s.hubPeerDeviceID(); id != "" {
 		self[id] = true
 	}
+	// A front door server's record of itself, which its machine follows
+	// with (hub_front.go).
+	if f := s.front.Load(); f != nil && f.cfg.PeerDeviceID != "" {
+		self[f.cfg.PeerDeviceID] = true
+	}
 	if s.node != nil {
 		if path, err := s.node.statePath(); err == nil {
 			if state, ok, err := linkpkg.LoadState(path); err == nil && ok && state.DeviceID != "" {
@@ -231,9 +236,20 @@ func (s *Server) ownDeviceIDs() map[string]bool {
 	return self
 }
 
+// unlistedDeviceIDs are the records the machine list leaves out: this
+// machine's own, and on a front door's machine the server's record, which the
+// Devices page shows as the server's hub rather than as a machine.
+func (s *Server) unlistedDeviceIDs() map[string]bool {
+	ids := s.ownDeviceIDs()
+	if m := s.frontMember.Load(); m != nil && m.cfg.PeerDeviceID != "" {
+		ids[m.cfg.PeerDeviceID] = true
+	}
+	return ids
+}
+
 // withoutSelf drops this machine, which the machine list shows on its own.
 func (s *Server) withoutSelf(machines []fleetMachine) []fleetMachine {
-	self := s.ownDeviceIDs()
+	self := s.unlistedDeviceIDs()
 	out := make([]fleetMachine, 0, len(machines))
 	for _, machine := range machines {
 		if !self[machine.ID] {

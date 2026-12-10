@@ -16,6 +16,9 @@ vi.mock("../api", () => ({
     hubBackup: vi.fn(),
     startHubBackup: vi.fn(),
     stopHubBackup: vi.fn(),
+    hubFront: vi.fn(),
+    setHubPrimary: vi.fn(),
+    stopHubFront: vi.fn(),
     fleet: vi.fn(),
     statusRemoteHost: vi.fn(),
     deleteRemoteHost: vi.fn(),
@@ -723,5 +726,90 @@ describe("machines reached more than one way", () => {
     const rows = Array.from(container.querySelectorAll("article")).filter((item) => item.textContent?.includes("lemon"));
     expect(rows).toHaveLength(1);
     expect(rows[0].querySelector(".remote-host-paths")).toBeNull();
+  });
+});
+
+describe("a machine as the primary Hub behind the server", () => {
+  const macmini: RemoteHost = { id: "dev_mac", name: "bytedance-macmini", host: "", port: 0, user: "", remote_addr: "", trusted: true, kind: "link", online: true };
+  const door = (active: "server" | "machine") => ({
+    epoch: 4, active, preferred: active, forwarding: active,
+    backends: [
+      { name: "server" as const, ok: true, caught_up: active === "machine", lease: { role: active === "server" ? "primary" as const : "standby" as const, epoch: 4, applied_seq: 40, head_seq: active === "server" ? 42 : 0, ready: true } },
+      { name: "machine" as const, ok: true, caught_up: active === "server", lease: { role: active === "machine" ? "primary" as const : "standby" as const, epoch: 4, applied_seq: 40, head_seq: active === "machine" ? 42 : 0, ready: true } },
+    ],
+  });
+  async function render() {
+    await act(async () => { root.render(<I18nProvider language="zh"><RemoteHostsPanel key={Math.random()} /></I18nProvider>); });
+  }
+  function row(name: string) {
+    return Array.from(container.querySelectorAll("article")).find((item) => item.textContent?.includes(name) && !item.classList.contains("local-machine-card"))!;
+  }
+
+  it("offers to make a linked machine the primary and sets it up after confirming", async () => {
+    vi.mocked(api.remoteHosts).mockResolvedValue([hosts[0], macmini]);
+    vi.mocked(api.hubReplication).mockResolvedValue({ enabled: false, hub: true, name: "important-light-1" });
+    vi.mocked(api.hubFront).mockResolvedValue({ available: true, configured: false, connected: false, public_url: "https://agentmux.example.test" });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.setHubPrimary).mockResolvedValue({ available: true, configured: true, connected: true, machine_id: "dev_mac", machine_name: "bytedance-macmini", door: door("server") });
+    await render();
+    // An SSH machine cannot be one; a linked machine can.
+    expect(row("ecs_cn").textContent).not.toContain("设为主 Hub");
+    await click(button(row("bytedance-macmini"), "设为主 Hub"));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Google 登录和邮件设置"));
+    expect(api.setHubPrimary).toHaveBeenCalledWith("dev_mac");
+    expect(container.textContent).toContain("bytedance-macmini 正在同步 Hub 数据");
+    // Set up, the server is still the primary until the machine has copied.
+    expect(row("bytedance-macmini").textContent).toContain("备用 Hub");
+    expect(container.querySelector(".local-machine-card")?.textContent).toContain("主 Hub");
+  });
+
+  it("shows the machine as primary, and moves the role back or stops the pair", async () => {
+    vi.mocked(api.remoteHosts).mockResolvedValue([hosts[0], macmini]);
+    vi.mocked(api.hubReplication).mockResolvedValue({ enabled: true, hub: true, name: "bytedance-macmini", status: { role: "primary" } });
+    vi.mocked(api.hubFront).mockResolvedValue({ available: true, configured: true, connected: true, machine_id: "dev_mac", machine_name: "bytedance-macmini", public_url: "https://agentmux.example.test", door: door("machine") });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await render();
+    const local = container.querySelector<HTMLElement>(".local-machine-card")!;
+    expect(local.textContent).toContain("备用 Hub");
+    expect(local.textContent).toContain("主 Hub：bytedance-macmini");
+    expect(local.textContent).toContain("agentmux.example.test");
+    expect(row("bytedance-macmini").textContent).toContain("主 Hub");
+    expect(row("bytedance-macmini").textContent).not.toContain("设为主 Hub");
+
+    vi.mocked(api.setHubPrimary).mockResolvedValue({ available: true, configured: true, connected: true, machine_id: "dev_mac", machine_name: "bytedance-macmini", door: door("server") });
+    await click(button(local, "设回主 Hub"));
+    expect(api.setHubPrimary).toHaveBeenCalledWith("server");
+
+    vi.mocked(api.stopHubFront).mockResolvedValue({ front: { available: true, configured: false, connected: false } });
+    await click(button(container.querySelector<HTMLElement>(".local-machine-card")!, "停止"));
+    expect(api.stopHubFront).toHaveBeenCalled();
+    expect(container.textContent).toContain("服务器已重新单独运行 Hub");
+  });
+
+  it("lists the machine that serves even when its own list leaves it out", async () => {
+    // Served by the machine, the list has no row for it.
+    vi.mocked(api.remoteHosts).mockResolvedValue([hosts[0]]);
+    vi.mocked(api.hubFront).mockResolvedValue({ available: true, configured: true, connected: true, machine_id: "dev_mac", machine_name: "bytedance-macmini", door: door("machine") });
+    await render();
+    expect(row("bytedance-macmini").textContent).toContain("主 Hub");
+  });
+
+  it("draws the front door in the diagram with the standby's switch", async () => {
+    vi.mocked(api.remoteHosts).mockResolvedValue([hosts[0], macmini]);
+    vi.mocked(api.hubFront).mockResolvedValue({ available: true, configured: true, connected: true, machine_id: "dev_mac", machine_name: "bytedance-macmini", public_url: "https://agentmux.example.test", door: door("machine") });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.setHubPrimary).mockResolvedValue({ available: true, configured: true, connected: true, machine_id: "dev_mac", machine_name: "bytedance-macmini", door: door("server") });
+    await render();
+    await click(button(container, "Hub 拓扑"));
+    const diagram = container.querySelector<HTMLElement>(".hub-topology")!;
+    expect(diagram.textContent).toContain("机器担任主 Hub，服务器作入口");
+    expect(diagram.textContent).toContain("agentmux.example.test");
+    const [nodes, primary, standby] = Array.from(diagram.querySelectorAll(".hub-topology-column"));
+    expect(primary.textContent).toContain("bytedance-macmini");
+    expect(standby.textContent).toContain("AgentMux Hub");
+    expect(standby.textContent).toContain("落后 2 条变更");
+    expect(nodes.textContent).not.toContain("bytedance-macmini");
+    await click(button(standby as HTMLElement, "设为主 Hub"));
+    expect(api.setHubPrimary).toHaveBeenCalledWith("server");
   });
 });

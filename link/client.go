@@ -112,6 +112,10 @@ type Client struct {
 	// Dial, when set, opens the connection to the hub instead of the
 	// network (State.Via names the route).
 	Dial Dialer
+	// ConnectPath is where the connection is opened; empty means
+	// ConnectPath. The hub front door (hubfront) takes a primary machine's
+	// connection at its own path.
+	ConnectPath string
 
 	mu           sync.Mutex
 	status       ClientStatus
@@ -235,7 +239,11 @@ func (c *Client) Run(ctx context.Context) error {
 }
 
 func (c *Client) connect(ctx context.Context) error {
-	target, err := url.Parse(c.State.HubURL + ConnectPath)
+	path := c.ConnectPath
+	if path == "" {
+		path = ConnectPath
+	}
+	target, err := url.Parse(c.State.HubURL + path)
 	if err != nil {
 		return err
 	}

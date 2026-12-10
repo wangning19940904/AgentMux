@@ -53,3 +53,8 @@ GET /uplink/v1/hub/changes
 GET /uplink/v1/hub/snapshot
 GET /uplink/v1/hub/identity
 GET /uplink/v1/hub/state
+
+# The same feed, and the standby's account changes above, served to a front
+# door server over the primary machine's front link
+# (server/hub_front_member.go, docs/architecture/hub-front-door.md).
+/uplink/v1/hub/

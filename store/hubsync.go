@@ -225,10 +225,17 @@ func (s *Store) SetHubRole(ctx context.Context, role HubRole, epoch int64) error
 				return err
 			}
 		}
-		if head > 0 {
-			if _, err := tx.ExecContext(ctx, `SELECT setval(pg_get_serial_sequence('hub_changes', 'seq'), $1)`, head); err != nil {
+		if head == 0 {
+			// An empty log starts at 1: a standby's position 0 means it
+			// holds nothing, so a snapshot taken before the first change
+			// must still give it a position.
+			head = 1
+			if _, err := tx.ExecContext(ctx, `UPDATE hub_replication SET pruned_through = GREATEST(pruned_through, 1) WHERE id = 1`); err != nil {
 				return err
 			}
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT setval(pg_get_serial_sequence('hub_changes', 'seq'), $1)`, head); err != nil {
+			return err
 		}
 	case HubRoleStandby:
 		if HubRole(previous) != HubRoleStandby {
@@ -375,6 +382,45 @@ func (s *Store) LoadHubSnapshot(ctx context.Context, snapshot HubSnapshot) error
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE hub_replication SET applied_seq = $1, epoch = GREATEST(epoch, $2), updated_at = now() WHERE id = 1`,
 		snapshot.Seq, snapshot.Epoch); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// FollowFrom makes this hub a standby that keeps its copy and position: after
+// a planned switch, the new primary's log continues from the last change of
+// this hub's own, which the new primary has applied, so nothing needs
+// reloading.
+func (s *Store) FollowFrom(ctx context.Context, epoch, applied int64) error {
+	if err := s.requirePostgres(); err != nil {
+		return err
+	}
+	_, err := s.writer.DB.ExecContext(ctx, `UPDATE hub_replication SET role = $1, epoch = $2, applied_seq = $3, updated_at = now() WHERE id = 1`,
+		string(HubRoleStandby), epoch, applied)
+	return err
+}
+
+// ClearHubData drops this machine's copy of hub data, its change log and
+// its position, and makes it no hub's primary or standby: for a machine that
+// stops serving a front door pair's hub and goes back to being a plain node,
+// whose hub keeps the accounts and devices.
+func (s *Store) ClearHubData(ctx context.Context) error {
+	if err := s.requirePostgres(); err != nil {
+		return err
+	}
+	tx, err := s.writer.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `UPDATE hub_replication SET role = $1, applied_seq = 0, pruned_through = 0, updated_at = now() WHERE id = 1`, string(HubRoleNone)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM hub_changes`); err != nil {
+		return err
+	}
+	// TRUNCATE fires no row trigger, so nothing is logged or fenced.
+	if _, err := tx.ExecContext(ctx, `TRUNCATE `+strings.Join(HubTables, ", ")); err != nil {
 		return err
 	}
 	return tx.Commit()

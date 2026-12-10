@@ -29,6 +29,7 @@ import {
   DiscoveredRemoteHost,
   FleetView,
   type HubBackupView,
+  type HubFrontView,
   type HubReplicationInfo,
   notifyRemoteHostsChanged,
   type PairedDevice,
@@ -156,6 +157,12 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
   // This machine's part in a backup Hub pair (server/hub_backup.go).
   const [backup, setBackup] = useState<HubBackupView | null>(null);
   const [backupBusy, setBackupBusy] = useState("");
+  // The server's front door (server/hub_front.go): one of its machines as
+  // the primary Hub behind it. Only an administrator of the server sees it.
+  const [front, setFront] = useState<HubFrontView | null>(null);
+  const [frontBusy, setFrontBusy] = useState("");
+  const frontRole = (name: "server" | "machine") =>
+    front?.configured && front.door ? (front.door.active === name ? "primary" : "standby") : "";
   const hubMachineName = localMachine?.name || t("remote.hubMachine");
   const [snapshots, setSnapshots] = useState<Record<string, RemoteHostSnapshot>>({});
   // The hub's view of which machines are connected, or null before it is
@@ -502,19 +509,89 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
     }
   };
 
+  const loadFront = async () => {
+    try {
+      setFront(await api.hubFront());
+    } catch {
+      setFront(null);
+    }
+  };
+
+  // frontMachineName names a machine for the front door's messages.
+  const frontMachineName = (id: string) =>
+    id === "server" ? t("remote.hubCardName") : hosts.find((host) => host.id === id)?.name ?? (front?.machine_id === id ? front.machine_name : undefined) ?? id;
+
+  // makePrimary makes a machine, or the server ("server"), the primary Hub.
+  // The first time it sets the pair up.
+  const makePrimary = async (id: string) => {
+    if (frontBusy) return;
+    const name = frontMachineName(id);
+    const setUp = !front?.configured;
+    const confirmed = id === "server"
+      ? await confirmAction(t("remote.front.serverPrimaryConfirm", { name: front?.machine_name ?? "" }), {
+        title: t("remote.front.serverPrimary"), confirmLabel: t("remote.front.serverPrimary"),
+      })
+      : await confirmAction(t("remote.front.makePrimaryConfirm", { name }), {
+        title: t("remote.front.makePrimaryTitle", { name }), confirmLabel: t("remote.front.makePrimary"),
+      });
+    if (!confirmed) return;
+    setFrontBusy(id);
+    setMessage("");
+    setError("");
+    try {
+      setFront(await api.setHubPrimary(id));
+      setMessage(t(setUp ? "remote.front.setupStarted" : "remote.front.switchStarted", { name }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setFrontBusy("");
+    }
+  };
+
+  const stopFront = async () => {
+    const name = front?.machine_name ?? "";
+    if (frontBusy || !(await confirmAction(t("remote.front.stopConfirm", { name }), {
+      title: t("remote.front.stopTitle", { name }), confirmLabel: t("remote.front.stop"), danger: true,
+    }))) return;
+    setFrontBusy("stop");
+    setMessage("");
+    setError("");
+    try {
+      const result = await api.stopHubFront();
+      setFront(result.front);
+      setMessage(result.warning || t("remote.front.stopped"));
+      void loadFleet();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setFrontBusy("");
+    }
+  };
+
   useEffect(() => {
     const timer = window.setInterval(() => {
       void loadFleet();
       void loadBackup();
+      void loadFront();
       if (view === "diagram") void loadReplication();
     }, 15_000);
     return () => window.clearInterval(timer);
   }, [view]);
 
+  // While a switch runs, or the machine is still copying, follow it closely.
+  const frontSettling = Boolean(front?.configured && front.door
+    && (front.door.switching || front.door.active !== front.door.preferred));
+  useEffect(() => {
+    if (!frontSettling) return;
+    const timer = window.setInterval(() => void loadFront(), 2_000);
+    return () => window.clearInterval(timer);
+  }, [frontSettling]);
+
   useEffect(() => {
     void load();
     void loadBackup();
     void loadReplication();
+    void loadFront();
   }, []);
 
   useEffect(() => {
@@ -1306,7 +1383,15 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
               replication, backup, hosts, fleet,
               localName: hubElsewhere ? t("remote.hubCardName") : localMachine?.name || localMachineLabel(t),
               hubName: t("remote.hubMachine"),
+              front, serverName: t("remote.hubCardName"),
             })}
+            actions={front ? {
+              makePrimary: (id) => void makePrimary(id),
+              canSetUp: front.available && !front.configured
+                ? (node) => node.via === "link" && node.online !== false
+                : undefined,
+              busy: frontBusy,
+            } : undefined}
           />
         )}
         <div className="remote-host-list" hidden={view === "diagram"}>
@@ -1324,12 +1409,16 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                         hub and keep its host name in the subtitle. */}
                     <strong>{hubElsewhere ? t("remote.hubCardName") : localMachine.name}</strong>
                     <span>
-                      {hubElsewhere ? localMachine.name : t("remote.localSubtitle")}
+                      {front?.configured && front.public_url
+                        ? hostOf(front.public_url)
+                        : hubElsewhere ? localMachine.name : t("remote.localSubtitle")}
                       {localVersion && `${hubElsewhere && !localMachine.name ? "" : " · "}v${localVersion.replace(/^v/, "")}`}
                     </span>
                   </div>
                   <span className="remote-host-badges">
-                    {hubElsewhere ? (
+                    {frontRole("server") ? (
+                      <FrontBadge role={frontRole("server")} switching={front?.door?.switching === "server"} />
+                    ) : hubElsewhere ? (
                       <span className="status-badge" title={t(localMachine.role === "standby" ? "remote.serverStandbyHint" : "remote.serverHubHint")}>
                         <Server size={13} />
                         {t(localMachine.role === "standby" ? "remote.hubRoleStandby" : "remote.hubRoleHub")}
@@ -1347,8 +1436,31 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                   </span>
                 </header>
                 {backup?.mode && <BackupLine backup={backup} />}
+                {front?.configured && front.door && (
+                  <p className="remote-backup-line" role="status">
+                    <ShieldCheck size={13} />
+                    {t("remote.front.line", {
+                      primary: front.door.active === "machine" ? front.machine_name ?? "" : t("remote.hubCardName"),
+                      url: front.public_url ? hostOf(front.public_url) : "",
+                    })}
+                  </p>
+                )}
               </div>
               <div className="remote-host-actions">
+                {frontRole("server") === "standby" && (
+                  <button className="ghost-action" type="button" disabled={Boolean(frontBusy) || Boolean(front?.door?.switching)}
+                    onClick={() => void makePrimary("server")}>
+                    <Server size={14} />
+                    {frontBusy === "server" ? t("hubTopology.switching") : t("remote.front.serverPrimary")}
+                  </button>
+                )}
+                {front?.configured && (
+                  <button className="ghost-action danger-action" type="button" disabled={Boolean(frontBusy)}
+                    onClick={() => void stopFront()}>
+                    <X size={14} />
+                    {frontBusy === "stop" ? t("remote.backup.stopping") : t("remote.front.stop")}
+                  </button>
+                )}
                 {backup?.mode === "follow" && (
                   <button className="ghost-action danger-action" type="button" disabled={Boolean(backupBusy)}
                     onClick={() => void stopBackup()}>
@@ -1431,7 +1543,10 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                       )}
                     </div>
                     <span className="remote-host-badges">
-                      {host.hub_role && (
+                      {front?.configured && host.id === front.machine_id && (
+                        <FrontBadge role={frontRole("machine")} switching={front.door?.switching === "machine"} />
+                      )}
+                      {host.hub_role && !(front?.configured && host.id === front.machine_id) && (
                         <span className="status-badge" title={t(host.hub_role === "hub" ? "remote.hubRoleHubHint" : "remote.hubRoleStandbyHint")}>
                           <Server size={13} />
                           {t(host.hub_role === "hub" ? "remote.hubRoleHub" : "remote.hubRoleStandby")}
@@ -1538,6 +1653,14 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                           ? t("remote.update")
                           : t("remote.checkUpdates")}
                   </button>
+                  {front && canMakePrimary(front, host, presence?.online ?? host.online) && (
+                    <button className="ghost-action" type="button" disabled={Boolean(frontBusy) || Boolean(front.door?.switching)}
+                      title={t("remote.front.primaryHint")}
+                      onClick={() => void makePrimary(host.id)}>
+                      <Server size={14} />
+                      {frontBusy === host.id ? t(front.configured ? "hubTopology.switching" : "hubTopology.settingUp") : t("remote.front.makePrimary")}
+                    </button>
+                  )}
                   {backup?.available && !backup.mode && !hubElsewhere && host.trusted && sshEntryID(host) && (
                     <button className="ghost-action" type="button" disabled={Boolean(backupBusy)}
                       title={t("remote.backup.useHint", { name: host.name })}
@@ -1568,7 +1691,38 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
               </article>
             );
           })}
-          {fleetOnlyMachines(hosts, fleet).map((machine) => (
+          {front?.configured && front.machine_id && !hosts.some((host) => host.id === front.machine_id) && (
+            <article className="remote-host-card">
+              <div className="remote-host-icon">
+                <Server size={19} />
+              </div>
+              <div className="remote-host-main">
+                <header>
+                  <div>
+                    <strong>{front.machine_name}</strong>
+                    <span>{front.connected ? t("remote.linkSubtitle") : t("remote.front.notConnected", { name: front.machine_name ?? "" })}</span>
+                  </div>
+                  <span className="remote-host-badges">
+                    <FrontBadge role={frontRole("machine")} switching={front.door?.switching === "machine"} />
+                    <span className={`status-badge ${front.connected ? "success" : "warning"}`}>
+                      {front.connected ? <CheckCircle2 size={13} /> : <WifiOff size={13} />}
+                      {t(front.connected ? "remote.healthHealthy" : "remote.healthOffline")}
+                    </span>
+                  </span>
+                </header>
+              </div>
+              <div className="remote-host-actions">
+                {frontRole("machine") === "standby" && (
+                  <button className="ghost-action" type="button" disabled={Boolean(frontBusy) || Boolean(front.door?.switching)}
+                    onClick={() => void makePrimary(front.machine_id!)}>
+                    <Server size={14} />
+                    {t("remote.front.makePrimary")}
+                  </button>
+                )}
+              </div>
+            </article>
+          )}
+          {fleetOnlyMachines(hosts, fleet).filter((machine) => !(front?.configured && machine.id === front.machine_id)).map((machine) => (
             <article key={machine.id} className="remote-host-card">
               <div className="remote-host-icon">
                 <Server size={19} />
@@ -1761,5 +1915,37 @@ function BackupLine({ backup }: { backup: HubBackupView }) {
       {synced ? <CheckCircle2 size={13} /> : <RefreshCw size={13} className="spin" />}
       {t(synced ? "remote.backup.following" : "remote.backup.connecting", { name })}
     </p>
+  );
+}
+
+// hostOf is the host part of an address, for showing.
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host;
+  } catch {
+    return address;
+  }
+}
+
+// canMakePrimary says whether a machine row offers "Make primary": a linked
+// machine that is online, while the server can front one, or the machine the
+// server fronts while it is the standby.
+export function canMakePrimary(front: HubFrontView, host: RemoteHost, online: boolean | undefined): boolean {
+  if (front.configured) {
+    return host.id === front.machine_id && front.door?.active !== "machine";
+  }
+  return front.available && host.kind === "link" && host.link_mode !== "passive" && online !== false;
+}
+
+// FrontBadge is a Hub's role in a front door pair.
+function FrontBadge({ role, switching }: { role: "" | "primary" | "standby"; switching: boolean }) {
+  const { t } = useI18n();
+  if (!role) return null;
+  return (
+    <span className={`status-badge${role === "primary" ? " success" : ""}`}
+      title={t(role === "primary" ? "remote.front.primaryHint" : "remote.front.standbyHint")}>
+      {switching ? <RefreshCw size={13} className="spin" /> : <Server size={13} />}
+      {t(role === "primary" ? "remote.front.primary" : "remote.front.standby")}
+    </span>
   );
 }
