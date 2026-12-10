@@ -177,6 +177,10 @@ func TestMachineAsPrimaryBehindTheServer(t *testing.T) {
 			}
 		}
 	}
+	// Join commands and phone links it hands out name the server's address.
+	if address, err := machine.hubJoinAddress("", nil); err != nil || address.url != pair.public.URL {
+		t.Fatalf("machine's join address = %+v, %v", address, err)
+	}
 	// It has the server's sign-in and mail settings in use.
 	if machine.frontSettingsInUse() == nil || machine.publicConsoleURL() != pair.public.URL {
 		t.Fatalf("machine settings = %+v, console %q", machine.frontSettingsInUse(), machine.publicConsoleURL())

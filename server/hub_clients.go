@@ -133,7 +133,8 @@ func writeHubClientLinkRefusal(w http.ResponseWriter, reason, message string) {
 // shown as a code that fails after scanning.
 func (s *Server) handleHubClientLink(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !s.cfg.Hub.ClientAPI || s.cfg.Hub.Addr == "" {
+	// A front door's primary machine serves phones through the server.
+	if (!s.cfg.Hub.ClientAPI || s.cfg.Hub.Addr == "") && s.frontMember.Load() == nil {
 		writeHubClientLinkRefusal(w, hubClientLinkDisabled, "phones cannot reach this hub yet; set [hub] addr and [hub] client_api = true")
 		return
 	}
