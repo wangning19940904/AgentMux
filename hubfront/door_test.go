@@ -268,6 +268,57 @@ func TestSwitchIsCalledOffWhenTheTargetCannotCatchUp(t *testing.T) {
 	server.write(t)
 }
 
+// A machine that was a hub before carries a higher epoch than the door has
+// used: the switch must go above it, or the machine refuses the lease.
+func TestSwitchGoesAboveAnEpochTheMachineBrings(t *testing.T) {
+	ctx, door, server, machine, _ := setup(t, testConfig(t))
+	machine.set(func(h *fakeHub) { h.epoch = 6 })
+	door.round(ctx)
+	server.write(t)
+	waitFor(t, "the machine's copy", func() bool { return machine.get().applied > 0 })
+	door.round(ctx)
+	if err := door.Switch(ctx, "machine"); err != nil {
+		t.Fatal(err)
+	}
+	if m := machine.get(); m.role != store.HubRolePrimary || m.epoch <= 6 {
+		t.Fatalf("machine after switch = %+v", m)
+	}
+	if served(t, door) != "machine" {
+		t.Fatalf("forwarding %q", served(t, door))
+	}
+}
+
+// A switch whose grant is refused leaves the old primary serving, not nobody.
+func TestRefusedGrantGivesTheLeaseBack(t *testing.T) {
+	ctx, door, server, machine, _ := setup(t, testConfig(t))
+	door.round(ctx)
+	server.write(t)
+	waitFor(t, "the machine's copy", func() bool { return machine.get().applied > 0 })
+	door.round(ctx)
+	// The machine answers lease calls but refuses any grant.
+	refuse := &Backend{Name: "machine", Lease: func(ctx context.Context, request hubha.LeaseRequest) (hubha.LeaseResponse, error) {
+		if request.Active {
+			return hubha.LeaseResponse{}, errors.New("refused")
+		}
+		return machine.lease(ctx, request)
+	}, Serve: http.NotFoundHandler()}
+	door.byName["machine"].Lease = refuse.Lease
+	if err := door.Switch(ctx, "machine"); err == nil {
+		t.Fatal("a refused grant reported success")
+	}
+	if s := server.get(); s.role != store.HubRolePrimary {
+		t.Fatalf("server after a refused switch = %+v", s)
+	}
+	if status := door.Status(); status.Active != "server" || served(t, door) != "server" {
+		t.Fatalf("door after a refused switch: active %q, forwarding %q", status.Active, served(t, door))
+	}
+	server.write(t)
+	door.round(ctx)
+	if s := server.get(); s.role != store.HubRolePrimary {
+		t.Fatalf("server after the next round = %+v", s)
+	}
+}
+
 func TestSwitchRefusesAHubWithoutACopy(t *testing.T) {
 	ctx, door, _, _, copier := setup(t, testConfig(t))
 	copier.set(false)
