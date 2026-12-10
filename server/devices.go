@@ -278,12 +278,23 @@ func (b *deviceBackend) Remove(ctx context.Context, id string) error {
 	if err := b.st.DeleteDevice(ctx, id); err != nil {
 		return err
 	}
-	b.hub.Disconnect(id)
-	b.push.ForgetDevice(id)
+	b.dropRemoved(id)
+	return nil
+}
+
+// dropRemoved drops the connections of devices already unpaired in the
+// store.
+func (b *deviceBackend) dropRemoved(ids ...string) {
+	if len(ids) == 0 {
+		return
+	}
+	for _, id := range ids {
+		b.hub.Disconnect(id)
+		b.push.ForgetDevice(id)
+	}
 	if b.passiveRefresh != nil {
 		b.passiveRefresh()
 	}
-	return nil
 }
 
 // setupLink creates the hub half when there is a store to keep devices in.

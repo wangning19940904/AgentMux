@@ -11,6 +11,7 @@ import { useAsync } from "../../useAsync";
 import { usePolling } from "../../hooks/usePolling";
 import { useI18n } from "../../i18n";
 import { Drawer } from "../../components/ui";
+import { localMachineLabel } from "../../machineLabel";
 
 const FILTERS = ["chat_id", "file_token", "table_id", "agent_id"] as const;
 export function splitEventValues(value: string): string[] {
@@ -41,7 +42,7 @@ export function EventSubscriptionsSection() {
       <label className="subscription-machine-picker">
         <span>{t("remote.currentMachine")}</span>
         <select value={machine} onChange={(event) => setMachine(event.target.value)}>
-          <option value="local">{t("remote.localMachine")}</option>
+          <option value="local">{localMachineLabel(t)}</option>
           {(targets.data ?? []).filter((target) => target.id !== "local").map((target) => (
             <option key={target.id} value={target.id}>{target.name}</option>
           ))}

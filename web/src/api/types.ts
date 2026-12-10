@@ -413,6 +413,36 @@ export interface DiscoveredRemoteHost {
   proxy_command?: boolean;
 }
 
+// Setting up a host from this computer's ~/.ssh/config in hosted mode: the
+// desktop app reaches it with this computer's keys once, installs or checks
+// AgentMux there and pairs it with the hub, which it then dials itself.
+export interface LocalSSHSetupRequest {
+  ssh_alias: string;
+  host_key_fingerprint?: string;
+  join_token: string;
+  name?: string;
+  // replace: move a machine that belongs to another hub to this one.
+  replace?: boolean;
+}
+
+export interface LocalSSHSetupResult {
+  name: string;
+  host_key_fingerprint: string;
+  installed: boolean;
+  version?: string;
+  hub_url: string;
+  device_id?: string;
+  already_joined?: boolean;
+  // confirm_host_key: nothing was done; confirm host_key_fingerprint first.
+  confirm_host_key?: boolean;
+  // other_hub_url: nothing was changed; the machine belongs to this other
+  // hub. Asking again with replace moves it here.
+  other_hub_url?: string;
+  // unreachable: nothing was done; this computer could not reach the
+  // machine's SSH address (host:port), which this is.
+  unreachable?: string;
+}
+
 export interface RemoteSSHConfigSyncResult {
   hosts: RemoteHost[];
   updated: number;
@@ -570,6 +600,15 @@ export interface Account extends AccountIdentity {
   created_at: string;
   updated_at: string;
   last_sign_in_at?: string;
+}
+
+// AccountData counts what an account owns, for the choice to keep it or
+// delete it with the account.
+export interface AccountData {
+  devices: number;
+  pairing_codes: number;
+  network_cards: number;
+  messages: number;
 }
 
 // AuthSession says who the Console is and whether it must sign in first.

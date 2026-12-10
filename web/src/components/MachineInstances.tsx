@@ -1,4 +1,5 @@
 import { useI18n } from "../i18n";
+import { localMachineLabel } from "../machineLabel";
 
 export function MachineInstances({ instances, selected, onSelect, hint }: {
   instances: { key: string; targetID?: string; name?: string; detail?: string }[];
@@ -14,7 +15,7 @@ export function MachineInstances({ instances, selected, onSelect, hint }: {
       {instances.map((item) => <button key={item.key} type="button"
         className="machine-instance-option" aria-pressed={item.key === selected}
         onClick={() => onSelect(item.key)}>
-        {(!item.targetID || item.targetID === "local") ? t("remote.localMachine") : item.name || item.targetID}
+        {(!item.targetID || item.targetID === "local") ? localMachineLabel(t) : item.name || item.targetID}
         {item.detail && <small>{item.detail}</small>}
       </button>)}
     </span>

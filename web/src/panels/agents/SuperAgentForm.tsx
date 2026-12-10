@@ -17,6 +17,7 @@ import { ModelPicker } from "../superAgentModelPicker";
 import type { ModelChoice } from "../superAgentModelPicker";
 import { isReachableOrigin } from "../superAgentSetupModel";
 import { SOURCE_KINDS, isChannelSource, newRouter, newSource, ownsBrain, superAgentProblems, withWorkerRuntimes } from "../superAgentModel";
+import { localMachineLabel } from "../../machineLabel";
 
 // Every agent a person creates is a Super Agent: a router agent of its own reads
 // each request and starts workers for the work. This form is the whole agent:
@@ -51,7 +52,7 @@ function machineName(target: MachineTarget | undefined, id: string, localLabel: 
 // MachineField names the machine an agent lives on, and picks it for a new one.
 function MachineField({ machine, machines, onChange }: { machine: string; machines: MachineTarget[]; onChange?: (machine: string) => void }) {
   const { t } = useI18n();
-  const local = t("remote.localMachine");
+  const local = localMachineLabel(t);
   const current = machines.find((target) => target.id === machine);
   if (!onChange) {
     return (
@@ -333,7 +334,7 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
               <button className="ghost-action" type="button" onClick={() => setPaths([...paths, { host_id: "" }])}><Plus size={14} /> {t("superAgentForm.addDir")}</button>
             </header>
             <div className="super-agent-card">
-              <strong><HardDrive size={14} aria-hidden="true" /> {t("superAgents.thisMachine")}</strong>
+              <strong><HardDrive size={14} aria-hidden="true" /> {localMachineLabel(t)}</strong>
               <div className="field"><span>{t("superAgentForm.defaultDir")}</span>
                 <code>{`super-agents/${draft.id || "<id>"}/tickets/<ticket>/work`}</code>
                 <small>{t("superAgentForm.defaultDirHelp")}</small>
@@ -346,7 +347,7 @@ export function SuperAgentDrawer({ draft, notice, busy, machine = "local", machi
                   <div className="field-grid super-agent-path-grid">
                     <label className="field"><span>{local ? <HardDrive size={13} aria-hidden="true" /> : <Server size={13} aria-hidden="true" />} {t("superAgents.machine")}</span>
                       <select value={path.host_id} onChange={(event) => updatePath(index, { host_id: event.target.value, id: undefined })}>
-                        <option value="">{t("superAgents.thisMachine")}</option>
+                        <option value="">{localMachineLabel(t)}</option>
                         {path.host_id && !hostList.some((host) => host.id === path.host_id) && <option value={path.host_id}>{path.host_id}</option>}
                         {hostList.map((host) => <option key={host.id} value={host.id}>{host.name}</option>)}
                       </select>

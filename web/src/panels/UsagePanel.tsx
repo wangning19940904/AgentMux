@@ -22,6 +22,7 @@ import {
   type FilterDimension, type UsageView,
 } from "./usage/usageQuery";
 import { TREND_DIMENSIONS, buildTrendSeries, timelineFor, type TrendDimension } from "./usage/usageTrend";
+import { localMachineLabel } from "../machineLabel";
 
 // Kept for callers that still import the formatter from this page.
 export { formatTokens as fmt } from "./usage/format";
@@ -128,7 +129,7 @@ export function UsagePanel() {
     }
     return agentLabel(key, agentNames, t);
   }, [agentNames, t]);
-  const labelMachine = useCallback((id: string, name: string) => (id === "local" ? t("remote.localMachine") : name || id), [t]);
+  const labelMachine = useCallback((id: string, name: string) => (id === "local" ? localMachineLabel(t) : name || id), [t]);
   const labelModel = useCallback((model: string) => model.trim() || t("overview.unknownModel"), [t]);
 
   const report = usage.report;

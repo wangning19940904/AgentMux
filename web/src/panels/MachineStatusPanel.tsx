@@ -33,6 +33,7 @@ import {
   type MachineAlert,
   type MachineStatus,
 } from "./machineStatusModel";
+import { localMachineLabel } from "../machineLabel";
 
 const POLL_INTERVAL_MS = 5_000;
 // Matches the server's history capacity so a fresh sampler fills in from the
@@ -176,7 +177,7 @@ export function MachineStatusPanel() {
 
 function MachineCard({ status, t }: { status: MachineStatus; t: Translate }) {
   const { target, metrics, state } = status;
-  const name = target.kind === "local" ? t("machineStatus.localMachine") : target.name;
+  const name = target.kind === "local" ? localMachineLabel(t) : target.name;
   const alertFor = (kind: AlertKind) => status.alerts.find((alert) => alert.kind === kind);
   return (
     <article className={`machine-status-card${status.severity ? ` ${status.severity}` : ""}${state === "offline" ? " offline" : ""}`}>

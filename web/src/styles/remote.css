@@ -114,6 +114,39 @@
   border-radius: var(--radius);
 }
 
+/* Whose ~/.ssh/config the add dialog lists: the hub server's, or this
+   computer's when the desktop app can set a host up from here. */
+.remote-discovery-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 18px 0;
+}
+
+.remote-discovery-source button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.remote-discovery-source button.active {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+
+.remote-local-source-note {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+}
+
 .remote-hub-elsewhere-note {
   color: var(--accent);
   background: var(--accent-soft);
