@@ -2370,3 +2370,349 @@
 .remote-backup-line.warning {
   color: var(--amber);
 }
+
+/* Devices: list / Hub diagram toggle and the diagram itself (HubTopology). */
+.remote-view-toggle {
+  margin-left: 8px;
+}
+
+.remote-host-list[hidden] {
+  display: none;
+}
+
+.hub-topology {
+  display: grid;
+  gap: 18px;
+  padding: 18px;
+}
+
+.hub-topology-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-topology-summary strong {
+  font-size: var(--fs-sm);
+}
+
+.hub-topology-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(170px, 1.1fr) minmax(170px, 1fr) minmax(190px, 1.25fr) minmax(170px, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.hub-topology-column {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hub-topology-column-title {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.hub-topology-empty {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.hub-topology-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.hub-topology-box > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--text-soft);
+}
+
+.hub-topology-box > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hub-topology-box strong {
+  overflow-wrap: anywhere;
+}
+
+.hub-topology-box strong em,
+.hub-topology-node em {
+  margin-left: 6px;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 400;
+}
+
+.hub-topology-box .status-badge {
+  justify-self: start;
+}
+
+.hub-topology-box.primary {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 14%, transparent);
+}
+
+.hub-topology-box.placeholder {
+  border-style: dashed;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  background: transparent;
+}
+
+.hub-topology-box.relay {
+  grid-column: 3 / 6;
+  justify-self: center;
+  max-width: 420px;
+  background: var(--surface-subtle);
+}
+
+.hub-topology-relay-wire.to-primary {
+  grid-column: 3;
+  justify-self: center;
+}
+
+.hub-topology-relay-wire.to-standby {
+  grid-column: 5;
+  justify-self: center;
+}
+
+.hub-topology-box.relay span,
+.hub-topology-facts {
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+}
+
+.hub-topology-error {
+  color: var(--red);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.hub-topology-node {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+
+.hub-topology-node > svg {
+  color: var(--text-soft);
+}
+
+.hub-topology-node > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-topology-node > em {
+  grid-column: 2;
+  margin: 0;
+}
+
+.hub-topology-node > small {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.hub-topology-node.online {
+  border-left: 3px solid var(--green);
+}
+
+.hub-topology-node.offline {
+  border-left: 3px solid var(--amber);
+  opacity: 0.75;
+}
+
+.hub-topology-lane {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hub-topology-lane-note {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+/* One labelled arrow: a line with a head, and a dot running along it. */
+.hub-flow {
+  --flow-color: var(--accent);
+  display: grid;
+  gap: 4px;
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.hub-flow-line {
+  position: relative;
+  display: block;
+  height: 2px;
+  margin-inline: 2px 8px;
+  background: var(--flow-color);
+  border-radius: 1px;
+}
+
+.hub-flow.dashed .hub-flow-line {
+  background: repeating-linear-gradient(90deg, var(--flow-color) 0 6px, transparent 6px 10px);
+}
+
+.hub-flow-line::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -8px;
+  border-block: 5px solid transparent;
+  border-left: 8px solid var(--flow-color);
+  transform: translateY(-50%);
+}
+
+.hub-flow.left .hub-flow-line {
+  margin-inline: 8px 2px;
+}
+
+.hub-flow.left .hub-flow-line::after {
+  right: auto;
+  left: -8px;
+  border-left: 0;
+  border-right: 8px solid var(--flow-color);
+}
+
+.hub-flow-pulse {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  transform: translate(-50%, -50%);
+  animation: hub-flow-right 2.4s linear infinite;
+}
+
+.hub-flow.left .hub-flow-pulse {
+  animation-name: hub-flow-left;
+}
+
+.hub-flow.dashed .hub-flow-pulse {
+  display: none;
+}
+
+/* The relay's wires run down, label beside the line. */
+.hub-flow.down {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 10px;
+}
+
+.hub-flow.down .hub-flow-label {
+  order: 2;
+}
+
+.hub-flow.down .hub-flow-line {
+  width: 2px;
+  height: 34px;
+  margin: 0 0 8px;
+}
+
+.hub-flow.down.dashed .hub-flow-line {
+  background: repeating-linear-gradient(180deg, var(--flow-color) 0 6px, transparent 6px 10px);
+}
+
+.hub-flow.down .hub-flow-line::after {
+  top: auto;
+  right: auto;
+  bottom: -8px;
+  left: 50%;
+  border-inline: 5px solid transparent;
+  border-block: 0;
+  border-top: 8px solid var(--flow-color);
+  transform: translateX(-50%);
+}
+
+.hub-flow.down .hub-flow-pulse {
+  left: 50%;
+  animation-name: hub-flow-down;
+}
+
+@keyframes hub-flow-right {
+  from { left: 0; }
+  to { left: 100%; }
+}
+
+@keyframes hub-flow-left {
+  from { left: 100%; }
+  to { left: 0; }
+}
+
+@keyframes hub-flow-down {
+  from { top: 0; }
+  to { top: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-flow-pulse {
+    display: none;
+  }
+}
+
+.hub-topology-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.hub-topology-note {
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface-subtle);
+}
+
+.hub-topology-note strong {
+  font-size: var(--fs-sm);
+}
+
+.hub-topology-note p {
+  margin: 6px 0 0;
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
+
+/* Narrow panes stack the columns; arrows then point down the page. */
+@media (max-width: 980px) {
+  .hub-topology-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hub-topology-box.relay,
+  .hub-topology-relay-wire.to-primary,
+  .hub-topology-relay-wire.to-standby {
+    grid-column: 1;
+  }
+}
