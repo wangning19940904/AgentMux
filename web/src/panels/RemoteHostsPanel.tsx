@@ -47,7 +47,12 @@ import {
   type RemoteHostSnapshot,
 } from "./remoteHostModel";
 import { confirmAction } from "../components/ConfirmDialog";
-import { isHostedDesktop } from "../api/desktop";
+import {
+  canSetUpFromThisComputer,
+  isHostedDesktop,
+  listLocalSSHHosts,
+  setUpSSHHostFromThisComputer,
+} from "../api/desktop";
 import { isHostedPage } from "../hosted/hostedRoute";
 
 type RemoteForm = {
@@ -125,6 +130,18 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
   // in a browser): SSH discovery reads the hub machine's ~/.ssh/config and
   // the hub connects with that machine's keys, not this computer's.
   const hubElsewhere = isHostedDesktop() || isHostedPage();
+  // The desktop app on a server-hosted hub can also set a host up from this
+  // computer's ~/.ssh/config, with this computer's keys: it installs or
+  // checks AgentMux there once and pairs it, and the host then connects to
+  // the hub by itself.
+  const localSetupAvailable = canSetUpFromThisComputer();
+  const [discoverySource, setDiscoverySource] = useState<"hub" | "local">("hub");
+  const [localHosts, setLocalHosts] = useState<DiscoveredRemoteHost[]>([]);
+  const [localLoading, setLocalLoading] = useState(false);
+  const [localError, setLocalError] = useState("");
+  const [pendingLocalFingerprints, setPendingLocalFingerprints] = useState<Record<string, string>>({});
+  // A pairing code per alias, kept while the person confirms its host key.
+  const localPairings = useRef<Record<string, DevicePairingCode>>({});
   // This machine's part in a backup Hub pair (server/hub_backup.go).
   const [backup, setBackup] = useState<HubBackupView | null>(null);
   const [backupBusy, setBackupBusy] = useState("");
@@ -277,6 +294,75 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
       setDiscoveryError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setDiscoveryLoading(false);
+    }
+  };
+
+  const loadLocalHosts = async () => {
+    setLocalLoading(true);
+    try {
+      setLocalHosts(await listLocalSSHHosts());
+      setLocalError("");
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLocalLoading(false);
+    }
+  };
+
+  const chooseDiscoverySource = (source: "hub" | "local") => {
+    setDiscoverySource(source);
+    setMessage("");
+    setError("");
+    if (source === "local") void loadLocalHosts();
+  };
+
+  // setUpFromHere sets a host in this computer's SSH config up for the hub:
+  // a pairing code from the hub, then this computer reaches the host once,
+  // checks it can reach the hub, installs or checks AgentMux and pairs it.
+  const setUpFromHere = async (host: DiscoveredRemoteHost, fingerprint?: string) => {
+    const alias = host.ssh_alias;
+    setImportingName(`local:${alias}`);
+    setMessage("");
+    setError("");
+    let finished = true;
+    try {
+      let pairing = localPairings.current[alias];
+      if (!pairing || Date.parse(pairing.expires_at) - Date.now() < 60_000) {
+        pairing = await api.createDevicePairingCode(host.name);
+        localPairings.current[alias] = pairing;
+      }
+      const result = await setUpSSHHostFromThisComputer({
+        ssh_alias: alias,
+        host_key_fingerprint: fingerprint,
+        join_token: pairing.join_token,
+        name: host.name,
+      });
+      if (result.confirm_host_key) {
+        finished = false;
+        setPendingLocalFingerprints((current) => ({ ...current, [alias]: result.host_key_fingerprint }));
+        return;
+      }
+      setPendingLocalFingerprints((current) => {
+        const next = { ...current };
+        delete next[alias];
+        return next;
+      });
+      const name = result.name || host.name;
+      setMessage(result.already_joined
+        ? t("remote.setUpAlreadyJoined", { name })
+        : result.installed
+          ? t("remote.setUpInstalled", { name })
+          : t("remote.setUpJoined", { name }));
+      const next = await load();
+      if (next) notifyRemoteHostsChanged(next);
+    } catch (cause) {
+      setError(t("remote.importFailed", {
+        name: host.name,
+        error: cause instanceof Error ? cause.message : String(cause),
+      }));
+    } finally {
+      if (finished) delete localPairings.current[alias];
+      setImportingName("");
     }
   };
 
@@ -590,6 +676,8 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
     setReplacementHost(existing);
     setImportAddr(existing?.remote_addr ?? "");
     setPendingImportFingerprints({});
+    setPendingLocalFingerprints({});
+    setDiscoverySource("hub");
     setMessage("");
     setError("");
     setHostDialogOpen(true);
@@ -601,6 +689,11 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
     handledAddRequest.current = addRequest;
     openImportDialog();
   }, [addRequest]);
+
+  // Only adding a new machine can come from this computer; changing an SSH
+  // route stays on the hub.
+  const offerLocalSource = hubElsewhere && localSetupAvailable && !replacementHost;
+  const showingLocal = offerLocalSource && discoverySource === "local";
 
   const updateCandidates = remoteUpdateCandidates(hosts, snapshots, localVersion);
   const editedHost = hosts.find((host) => host.id === form?.id);
@@ -721,10 +814,11 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
             </div>
             <div className="remote-discovery-summary">
               {!form && <>
-                <span className="pill">{discoveredHosts.length}</span>
-                <button className="ghost-action" type="button" disabled={discoveryLoading || Boolean(importingName)}
-                  onClick={() => void loadDiscovered()}>
-                  <RefreshCw size={14} className={discoveryLoading ? "spin" : ""} />
+                <span className="pill">{showingLocal ? localHosts.length : discoveredHosts.length}</span>
+                <button className="ghost-action" type="button"
+                  disabled={(showingLocal ? localLoading : discoveryLoading) || Boolean(importingName)}
+                  onClick={() => void (showingLocal ? loadLocalHosts() : loadDiscovered())}>
+                  <RefreshCw size={14} className={(showingLocal ? localLoading : discoveryLoading) ? "spin" : ""} />
                   {t("common.refresh")}
                 </button>
               </>}
@@ -847,6 +941,36 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
             </>
           ) : (
             <>
+            {offerLocalSource && (
+              <SlidingSelection className="segmented remote-discovery-source" selected={discoverySource}
+                role="radiogroup" aria-label={t("remote.sourceLabel")}>
+                <button type="button" role="radio" className={discoverySource === "hub" ? "active" : ""}
+                  aria-checked={discoverySource === "hub"} disabled={Boolean(importingName)}
+                  onClick={() => chooseDiscoverySource("hub")}>
+                  <Server size={14} />
+                  {t("remote.sourceHub", { name: hubMachineName })}
+                </button>
+                <button type="button" role="radio" className={discoverySource === "local" ? "active" : ""}
+                  aria-checked={discoverySource === "local"} disabled={Boolean(importingName)}
+                  onClick={() => chooseDiscoverySource("local")}>
+                  <Laptop size={14} />
+                  {t("remote.sourceLocal")}
+                </button>
+              </SlidingSelection>
+            )}
+            {showingLocal ? (
+              <LocalSetupList
+                hosts={localHosts}
+                loading={localLoading}
+                loadError={localError}
+                message={message}
+                error={error}
+                busy={importingName}
+                pendingFingerprints={pendingLocalFingerprints}
+                onSetUp={(host, fingerprint) => void setUpFromHere(host, fingerprint)}
+              />
+            ) : (
+            <>
             <div className="surface-body remote-host-form">
               <label className="field">
                 <span>{t("remote.remoteAddr")}</span>
@@ -872,7 +996,7 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                 <Server size={17} />
                 <div>
                   <strong>{t("remote.sshConfigOnHub", { name: hubMachineName })}</strong>
-                  <span>{t("remote.sshConfigOnHubHint")}</span>
+                  <span>{t(offerLocalSource ? "remote.sshConfigOnHubLocalHint" : "remote.sshConfigOnHubHint")}</span>
                   <button className="ghost-action" type="button" disabled={Boolean(importingName)}
                     onClick={() => { closeHostDialog(); setPairingOpen(true); }}>
                     <Link2 size={14} />
@@ -971,6 +1095,8 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                 );
               })}
             </div>
+            </>
+            )}
             </>
           )}
         </section>
@@ -1385,6 +1511,104 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
         <PhoneDevices watching={phoneOpen} />
       </section>
     </div>
+  );
+}
+
+// LocalSetupList lists the hosts in this computer's ~/.ssh/config, which the
+// desktop app sets up for a hub on a server: once, from here, ending in a
+// pairing after which the host connects to the hub by itself.
+function LocalSetupList({
+  hosts, loading, loadError, message, error, busy, pendingFingerprints, onSetUp,
+}: {
+  hosts: DiscoveredRemoteHost[];
+  loading: boolean;
+  loadError: string;
+  message: string;
+  error: string;
+  busy: string;
+  pendingFingerprints: Record<string, string>;
+  onSetUp: (host: DiscoveredRemoteHost, fingerprint?: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <div className="remote-proxy-note remote-local-source-note" role="note">
+        <Laptop size={17} />
+        <div>
+          <strong>{t("remote.localSource")}</strong>
+          <span>{t("remote.localSourceHint")}</span>
+        </div>
+      </div>
+      {(message || error) && (
+        <div className={`remote-feedback ${error ? "error" : "success"}`} role={error ? "alert" : "status"}>
+          {error || message}
+        </div>
+      )}
+      <div className="remote-host-list remote-discovered-list remote-local-list">
+        {loading && <div className="empty-state">{t("common.loading")}</div>}
+        {!loading && loadError && (
+          <div className="remote-discovery-error">
+            <ShieldAlert size={17} />
+            <span>{t("remote.discoveryError")}: {loadError}</span>
+          </div>
+        )}
+        {!loading && !loadError && hosts.length === 0 && (
+          <div className="empty-state remote-discovery-empty">
+            <KeyRound size={25} />
+            <strong>{t("remote.noneDiscovered")}</strong>
+            <span>{t("remote.noneDiscoveredHereHint")}</span>
+          </div>
+        )}
+        {!loading && !loadError && hosts.map((host) => {
+          const settingUp = busy === `local:${host.ssh_alias}`;
+          const fingerprint = pendingFingerprints[host.ssh_alias];
+          return (
+            <article key={host.ssh_alias} className="remote-host-card remote-discovered-card remote-local-card">
+              <div className="remote-host-icon">
+                <Laptop size={19} />
+              </div>
+              <div className="remote-host-main">
+                <header>
+                  <div>
+                    <strong>{host.name}</strong>
+                    <span>{host.user}@{host.host}:{host.port}</span>
+                  </div>
+                  <span className="status-badge neutral">
+                    <Laptop size={13} />
+                    {t("remote.viaThisComputer")}
+                  </span>
+                </header>
+                <div className="remote-host-facts">
+                  <span><KeyRound size={13} />{host.key_path || t("remote.agentOrDefaultKey")}</span>
+                  <span>{host.source}</span>
+                  {host.proxy_jump && <span>ProxyJump: {host.proxy_jump}</span>}
+                  {host.proxy_command && <span>ProxyCommand</span>}
+                </div>
+                {fingerprint && (
+                  <div className="host-key-confirmation">
+                    <Fingerprint size={18} />
+                    <div>
+                      <strong>{t("remote.confirmFingerprint")}</strong>
+                      <code>{fingerprint}</code>
+                      <span>{t("remote.confirmFingerprintHint")}</span>
+                    </div>
+                    <button className="action" type="button" disabled={Boolean(busy)} onClick={() => onSetUp(host, fingerprint)}>
+                      {t("remote.trustAndSetUp")}
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="remote-host-actions">
+                <button className="action" type="button" disabled={Boolean(busy)} onClick={() => onSetUp(host)}>
+                  <Link2 size={14} />
+                  {settingUp ? t("remote.settingUp") : t("remote.setUpHere")}
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </>
   );
 }
 

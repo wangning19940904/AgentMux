@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeRemoteID, api, notifyRemoteHostsChanged, RemoteConnectionError, setActiveMachineScope, type RemoteHost } from "../api";
+import { canSetUpFromThisComputer, isHostedDesktop, listLocalSSHHosts, setUpSSHHostFromThisComputer } from "../api/desktop";
 import { I18nProvider } from "../i18n";
 import { RemoteHostsPanel } from "./RemoteHostsPanel";
 
@@ -35,6 +36,13 @@ vi.mock("../api", () => ({
   setActiveMachineScope: vi.fn(),
   notifyRemoteHostsChanged: vi.fn(),
   RemoteConnectionError: class extends Error {},
+}));
+
+vi.mock("../api/desktop", () => ({
+  isHostedDesktop: vi.fn(),
+  canSetUpFromThisComputer: vi.fn(),
+  listLocalSSHHosts: vi.fn(),
+  setUpSSHHostFromThisComputer: vi.fn(),
 }));
 
 const hosts: RemoteHost[] = ["ecs_cn", "lemon_claw"].map((name) => ({
@@ -169,6 +177,101 @@ describe("SSH discovery when the hub runs on another machine", () => {
     await click(button(container, "连接远程服务器"));
     expect(container.querySelector(".remote-hub-elsewhere-note")).toBeNull();
     expect(container.textContent).toContain("请在 ~/.ssh/config 中添加");
+  });
+});
+
+describe("setting a host up from this computer when the hub runs on a server", () => {
+  const intranet = {
+    name: "build-box", ssh_alias: "build-box", host: "10.8.0.12", port: 22,
+    user: "ops", source: "~/.ssh/config", proxy_jump: "bastion",
+  };
+  const pairing = {
+    code: "ABCD-1234", expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    hub_url: "https://hub.example", join_token: "amxj_token", command: "amux join amxj_token",
+  };
+
+  async function openOnThisComputer() {
+    vi.mocked(isHostedDesktop).mockReturnValue(true);
+    vi.mocked(canSetUpFromThisComputer).mockReturnValue(true);
+    vi.mocked(api.hubReplication).mockResolvedValue({ enabled: false, name: "cloud-hub" } as Awaited<ReturnType<typeof api.hubReplication>>);
+    vi.mocked(api.discoveredRemoteHosts).mockResolvedValue([]);
+    vi.mocked(listLocalSSHHosts).mockResolvedValue([intranet]);
+    vi.mocked(api.createDevicePairingCode).mockResolvedValue(pairing);
+    await act(async () => { root.render(<I18nProvider language="zh"><RemoteHostsPanel key="hosted-desktop" /></I18nProvider>); });
+    await click(button(container, "连接远程服务器"));
+    const source = container.querySelector<HTMLElement>('[role="radiogroup"]')!;
+    // Both sources are named: the hub server's config and this computer's.
+    expect(source.textContent).toContain("Hub 服务器 · cloud-hub");
+    expect(source.textContent).toContain("这台电脑");
+    expect(container.querySelector(".remote-hub-elsewhere-note")?.textContent).toContain("请在上方选择“这台电脑”");
+    expect(listLocalSSHHosts).not.toHaveBeenCalled();
+    await click(button(source, "这台电脑"));
+    expect(listLocalSSHHosts).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("这台电脑 ~/.ssh/config 中的主机");
+    expect(container.textContent).toContain("不会中转它的流量");
+    return container.querySelector<HTMLElement>(".remote-local-card")!;
+  }
+
+  it("pairs the host after the person confirms its host key, with one pairing code", async () => {
+    const row = await openOnThisComputer();
+    expect(row.textContent).toContain("ops@10.8.0.12:22");
+    expect(row.textContent).toContain("ProxyJump: bastion");
+    vi.mocked(setUpSSHHostFromThisComputer).mockResolvedValueOnce({
+      name: "build-box", host_key_fingerprint: "SHA256:build-key", installed: false, hub_url: "", confirm_host_key: true,
+    });
+    await click(button(row, "设置并配对"));
+    expect(api.createDevicePairingCode).toHaveBeenCalledWith("build-box");
+    expect(setUpSSHHostFromThisComputer).toHaveBeenLastCalledWith({
+      ssh_alias: "build-box", host_key_fingerprint: undefined, join_token: "amxj_token", name: "build-box",
+    });
+    expect(row.textContent).toContain("SHA256:build-key");
+
+    vi.mocked(setUpSSHHostFromThisComputer).mockResolvedValueOnce({
+      name: "build-box", host_key_fingerprint: "SHA256:build-key", installed: true,
+      hub_url: "https://hub.example", device_id: "dev-7",
+    });
+    const listsBefore = vi.mocked(api.remoteHosts).mock.calls.length;
+    await click(button(row, "信任并设置"));
+    expect(setUpSSHHostFromThisComputer).toHaveBeenLastCalledWith({
+      ssh_alias: "build-box", host_key_fingerprint: "SHA256:build-key", join_token: "amxj_token", name: "build-box",
+    });
+    // The code from the first try is reused for the confirmed one.
+    expect(api.createDevicePairingCode).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("已在 build-box 上安装 AgentMux 并与 Hub 配对");
+    expect(row.textContent).not.toContain("SHA256:build-key");
+    // The hub's own SSH import is not involved.
+    expect(api.importRemoteHost).not.toHaveBeenCalled();
+    // The machine list is read again to show the newly paired machine.
+    expect(api.remoteHosts).toHaveBeenCalledTimes(listsBefore + 1);
+  });
+
+  it("says clearly when the host cannot reach the hub", async () => {
+    const row = await openOnThisComputer();
+    vi.mocked(setUpSSHHostFromThisComputer).mockRejectedValueOnce(
+      "build-box cannot reach the hub at hub.example:443 (dial tcp: i/o timeout)",
+    );
+    await click(button(row, "设置并配对"));
+    const alert = container.querySelector<HTMLElement>('[role="alert"]')!;
+    expect(alert.textContent).toContain("build-box：build-box cannot reach the hub at hub.example:443");
+    expect(container.textContent).not.toContain("已与 Hub 配对");
+    // A new attempt asks the hub for a fresh code.
+    vi.mocked(setUpSSHHostFromThisComputer).mockResolvedValueOnce({
+      name: "build-box", host_key_fingerprint: "SHA256:build-key", installed: false,
+      hub_url: "https://hub.example", already_joined: true,
+    });
+    await click(button(row, "设置并配对"));
+    expect(api.createDevicePairingCode).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain("build-box 已经属于这个 Hub");
+  });
+
+  it("is not offered outside the desktop app", async () => {
+    document.documentElement.dataset.hosted = "true";
+    vi.mocked(api.discoveredRemoteHosts).mockResolvedValue([]);
+    await act(async () => { root.render(<I18nProvider language="zh"><RemoteHostsPanel key="hosted-page" /></I18nProvider>); });
+    await click(button(container, "连接远程服务器"));
+    expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(container.querySelector(".remote-hub-elsewhere-note")?.textContent).toContain("改用“配对一台机器”");
+    delete document.documentElement.dataset.hosted;
   });
 });
 
