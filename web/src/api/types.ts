@@ -3063,6 +3063,44 @@ export interface HubControllerStatus {
   follower?: { running: boolean; applied_seq: number; primary_head: number; last_sync?: string; last_error?: string };
 }
 
+// The hub front door (GET /api/v1/hub/front, server/hub_front.go): this
+// server stays the address everyone uses and passes the traffic on to the
+// primary, one of its machines or itself. Backends are "server" and
+// "machine".
+export interface HubFrontBackend {
+  name: "server" | "machine";
+  ok: boolean;
+  last_success?: string;
+  last_error?: string;
+  lease?: { role: "none" | "primary" | "standby" | "fenced"; epoch: number; applied_seq: number; head_seq: number; ready: boolean };
+  caught_up: boolean;
+}
+
+export interface HubFrontDoor {
+  epoch: number;
+  active: "" | "server" | "machine";
+  preferred: "" | "server" | "machine";
+  granted_at?: string;
+  failovers?: string[];
+  forwarding: "" | "server" | "machine";
+  switching?: "server" | "machine";
+  return_paused?: boolean;
+  last_switch_error?: string;
+  backends: HubFrontBackend[];
+}
+
+export interface HubFrontView {
+  available: boolean;
+  reason?: string;
+  configured: boolean;
+  machine_id?: string;
+  machine_name?: string;
+  connected: boolean;
+  public_url?: string;
+  door?: HubFrontDoor;
+  since?: string;
+}
+
 export interface HubReplicationInfo {
   enabled: boolean;
   // Whether this machine serves as a hub, and its name.

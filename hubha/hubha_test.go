@@ -227,3 +227,155 @@ func TestTrackerWaitsOnlyForActiveStandbys(t *testing.T) {
 		t.Fatal("waited past the timeout")
 	}
 }
+
+// A planned switch: the primary is fenced but keeps serving its log, the
+// standby copies the last change, and only then takes the lease.
+func TestFencedPrimaryServesItsLastChangesForAPlannedSwitch(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	primary, standby := openStore(t), openStore(t)
+	certDir := t.TempDir()
+	cert, fingerprint, err := link.LoadOrCreateCertificate(certDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	primaryCtl := &Controller{Store: primary, Secret: "secret"}
+	if err := primaryCtl.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hub := link.NewHub(primary, nil)
+	hub.SetUplink(NewFeedHandler(primary, func() (Identity, error) { return Identity{}, nil }, NewTracker(), nil))
+	mux := http.NewServeMux()
+	hub.Register(mux)
+	server := httptest.NewUnstartedServer(mux)
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	server.StartTLS()
+	defer server.Close()
+	defer hub.Close()
+	code, err := primary.CreateDevicePairingCode(ctx, "standby")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := link.Pair(ctx, link.JoinToken{HubURL: server.URL, Code: code.Code, Fingerprint: fingerprint}, core.DeviceInfo{Name: "standby"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := primary.SetDeviceHubRole(ctx, state.DeviceID, "standby"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := primaryCtl.Lease(ctx, LeaseRequest{Epoch: 1, Active: true, TTLms: 60000}); err != nil {
+		t.Fatal(err)
+	}
+	client := &link.Client{State: state, Info: core.DeviceInfo{Name: "standby"}, Handler: http.NotFoundHandler()}
+	go func() { _ = client.Run(ctx) }()
+	standbyCtl := &Controller{Store: standby, Secret: "secret", Follower: &Follower{Sink: standby, Uplink: client.Uplink}}
+	if err := standbyCtl.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := standbyCtl.Lease(ctx, LeaseRequest{Epoch: 1}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the snapshot", func() bool {
+		device, _ := standby.GetDevice(ctx, state.DeviceID)
+		return device != nil
+	})
+
+	// The last write before the switch, then the fence.
+	if err := primary.RenameDevice(ctx, state.DeviceID, "written just before the switch"); err != nil {
+		t.Fatal(err)
+	}
+	fenced, err := primaryCtl.Lease(ctx, LeaseRequest{Epoch: 1, Fence: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fenced.Role != store.HubRoleFenced || fenced.HeadSeq == 0 {
+		t.Fatalf("fenced = %+v", fenced)
+	}
+	if primaryCtl.Accepting() == nil {
+		t.Fatal("a fenced primary accepts devices")
+	}
+	if _, err := primary.CreateDevicePairingCode(ctx, "late"); err == nil {
+		t.Fatal("a fenced primary wrote hub data")
+	}
+	// A fence for another epoch, or to a hub that is not the primary, does nothing.
+	if response, err := standbyCtl.Lease(ctx, LeaseRequest{Epoch: 1, Fence: true}); err != nil || response.Role != store.HubRoleStandby {
+		t.Fatalf("fence of the standby = %+v, %v", response, err)
+	}
+	eventually(t, "the standby to copy the last change", func() bool {
+		response, err := standbyCtl.Lease(ctx, LeaseRequest{Epoch: 1})
+		return err == nil && response.AppliedSeq >= fenced.HeadSeq
+	})
+	device, _ := standby.GetDevice(ctx, state.DeviceID)
+	if device == nil || device.Name != "written just before the switch" {
+		t.Fatalf("standby device = %+v", device)
+	}
+	if response, err := standbyCtl.Lease(ctx, LeaseRequest{Epoch: 2, Active: true, TTLms: 60000}); err != nil || response.Role != store.HubRolePrimary {
+		t.Fatalf("promote = %+v, %v", response, err)
+	}
+	// The old primary keeps its copy: the new one has all of it.
+	if response, err := primaryCtl.Lease(ctx, LeaseRequest{Epoch: 2, CopiedThrough: fenced.HeadSeq}); err != nil ||
+		response.Role != store.HubRoleStandby || response.AppliedSeq != fenced.HeadSeq || !response.Ready {
+		t.Fatalf("old primary after a planned release = %+v, %v", response, err)
+	}
+	// The new primary's log continues after it.
+	if err := standby.RenameDevice(ctx, state.DeviceID, "after the switch"); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := standby.HubChangesAfter(ctx, fenced.HeadSeq, 10)
+	if err != nil || len(changes) == 0 || changes[0].Seq <= fenced.HeadSeq {
+		t.Fatalf("new primary's log after %d = %+v, %v", fenced.HeadSeq, changes, err)
+	}
+}
+
+// A release naming another position than this hub's last change drops the
+// copy, as after a failover.
+func TestReleaseWithAnotherPositionReloads(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st := openStore(t)
+	if _, err := st.CreateDevicePairingCode(ctx, "before"); err != nil {
+		t.Fatal(err)
+	}
+	ctl := &Controller{Store: st, Secret: "secret"}
+	if err := ctl.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctl.Lease(ctx, LeaseRequest{Epoch: 1, Active: true, TTLms: 60000}); err != nil {
+		t.Fatal(err)
+	}
+	fenced, err := ctl.Lease(ctx, LeaseRequest{Epoch: 1, Fence: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := ctl.Lease(ctx, LeaseRequest{Epoch: 2, CopiedThrough: fenced.HeadSeq + 5})
+	if err != nil || response.Role != store.HubRoleStandby || response.AppliedSeq != 0 || response.Ready {
+		t.Fatalf("release at another position = %+v, %v", response, err)
+	}
+}
+
+// A fenced primary whose switch is called off is granted the lease again.
+func TestFencedPrimaryCanBeGrantedAgain(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st := openStore(t)
+	// A hub holding some hub data may be made the primary.
+	if _, err := st.CreateDevicePairingCode(ctx, "before"); err != nil {
+		t.Fatal(err)
+	}
+	ctl := &Controller{Store: st, Secret: "secret"}
+	if err := ctl.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctl.Lease(ctx, LeaseRequest{Epoch: 1, Active: true, TTLms: 60000}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctl.Lease(ctx, LeaseRequest{Epoch: 1, Fence: true}); err != nil {
+		t.Fatal(err)
+	}
+	if response, err := ctl.Lease(ctx, LeaseRequest{Epoch: 1, Active: true, TTLms: 60000}); err != nil || response.Role != store.HubRolePrimary {
+		t.Fatalf("grant after fence = %+v, %v", response, err)
+	}
+	if _, err := st.CreateDevicePairingCode(ctx, "after"); err != nil {
+		t.Fatal(err)
+	}
+}

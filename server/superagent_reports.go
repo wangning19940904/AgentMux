@@ -22,7 +22,7 @@ func (s *Server) consoleURL() string {
 	if s.cfg == nil {
 		return ""
 	}
-	if configured := strings.TrimSpace(s.cfg.Server.ConsoleURL); configured != "" {
+	if configured := strings.TrimSpace(s.publicConsoleURL()); configured != "" {
 		return configured
 	}
 	return loopbackURL(s.cfg.Server.Addr)

@@ -64,7 +64,7 @@ const (
 	// set; accountOpAccountData counts what it owns (account_delete.go).
 	accountOpDelete      = "delete"
 	accountOpAccountData = "account-data"
-	accountOpImport        = "import"
+	accountOpImport      = "import"
 	// accountOpCheckSession resolves a session token to its account, for a
 	// machine that holds no copy of the sessions (a node's device sign-in).
 	accountOpCheckSession = "check-session"
@@ -343,10 +343,7 @@ func (s *Server) runDeviceAccountOp(ctx context.Context, op accountOp) (accountO
 // forwardAccountOp sends an operation to the primary and waits until this
 // hub's copy has what it changed.
 func (s *Server) forwardAccountOp(ctx context.Context, op accountOp) (accountOpResult, error) {
-	var client *http.Client
-	if s.node != nil {
-		client = s.node.uplink()
-	}
+	client := s.primaryUplink()
 	if client == nil {
 		return accountOpResult{}, accountFailure(http.StatusServiceUnavailable, accountCodeNoAuthority,
 			"accounts are kept by the primary hub, and this hub has no link to it right now")

@@ -317,8 +317,9 @@ func (s *Server) setupLink() {
 			s.mail.Wake()
 		}
 	})
-	s.linkHub.SetUplink(s.setupHubStandby(s.mailUplink(linkpkg.NewReportHandler(reports, s.log))))
-	s.devices = &deviceBackend{st: s.st, hub: s.linkHub, push: s.push, self: s.ownDeviceIDs, hubRoles: s.deviceHubLabels,
+	s.hubUplink = s.setupHubStandby(s.mailUplink(linkpkg.NewReportHandler(reports, s.log)))
+	s.linkHub.SetUplink(s.hubUplink)
+	s.devices = &deviceBackend{st: s.st, hub: s.linkHub, push: s.push, self: s.unlistedDeviceIDs, hubRoles: s.deviceHubLabels,
 		following: func() bool { return s.node.uplink() != nil }, viaHub: s.dialViaHub, presence: s.hubPresence, hubListed: s.hubListedMachines,
 		startingUplink: func() uplinkWaiter {
 			// A nil client must not become a non-nil interface.
@@ -347,6 +348,7 @@ func (s *Server) registerDeviceRoutes() {
 	s.registerPhoneRoutes()
 	s.registerPassiveLinkRoutes()
 	s.registerHubStandbyRoutes()
+	s.registerHubFrontRoutes()
 	s.registerHubBackupRoutes()
 	if s.linkHub != nil {
 		// Devices that can reach the management port may pair through it. The
@@ -384,7 +386,7 @@ func (s *Server) visibleDevices(ctx context.Context, principal *core.Principal) 
 		return devices, err
 	}
 	// This hub's own records are this machine, not paired ones.
-	if self := s.ownDeviceIDs(); len(self) > 0 {
+	if self := s.unlistedDeviceIDs(); len(self) > 0 {
 		devices = slices.DeleteFunc(devices, func(device core.Device) bool { return self[device.ID] })
 	}
 	accounts, err := s.st.ListAccounts(ctx)
@@ -791,7 +793,8 @@ func (s *Server) startHubListener(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("hub.addr: %w", err)
 	}
-	server := &http.Server{Handler: s.hubListenerHandler(), ReadHeaderTimeout: 15 * time.Second}
+	s.hubLocal = s.hubListenerHandler()
+	server := &http.Server{Handler: s.frontWrap(s.hubLocal), ReadHeaderTimeout: 15 * time.Second}
 	secure := s.cfg.Hub.TLS != config.HubTLSOff
 	if secure {
 		if _, _, err := s.hubCertificate(); err != nil {

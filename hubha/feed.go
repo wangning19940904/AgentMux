@@ -81,6 +81,12 @@ func ProbePrimary(ctx context.Context, client *http.Client) (PrimaryState, error
 }
 
 // NewFeedHandler serves the feed to devices the hub marked as its standby.
+// servesLog says whether a hub in role answers its standbys: a primary, or a
+// primary fenced for a switch.
+func servesLog(role store.HubRole) bool {
+	return role == store.HubRolePrimary || role == store.HubRoleFenced
+}
+
 func NewFeedHandler(source Source, identity func() (Identity, error), tracker *Tracker, log *slog.Logger) http.Handler {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -107,7 +113,10 @@ func NewFeedHandler(source Source, identity func() (Identity, error), tracker *T
 			writeError(w, http.StatusServiceUnavailable, "the hub could not read its replication state")
 			return "", false
 		}
-		if state.Role != store.HubRolePrimary {
+		// A fenced primary still serves its log: during a planned switch the
+		// hub taking over copies the last changes from it (Controller.fence),
+		// and nothing is added to that log once it is fenced.
+		if !servesLog(state.Role) {
 			writeError(w, http.StatusServiceUnavailable, "this hub is not the primary ("+string(state.Role)+")")
 			return "", false
 		}
@@ -134,7 +143,7 @@ func NewFeedHandler(source Source, identity func() (Identity, error), tracker *T
 				writeError(w, http.StatusServiceUnavailable, "the hub could not read its replication state")
 				return
 			}
-			if state.Role != store.HubRolePrimary {
+			if !servesLog(state.Role) {
 				writeError(w, http.StatusServiceUnavailable, "this hub is no longer the primary")
 				return
 			}

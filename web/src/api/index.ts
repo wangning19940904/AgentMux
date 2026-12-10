@@ -23,6 +23,7 @@ import type {
   HubClientLink,
   HubBackupView,
   HubReplicationInfo,
+  HubFrontView,
   FeishuAddBotResult,
   FeishuChatList,
   FeishuScopeStatus,
@@ -457,6 +458,10 @@ export const api = {
   hubBackup: () => getLocal<HubBackupView>("/api/v1/hub/backup"),
   startHubBackup: (hostID: string) => postChecked<HubBackupView>("/api/v1/hub/backup", { host_id: hostID }, { local: true }),
   stopHubBackup: () => delChecked<{ ok: boolean; warning?: string }>("/api/v1/hub/backup"),
+  // A machine as the primary hub behind this server (hub_front.go).
+  hubFront: () => getLocal<HubFrontView>("/api/v1/hub/front"),
+  setHubPrimary: (deviceID: string) => postChecked<HubFrontView>("/api/v1/hub/front/primary", { device_id: deviceID }, { local: true }),
+  stopHubFront: () => delChecked<{ front: HubFrontView; warning?: string }>("/api/v1/hub/front"),
   hubClientLink: () => getChecked<HubClientLink>("/api/v1/hub/client-link", { local: true }),
   fleet: () => getLocal<FleetView>("/api/v1/fleet"),
   keepAwakeStatus: () => get<KeepAwakeStatus>("/api/v1/system/keep-awake"),

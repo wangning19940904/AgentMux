@@ -191,6 +191,11 @@ func (h *Hub) Handler() http.Handler {
 	return mux
 }
 
+// ConnectHandler upgrades a device's connection wherever the caller mounts
+// it. The hub front door (hubfront) takes a primary machine's connection at a
+// path of its own with a Hub of its own.
+func (h *Hub) ConnectHandler() http.Handler { return http.HandlerFunc(h.handleConnect) }
+
 // Register adds the node endpoints to an existing mux.
 func (h *Hub) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+PairPath, h.handlePair)

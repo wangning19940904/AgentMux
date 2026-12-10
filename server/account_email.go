@@ -140,15 +140,16 @@ func (s *Server) handleOwnAccount(w http.ResponseWriter, r *http.Request) {
 }
 
 // mailEnabled reports whether this AgentMux can send email.
-func (s *Server) mailEnabled() bool { return s.mailer != nil }
+func (s *Server) mailEnabled() bool { return s.mailSender() != nil }
 
 // sendAccountMail sends one message, logging rather than returning a failure
 // where the caller must not tell whether an address exists.
 func (s *Server) sendAccountMail(ctx context.Context, message mailer.Message) error {
-	if s.mailer == nil {
+	sender := s.mailSender()
+	if sender == nil {
 		return mailer.ErrNotConfigured
 	}
-	err := s.mailer.Send(ctx, message)
+	err := sender.Send(ctx, message)
 	if err != nil && s.log != nil {
 		s.log.Warn("account email not sent", "to", message.To, "subject", message.Subject, "err", err)
 	}

@@ -161,18 +161,20 @@ func (s *Server) startHubStandby(ctx context.Context) error {
 	// Accounts this hub kept for its primary go over once it can reach the
 	// authority, or are taken here if this hub became the primary first.
 	go s.runAccountHandover(ctx)
-	ha := s.ha()
-	if ha == nil {
-		return nil
-	}
-	if err := s.startHA(ha); err != nil {
-		return fmt.Errorf("standby hub: %w", err)
-	}
-	if ha.controller.Mode == hubha.ModeRelay {
-		if state, err := s.st.HubReplication(ctx); err == nil && state.Role == store.HubRoleStandby {
-			s.ensureHubPeerLink()
+	if ha := s.ha(); ha != nil {
+		if err := s.startHA(ha); err != nil {
+			return fmt.Errorf("standby hub: %w", err)
+		}
+		if ha.controller.Mode == hubha.ModeRelay {
+			if state, err := s.st.HubReplication(ctx); err == nil && state.Role == store.HubRoleStandby {
+				s.ensureHubPeerLink()
+			}
 		}
 	}
+	// A front door pair kept from before a restart (hub_front.go) installs
+	// and starts its own controller, so it comes after the one above.
+	s.resumeFront()
+	s.resumeFrontMember()
 	return nil
 }
 

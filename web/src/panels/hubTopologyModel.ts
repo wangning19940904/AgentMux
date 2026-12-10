@@ -1,4 +1,4 @@
-import type { FleetView, HubBackupView, HubReplicationInfo, RemoteHost } from "../api";
+import type { FleetView, HubBackupView, HubFrontBackend, HubFrontView, HubReplicationInfo, RemoteHost } from "../api";
 import { fleetOnlyMachines, linkPresence } from "./remoteHostModel";
 
 // How the hubs this machine knows about are arranged:
@@ -8,7 +8,10 @@ import { fleetOnlyMachines, linkPresence } from "./remoteHostModel";
 // - "pair": a backup Hub pair set up from the Devices page: an SSH server
 //   leads, this computer follows (server/hub_backup.go).
 // - "node": this machine is not a hub; it reports to one.
-export type HubTopologyMode = "single" | "relay" | "pair" | "node";
+// - "front": the server stays the address everyone uses and passes the
+//   traffic on to the primary, one of its machines or itself
+//   (server/hub_front.go).
+export type HubTopologyMode = "single" | "relay" | "pair" | "node" | "front";
 
 // The state of one hub in the picture:
 // - "ok": serving (primary) or caught up (standby);
@@ -20,6 +23,7 @@ export type HubTopologyMode = "single" | "relay" | "pair" | "node";
 export type HubState = "ok" | "syncing" | "fenced" | "isolated" | "offline" | "unknown";
 
 export interface HubTopologyHub {
+  // A machine's device id, or "server" for the front door server's own hub.
   id: string;
   name: string;
   // This machine.
@@ -43,6 +47,8 @@ export interface HubTopologyNode {
 
 export interface HubTopology {
   mode: HubTopologyMode;
+  // The front door, in mode "front".
+  front?: { publicURL?: string; switching?: string; switchError?: string; returnPaused?: boolean; failovers: number };
   epoch?: number;
   headSeq?: number;
   primary: HubTopologyHub;
@@ -58,6 +64,10 @@ export interface HubTopologyInput {
   fleet: FleetView | null;
   // Fallback name for a primary this machine knows only as "the hub".
   hubName: string;
+  // The server's front door, where this Console can read it.
+  front?: HubFrontView | null;
+  // What the front door server is called on the Devices page.
+  serverName?: string;
 }
 
 function lagOf(head: number | undefined, applied: number | undefined): number | undefined {
@@ -69,6 +79,7 @@ function lagOf(head: number | undefined, applied: number | undefined): number | 
 // hub is the primary, which keep a copy of it, and which machines report to it.
 export function buildHubTopology(input: HubTopologyInput): HubTopology {
   const { replication, backup, localName, hosts, fleet, hubName } = input;
+  if (input.front?.configured && input.front.door) return buildFrontTopology(input, input.front);
   const status = replication?.status;
   const machines = [
     ...hosts.map((host) => ({
@@ -214,5 +225,58 @@ export function buildHubTopology(input: HubTopologyInput): HubTopology {
     primary: { id: hub?.id ?? "hub", name: hub?.name ?? hubName, here: false, state: hub?.online === false ? "offline" : "unknown" },
     standbys,
     nodes: nodesExcept([{ id: "local", name: localName, here: true, online: true, via: "link" }]),
+  };
+}
+
+function frontHub(id: string, name: string, backend: HubFrontBackend | undefined, primary: HubFrontBackend | undefined, active: boolean): HubTopologyHub {
+  const lease = backend?.lease;
+  let state: HubState = "unknown";
+  if (!backend?.ok) state = "offline";
+  else if (lease?.role === "fenced") state = "fenced";
+  else if (active) state = "ok";
+  else if (lease?.role === "standby") state = backend.caught_up ? "ok" : "syncing";
+  const head = primary?.lease?.head_seq;
+  return {
+    id, name, here: false, state,
+    appliedSeq: active ? undefined : lease?.applied_seq,
+    lag: active ? undefined : lagOf(head, lease?.applied_seq),
+    lastSync: active ? undefined : backend?.last_success,
+    error: backend?.last_error,
+  };
+}
+
+// buildFrontTopology draws a front door pair from the server's own view of
+// it, which the server answers whichever hub is the primary.
+function buildFrontTopology(input: HubTopologyInput, front: HubFrontView): HubTopology {
+  const door = front.door!;
+  const backend = (name: string) => door.backends.find((item) => item.name === name);
+  const active = door.active || "server";
+  const primaryBackend = backend(active);
+  const machineID = front.machine_id ?? "machine";
+  const server = frontHub("server", input.serverName || input.hubName, backend("server"), primaryBackend, active === "server");
+  const machine = frontHub(machineID, front.machine_name || machineID, backend("machine"), primaryBackend, active === "machine");
+  const [primary, standby] = active === "machine" ? [machine, server] : [server, machine];
+  const hidden = new Set([machineID]);
+  const nodes: HubTopologyNode[] = [
+    ...input.hosts.filter((host) => !hidden.has(host.id)).map((host) => ({
+      id: host.id, name: host.name, here: false,
+      online: linkPresence(host, input.fleet)?.online ?? host.online,
+      via: (host.kind === "link" ? (host.link_mode === "passive" ? "passive" : "link") : "ssh") as HubTopologyNode["via"],
+    })),
+    ...fleetOnlyMachines(input.hosts, input.fleet).filter((machine) => !hidden.has(machine.id)).map((machine) => ({
+      id: machine.id, name: machine.name, here: false, online: machine.online, via: "link" as const,
+    })),
+  ];
+  return {
+    mode: "front",
+    epoch: door.epoch,
+    headSeq: primaryBackend?.lease?.head_seq,
+    primary,
+    standbys: [standby],
+    nodes,
+    front: {
+      publicURL: front.public_url, switching: door.switching, switchError: door.last_switch_error,
+      returnPaused: door.return_paused, failovers: door.failovers?.length ?? 0,
+    },
   };
 }

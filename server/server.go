@@ -97,6 +97,17 @@ type Server struct {
 	devices         *deviceBackend
 	node            *nodeLink
 	hubHA           atomic.Pointer[hubStandby] // hubstandby.go; read with s.ha()
+	// The hub front door (hub_front.go): on the server, the door while it
+	// fronts a machine; on that machine, its part (hub_front_member.go).
+	front       atomic.Pointer[hubFront]
+	frontMember atomic.Pointer[hubFrontMember]
+	frontMu     sync.Mutex
+	// hubLocal is the hub listener's own handler, which the front door
+	// serves while this hub is the primary.
+	hubLocal http.Handler
+	// hubUplink answers what devices send up their links; a front door's
+	// machine serves it to the server's follower too.
+	hubUplink       http.Handler
 	haMu            sync.Mutex
 	haCtx           context.Context
 	superAgents     *superagent.Service

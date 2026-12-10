@@ -87,6 +87,10 @@ func (s *Server) hubClientAPI(next http.Handler) http.Handler {
 // check can mistake for this machine.
 func (s *Server) hubClientHost(r *http.Request) string {
 	header := strings.TrimSpace(s.cfg.Hub.ClientIPHeader)
+	if forwarded, ok := r.Context().Value(frontClientIPKey{}).(string); ok {
+		// Passed on by a front door server, whose tunnel set it.
+		header = forwarded
+	}
 	if header == "" {
 		return hubClientRemoteHost
 	}

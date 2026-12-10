@@ -64,6 +64,7 @@ var probeInterval = 15 * time.Second
 type ControllerStore interface {
 	HubReplication(ctx context.Context) (store.HubReplicationState, error)
 	SetHubRole(ctx context.Context, role store.HubRole, epoch int64) error
+	FollowFrom(ctx context.Context, epoch, applied int64) error
 	HubLocalRows(ctx context.Context) (map[string]int, error)
 	PruneHubChanges(ctx context.Context, cutoff time.Time) error
 }
@@ -114,6 +115,16 @@ type LeaseRequest struct {
 	Epoch  int64 `json:"epoch"`
 	Active bool  `json:"active"`
 	TTLms  int64 `json:"ttl_ms"`
+	// Fence, with Active false, asks the primary of Epoch to stop writing
+	// hub data while it keeps serving its change log, so the hub about to
+	// take over can copy the last changes before it is granted the lease (a
+	// planned switch that loses nothing). Ignored by any other hub.
+	Fence bool `json:"fence,omitempty"`
+	// CopiedThrough, with Active false after a planned switch, is the last
+	// change of this fenced hub that the new primary applied before it took
+	// over. A hub whose log ends there keeps its copy and follows from it,
+	// rather than loading a snapshot, so it can take over again at once.
+	CopiedThrough int64 `json:"copied_through,omitempty"`
 }
 
 // LeaseResponse is the hub's answer.
@@ -121,7 +132,10 @@ type LeaseResponse struct {
 	Role       store.HubRole `json:"role"`
 	Epoch      int64         `json:"epoch"`
 	AppliedSeq int64         `json:"applied_seq"`
-	Ready      bool          `json:"ready"`
+	// HeadSeq is the last change this hub logged as primary: after a fence,
+	// what the next primary must have applied.
+	HeadSeq int64 `json:"head_seq"`
+	Ready   bool  `json:"ready"`
 }
 
 // Status is the controller's view, for the Console.
@@ -249,25 +263,74 @@ func (c *Controller) ServeLease(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid lease request")
 		return
 	}
+	response, err := c.Lease(r.Context(), request)
+	var unreadable *stateReadError
+	switch {
+	case errors.As(err, &unreadable):
+		writeError(w, http.StatusServiceUnavailable, "the hub could not read its replication state")
+	case err != nil:
+		writeError(w, http.StatusConflict, err.Error())
+	default:
+		writeJSON(w, response)
+	}
+}
+
+type stateReadError struct{ err error }
+
+func (e *stateReadError) Error() string { return "read the replication state: " + e.err.Error() }
+func (e *stateReadError) Unwrap() error { return e.err }
+
+// Lease grants, renews, fences or releases this hub's lease, as ServeLease
+// does for a relay, for a caller in the same process (the hub front door,
+// hubfront) that has already checked who asks.
+func (c *Controller) Lease(ctx context.Context, request LeaseRequest) (LeaseResponse, error) {
+	if c.Mode != ModeRelay {
+		return LeaseResponse{}, errors.New("this hub does not take its lease from a relay")
+	}
 	ttl := min(max(time.Duration(request.TTLms)*time.Millisecond, minLeaseTTL), maxLeaseTTL)
 	received := time.Now()
 	var err error
-	if request.Active {
-		err = c.grant(r.Context(), request.Epoch, received.Add(ttl))
-	} else {
-		err = c.release(r.Context(), request.Epoch)
+	switch {
+	case request.Active:
+		err = c.grant(ctx, request.Epoch, received.Add(ttl))
+	case request.Fence:
+		err = c.fence(ctx, request.Epoch)
+	default:
+		err = c.release(ctx, request.Epoch, request.CopiedThrough)
 	}
 	if err != nil {
-		c.Log.Warn("hub lease call refused", "active", request.Active, "epoch", request.Epoch, "err", err)
-		writeError(w, http.StatusConflict, err.Error())
-		return
+		c.Log.Warn("hub lease call refused", "active", request.Active, "fence", request.Fence, "epoch", request.Epoch, "err", err)
+		return LeaseResponse{}, err
 	}
-	state, err := c.Store.HubReplication(r.Context())
+	state, err := c.Store.HubReplication(ctx)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "the hub could not read its replication state")
-		return
+		return LeaseResponse{}, &stateReadError{err}
 	}
-	writeJSON(w, LeaseResponse{Role: state.Role, Epoch: state.Epoch, AppliedSeq: state.AppliedSeq, Ready: c.ready(r.Context(), state)})
+	return LeaseResponse{Role: state.Role, Epoch: state.Epoch, AppliedSeq: state.AppliedSeq, HeadSeq: state.HeadSeq,
+		Ready: c.ready(ctx, state)}, nil
+}
+
+// fence stops the primary of epoch writing hub data. It keeps serving its
+// change log (NewFeedHandler serves a fenced hub) until a grant makes it the
+// primary again or a release makes it follow.
+func (c *Controller) fence(ctx context.Context, epoch int64) error {
+	c.mu.Lock()
+	role, current := c.role, c.epoch
+	c.mu.Unlock()
+	if role != store.HubRolePrimary || epoch != current {
+		return nil
+	}
+	if err := c.setRole(ctx, store.HubRoleFenced, current); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.leaseUntil = time.Time{}
+	c.mu.Unlock()
+	c.Log.Info("this hub stops writing hub data for a switch to the other hub", "epoch", current)
+	if c.OnFence != nil {
+		c.OnFence()
+	}
+	return nil
 }
 
 // grant makes or keeps this hub the primary for epoch until until.
@@ -302,7 +365,9 @@ func (c *Controller) grant(ctx context.Context, epoch int64, until time.Time) er
 }
 
 // release follows the relay's word that another hub is the primary.
-func (c *Controller) release(ctx context.Context, epoch int64) error {
+// copiedThrough, when this hub was fenced for a planned switch, lets it keep
+// its copy (LeaseRequest.CopiedThrough).
+func (c *Controller) release(ctx context.Context, epoch, copiedThrough int64) error {
 	c.mu.Lock()
 	role, current := c.role, c.epoch
 	c.mu.Unlock()
@@ -320,13 +385,31 @@ func (c *Controller) release(ctx context.Context, epoch int64) error {
 		c.startFollowing()
 		return nil
 	}
-	if err := c.setRole(ctx, store.HubRoleStandby, epoch); err != nil {
-		return err
+	kept := false
+	if role == store.HubRoleFenced && copiedThrough > 0 {
+		state, err := c.Store.HubReplication(ctx)
+		if err != nil {
+			return err
+		}
+		if state.HeadSeq == copiedThrough {
+			if err := c.Store.FollowFrom(ctx, epoch, copiedThrough); err != nil {
+				return err
+			}
+			c.mu.Lock()
+			c.role, c.epoch = store.HubRoleStandby, epoch
+			c.mu.Unlock()
+			kept = true
+		}
+	}
+	if !kept {
+		if err := c.setRole(ctx, store.HubRoleStandby, epoch); err != nil {
+			return err
+		}
 	}
 	c.mu.Lock()
 	c.leaseUntil = time.Time{}
 	c.mu.Unlock()
-	c.Log.Info("this hub now follows the primary", "epoch", epoch, "was", string(role))
+	c.Log.Info("this hub now follows the primary", "epoch", epoch, "was", string(role), "kept_copy", kept)
 	if c.OnFence != nil {
 		c.OnFence()
 	}

@@ -2414,6 +2414,7 @@
 }
 
 .hub-topology {
+  container-type: inline-size;
   display: grid;
   gap: 18px;
   padding: 18px;
@@ -2432,7 +2433,7 @@
 
 .hub-topology-grid {
   display: grid;
-  grid-template-columns: minmax(150px, 1fr) minmax(170px, 1.1fr) minmax(170px, 1fr) minmax(190px, 1.25fr) minmax(170px, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
   align-items: center;
   gap: 10px;
 }
@@ -2737,8 +2738,9 @@
   line-height: 1.55;
 }
 
-/* Narrow panes stack the columns; arrows then point down the page. */
-@media (max-width: 980px) {
+/* A pane too narrow for five columns stacks them. The page's width, not the
+   window's, decides: the settings sidebar takes part of the window. */
+@container (max-width: 900px) {
   .hub-topology-grid {
     grid-template-columns: 1fr;
   }
@@ -2748,4 +2750,18 @@
   .hub-topology-relay-wire.to-standby {
     grid-column: 1;
   }
+}
+
+.hub-topology-node-action {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 6px;
+}
+
+.hub-topology-node-action .ghost-action,
+.hub-topology-box .ghost-action {
+  justify-self: start;
+  min-height: 0;
+  padding: 3px 8px;
+  font-size: var(--fs-xs);
 }
