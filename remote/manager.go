@@ -348,8 +348,21 @@ func (m *Manager) verifyHost(ctx context.Context, host Host, trustOnFirstUse, in
 			return host, nil, nil, false, err
 		}
 	}
+	host, status, installed, err := m.readyService(ctx, client, host, installIfMissing)
+	if err != nil {
+		return host, nil, nil, false, err
+	}
+	verified = true
+	return host, client, status, installed, nil
+}
+
+// readyService reads the remote AgentMux status over a verified client,
+// installing AgentMux first when asked and it does not answer. A daemon that
+// wants an API token has it read from its config over SSH.
+func (m *Manager) readyService(ctx context.Context, client remoteClient, host Host, installIfMissing bool) (Host, map[string]any, bool, error) {
 	var status map[string]any
 	var installed bool
+	var err error
 	if installIfMissing {
 		status, installed, err = m.ensureService(ctx, client, host)
 	} else {
@@ -363,11 +376,7 @@ func (m *Manager) verifyHost(ctx context.Context, host Host, trustOnFirstUse, in
 		defer cancel()
 		host, status, err = recoverRemoteAPIToken(authCtx, client, host)
 	}
-	if err != nil {
-		return host, nil, nil, false, err
-	}
-	verified = true
-	return host, client, status, installed, nil
+	return host, status, installed, err
 }
 
 // Status reads the remote health endpoint without installing, updating, or

@@ -5,9 +5,12 @@ import { beginFleetWarningUpdate, fleetStaleMessage, fleetWarningMessage, fleetW
 import type {
   DesktopHostingStatus,
   DesktopUpdateStatus,
+  DiscoveredRemoteHost,
   FleetBatchResult,
   FleetOperation,
   LaunchAtLoginStatus,
+  LocalSSHSetupRequest,
+  LocalSSHSetupResult,
   MachineScope,
   MeetingStreamEvent,
   OperationProgress,
@@ -28,6 +31,8 @@ declare global {
           InstallDesktopUpdate?: () => Promise<DesktopUpdateStatus>;
           GetHosting?: () => Promise<DesktopHostingStatus>;
           SetHosting?: (mode: string) => Promise<DesktopHostingStatus>;
+          ListLocalSSHHosts?: () => Promise<DiscoveredRemoteHost[] | null>;
+          SetUpSSHHostFromThisComputer?: (request: LocalSSHSetupRequest) => Promise<LocalSSHSetupResult>;
         };
       };
     };

@@ -413,6 +413,28 @@ export interface DiscoveredRemoteHost {
   proxy_command?: boolean;
 }
 
+// Setting up a host from this computer's ~/.ssh/config in hosted mode: the
+// desktop app reaches it with this computer's keys once, installs or checks
+// AgentMux there and pairs it with the hub, which it then dials itself.
+export interface LocalSSHSetupRequest {
+  ssh_alias: string;
+  host_key_fingerprint?: string;
+  join_token: string;
+  name?: string;
+}
+
+export interface LocalSSHSetupResult {
+  name: string;
+  host_key_fingerprint: string;
+  installed: boolean;
+  version?: string;
+  hub_url: string;
+  device_id?: string;
+  already_joined?: boolean;
+  // confirm_host_key: nothing was done; confirm host_key_fingerprint first.
+  confirm_host_key?: boolean;
+}
+
 export interface RemoteSSHConfigSyncResult {
   hosts: RemoteHost[];
   updated: number;

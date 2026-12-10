@@ -1,6 +1,14 @@
 // Wails desktop bridge: native directory picker, login-item management and
 // external URL opening with browser fallbacks.
-import type { DesktopHostingMode, DesktopHostingStatus, DesktopUpdateStatus, LaunchAtLoginStatus } from "./types";
+import type {
+  DesktopHostingMode,
+  DesktopHostingStatus,
+  DesktopUpdateStatus,
+  DiscoveredRemoteHost,
+  LaunchAtLoginStatus,
+  LocalSSHSetupRequest,
+  LocalSSHSetupResult,
+} from "./types";
 
 const LATEST_RELEASE_API = "https://api.github.com/repos/wangning19940904/AgentMux/releases/latest";
 const BROWSER_RELEASE_CACHE_KEY = "agentmux:release-check:v1";
@@ -87,6 +95,29 @@ export function hostedServerName(status: DesktopHostingStatus | null = desktopHo
   } catch {
     return status.hosted_url;
   }
+}
+
+// canSetUpFromThisComputer: the hub runs on a server, and this desktop app
+// can reach hosts in this computer's ~/.ssh/config to set them up for it.
+export function canSetUpFromThisComputer(): boolean {
+  return isHostedDesktop() && Boolean(window.go?.main?.App?.SetUpSSHHostFromThisComputer);
+}
+
+// listLocalSSHHosts lists the hosts in this computer's ~/.ssh/config.
+export async function listLocalSSHHosts(): Promise<DiscoveredRemoteHost[]> {
+  const list = window.go?.main?.App?.ListLocalSSHHosts;
+  if (!list) throw new Error("setting up from this computer needs the AgentMux desktop app");
+  return (await list()) ?? [];
+}
+
+// setUpSSHHostFromThisComputer reaches the host with this computer's SSH
+// keys, installs or checks AgentMux there and pairs it with the hub using
+// the pairing code in the request. The host then connects to the hub by
+// itself; this computer is not needed again.
+export async function setUpSSHHostFromThisComputer(request: LocalSSHSetupRequest): Promise<LocalSSHSetupResult> {
+  const setUp = window.go?.main?.App?.SetUpSSHHostFromThisComputer;
+  if (!setUp) throw new Error("setting up from this computer needs the AgentMux desktop app");
+  return setUp(request);
 }
 
 export async function getLaunchAtLogin(): Promise<LaunchAtLoginStatus> {
