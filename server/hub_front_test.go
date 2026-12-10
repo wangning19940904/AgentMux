@@ -143,6 +143,11 @@ func TestMachineAsPrimaryBehindTheServer(t *testing.T) {
 	pair := newFrontPair(t, ctx)
 	server, machine := pair.server, pair.machine
 
+	// Like bytedance-macmini, the machine was the primary of another hub,
+	// at a higher epoch than this pair will start from.
+	if err := machine.st.SetHubRole(ctx, store.HubRolePrimary, 6); err != nil {
+		t.Fatal(err)
+	}
 	var view frontView
 	if code := server.call(t, http.MethodGet, frontAPIPath, "", nil, &view); code != http.StatusOK || !view.Available || view.Configured {
 		t.Fatalf("before = %d %+v", code, view)

@@ -339,7 +339,8 @@ func (d *Door) decide(ctx context.Context) string {
 			return ""
 		}
 		previous := d.state
-		d.state.Epoch++
+		// Above any epoch either hub has seen: a hub refuses an older one.
+		d.state.Epoch = max(d.state.Epoch, d.maxEpochLocked()) + 1
 		d.state.Active, d.state.GrantedAt = target.Name, now
 		d.state.Failovers = append(d.recentFailoversLocked(now), now)
 		if err := d.persistLocked(); err != nil {
@@ -513,7 +514,9 @@ func (d *Door) switchLocked(ctx context.Context, name string) error {
 
 	d.mu.Lock()
 	previous := d.state
-	d.state.Epoch++
+	// Above any epoch either hub has seen: a hub refuses an older one, and a
+	// machine may bring a high epoch from an earlier life as a hub.
+	d.state.Epoch = max(d.state.Epoch, d.maxEpochLocked()) + 1
 	d.state.Active, d.state.GrantedAt = name, time.Now()
 	if err := d.persistLocked(); err != nil {
 		d.state = previous
@@ -526,7 +529,17 @@ func (d *Door) switchLocked(ctx context.Context, name string) error {
 	newEpoch := d.state.Epoch
 	d.mu.Unlock()
 	if _, err := d.lease(ctx, target, hubha.LeaseRequest{Epoch: newEpoch, Active: true}); err != nil {
-		// The next round tries again, and fails back over if it must.
+		// Nobody may be left without the lease: the old primary, fenced and
+		// holding everything, gets it back at the new epoch.
+		if old != nil {
+			d.mu.Lock()
+			d.state.Active = old.Name
+			persistErr := d.persistLocked()
+			d.mu.Unlock()
+			if _, regrant := d.lease(context.WithoutCancel(ctx), old, hubha.LeaseRequest{Epoch: newEpoch, Active: true}); regrant != nil || persistErr != nil {
+				d.cfg.Log.Error("hubfront: the switch failed and the old primary could not be granted again", "hub", old.Name, "err", regrant, "save", persistErr)
+			}
+		}
 		return fmt.Errorf("hubfront: grant %s: %w", name, err)
 	}
 	if old != nil {
