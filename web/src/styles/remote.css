@@ -1662,6 +1662,108 @@
 .super-agent-router-grid > .field > small { align-self: start; }
 .super-agent-router-grid .model-picker-trigger { min-height: var(--control-h); }
 .super-agent-template-action { justify-self: start; }
+/* Standard Setup: a row of steps, then one step at a time. Choices are whole
+   cards with a check on the chosen one; nothing needs typing to continue. */
+.agent-setup { display: grid; gap: 14px; align-content: start; }
+/* The setup switch stays beside the title; a long subtitle wraps under it. */
+.provider-builder-head:has(.agent-setup-mode) { flex-wrap: nowrap; }
+.provider-builder-head:has(.agent-setup-mode) > .provider-form-title { flex: 1 1 0; }
+.provider-builder-head:has(.agent-setup-mode) > .table-actions { align-items: center; gap: 8px; }
+/* The body's side padding is 16px, so the footer reaches its edges at that. */
+.agent-drawer-body.agent-setup > .agent-setup-actions { margin-inline: -16px; padding-inline: 16px; }
+.agent-setup-steps { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.agent-setup-steps > li { flex: 1 1 0; min-width: 0; }
+.agent-setup-steps button {
+  display: flex; align-items: center; gap: 7px; width: 100%; min-height: 34px; padding: 0 8px;
+  border: 0; border-bottom: 2px solid var(--border); border-radius: 0; background: transparent;
+  color: var(--muted); font-size: var(--fs-sm); font-weight: 500; text-align: left;
+}
+.agent-setup-steps button > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-setup-steps button:hover { color: var(--text); }
+.agent-setup-step-mark {
+  display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--fill-2); color: var(--text-soft); font-size: var(--fs-xs); font-weight: 600;
+}
+.agent-setup-steps li[data-state="current"] button { border-bottom-color: var(--text); color: var(--text); font-weight: 600; }
+.agent-setup-steps li[data-state="current"] .agent-setup-step-mark { background: var(--text); color: var(--bg-elevated); }
+.agent-setup-steps li[data-state="done"] button { border-bottom-color: var(--border-strong); }
+.agent-setup-steps li[data-state="needed"] .agent-setup-step-mark { background: var(--amber-soft); color: var(--amber); }
+.agent-setup-callout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.agent-setup-step { display: grid; gap: 14px; min-width: 0; }
+.agent-setup-step > header h3 { margin: 0; font-size: var(--fs-xl); }
+.agent-setup-step > header p { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; }
+.agent-setup-step textarea { width: 100%; font: inherit; line-height: 1.5; }
+.agent-setup-block { display: grid; gap: 10px; min-width: 0; padding: 12px; border-radius: 8px; background: var(--bg-muted); }
+.agent-setup-block-head h4 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-lg); }
+.agent-setup-block-head p { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.agent-setup-note { color: var(--muted); font-size: var(--fs-sm); }
+.agent-setup-choice {
+  position: relative; display: grid; gap: 4px; align-content: start; min-width: 0; padding: 12px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elevated); color: var(--text); text-align: left;
+}
+.agent-setup-choice:hover:not(:disabled) { border-color: var(--border-strong); }
+.agent-setup-choice:disabled { opacity: 0.55; }
+.agent-setup-choice[aria-checked="true"] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.agent-setup-choice small { color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.agent-setup-choice-check { position: absolute; top: 10px; right: 10px; visibility: hidden; }
+.agent-setup-choice[aria-checked="true"] .agent-setup-choice-check { visibility: visible; }
+.agent-setup-choice-icon {
+  display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 4px; border-radius: 8px;
+  background: var(--fill-2); color: var(--text-soft);
+}
+.agent-setup-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.agent-setup-template strong { padding-right: 20px; font-size: var(--fs-md); }
+.agent-setup-frameworks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.agent-setup-framework { min-height: 44px; padding: 10px 34px 10px 12px; align-content: center; font-weight: 500; }
+.agent-setup-framework .agent-setup-choice-check { top: 50%; transform: translateY(-50%); }
+.agent-setup-model-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.agent-setup-model-row > span { font-size: var(--fs-sm); font-weight: 600; }
+.agent-setup-model-row > small { flex: 1 1 100%; color: var(--muted); font-size: var(--fs-sm); }
+.agent-setup-worker-toggle { padding: 3px 10px; }
+.agent-setup-worker { background: var(--bg-elevated); border: 1px solid var(--border); }
+.agent-setup-worker-model { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.agent-setup-worker-model > select { width: auto; min-width: 120px; }
+.agent-setup-worker-model > small { color: var(--muted); font-size: var(--fs-sm); }
+.agent-setup-worker-model > small.directory-notice { flex: 1 1 100%; }
+.agent-setup-worker-default {
+  display: inline-flex; align-items: center; min-height: var(--control-h); padding: 0 9px; border-radius: 7px;
+  background: var(--fill-2); font-size: var(--fs-md); font-weight: 500;
+}
+.agent-setup-place > strong { display: flex; align-items: center; gap: 6px; }
+.agent-setup-place > small { color: var(--muted); font-size: var(--fs-sm); }
+.agent-setup-switch { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.agent-setup-switch > input { flex: none; width: 15px; height: 15px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--text); }
+.agent-setup-switch > span, .agent-setup-option > div:first-child { display: grid; gap: 1px; min-width: 0; }
+.agent-setup-switch strong, .agent-setup-option strong { font-size: var(--fs-md); font-weight: 600; }
+.agent-setup-switch small, .agent-setup-option small { color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.agent-setup-option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.agent-setup-option > div:first-child { flex: 1 1 220px; }
+/* A short either-or choice, shown whole: a track with the chosen one raised. */
+.agent-setup-seg { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: 8px; background: var(--seg-track); }
+.agent-setup-seg > button {
+  min-width: 32px; min-height: 26px; padding: 0 10px; border: 0; border-radius: 6px;
+  background: transparent; box-shadow: none; color: var(--muted); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap;
+}
+.agent-setup-seg > button:hover { color: var(--text); }
+.agent-setup-seg > button:is([aria-checked="true"], [aria-pressed="true"]) {
+  background: var(--seg-thumb); box-shadow: var(--seg-edge); color: var(--text); font-weight: 600;
+}
+.agent-setup-add-trigger { cursor: pointer; color: var(--text); font-weight: 500; }
+.agent-setup-add-trigger:hover { background: var(--bg-subtle); }
+.agent-setup-summary { display: grid; gap: 6px; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.agent-setup-summary > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; font-size: var(--fs-sm); }
+.agent-setup-summary dt { color: var(--muted); }
+.agent-setup-summary dd { margin: 0; overflow-wrap: anywhere; }
+.agent-setup-needed {
+  flex: 1 1 200px; min-width: 0; padding: 0; border: 0; background: transparent;
+  color: var(--amber); font-size: var(--fs-sm); text-align: left; text-decoration: underline; text-underline-offset: 2px;
+}
+@media (max-width: 560px) {
+  .provider-builder-head:has(.agent-setup-mode) { flex-wrap: wrap; }
+  .agent-setup-steps button > span:last-child { display: none; }
+  .agent-setup-steps li[data-state="current"] button > span:last-child { display: inline; }
+  .agent-setup-summary > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
 /* Model picker: a compact trigger and a menu after the model menus of Claude
    (list rows, a check on the chosen one, a second page for more) and Codex
    (an effort slider with a reset). */

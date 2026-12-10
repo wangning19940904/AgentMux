@@ -268,6 +268,11 @@ type SuperAgent struct {
 	// open_id, a Slack user id, a GitHub login, an email address). Requests
 	// sent from the Console are always the owner's.
 	MemoryOwners []string `json:"memory_owners,omitempty"`
+
+	// SharedMemory is empty (on) or "off": whether the brain is shown the
+	// shared library's memory topics and may give them to a worker. The
+	// library's instructions and skills reach the agent either way.
+	SharedMemory string `json:"shared_memory,omitempty"`
 }
 
 // SuperAgentDailyReport is when an agent writes its daily report and where it

@@ -34,6 +34,8 @@ import { ChannelLogoGroup } from "./ChannelLogo";
 import { AgentAvatar } from "./AgentAvatar";
 import { RuntimeBadge } from "./RuntimeBadge";
 import { SuperAgentDrawer } from "./SuperAgentForm";
+import { NewAgentSetup } from "./AgentSetup";
+import { forMachine } from "./agentSetupModel";
 import { newSuperAgent } from "../superAgentModel";
 import { AgentConnections } from "./AgentConnections";
 import {
@@ -267,23 +269,28 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
   }
 
   // A new agent is made on the machine picked in its form. The form starts
-  // again for that machine: its frameworks and routers are that machine's.
+  // again for that machine: its frameworks and routers are that machine's,
+  // while what the person wrote about the agent stays.
   function changeNewAgentMachine(machine: string) {
     setMachineOverride(machine);
     setSuperMachine(machine);
-    setSuperDraft((current) => ({ ...newSuperAgent(), name: current?.name ?? "", description: current?.description ?? "" }));
+    setSuperDraft((current) => forMachine(current ?? newSuperAgent()));
     setSuperNotice("");
   }
 
-  async function saveSuperAgent(prepare: () => Promise<SuperAgent>) {
+  // after "chat" opens the saved agent's chat, so a new agent can be talked
+  // to at once.
+  async function saveSuperAgent(prepare: () => Promise<SuperAgent>, after?: "chat") {
     setSuperBusy(true);
     setSuperNotice("");
     try {
-      await api.saveSuperAgent(await prepare());
+      const saved = await api.saveSuperAgent(await prepare());
       setMachineOverride(null);
-      await Promise.all([agents.reload(), unified.reload(), channels.reload()]);
+      const [, listed] = await Promise.all([agents.reload(), unified.reload(), channels.reload()]);
       setSuperDraft(null);
       setNotice(t("agents.saved"));
+      const created = after === "chat" ? listed?.find((agent) => agent.id === saved.id && resourceTargetID(agent) === superMachine) : undefined;
+      if (created) openAgent(created, "work");
     } catch (error) {
       setSuperNotice(error instanceof Error ? error.message : String(error));
     } finally {
@@ -562,7 +569,7 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
         </div>
       )}
 
-      {superDraft && (
+      {superDraft && (superDraft.id ? (
         <SuperAgentDrawer
           key={superMachine}
           draft={superDraft}
@@ -570,12 +577,23 @@ export function AgentsPanel({ createRequested = false, onCreateRequestHandled }:
           busy={superBusy}
           machine={superMachine}
           machines={machines.data ?? []}
-          onMachineChange={superDraft.id ? undefined : changeNewAgentMachine}
           onChange={setSuperDraft}
           onClose={closeSuperDraft}
           onSave={(prepare) => void saveSuperAgent(prepare)}
         />
-      )}
+      ) : (
+        <NewAgentSetup
+          draft={superDraft}
+          notice={superNotice}
+          busy={superBusy}
+          machine={superMachine}
+          machines={machines.data ?? []}
+          onMachineChange={changeNewAgentMachine}
+          onChange={setSuperDraft}
+          onClose={closeSuperDraft}
+          onSave={(prepare, after) => void saveSuperAgent(prepare, after)}
+        />
+      ))}
 
       {workAgent && maybePortal(
         <div className="provider-drawer-layer">
