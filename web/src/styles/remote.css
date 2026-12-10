@@ -2431,21 +2431,100 @@
   font-size: var(--fs-sm);
 }
 
-.hub-topology-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+/* One line on whether the Hub would survive losing its primary. */
+.hub-topology-verdict {
+  display: flex;
   align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface-subtle);
+  color: var(--text-soft);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.hub-topology-verdict > svg {
+  flex: 0 0 auto;
+}
+
+.hub-topology-verdict.success {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.hub-topology-verdict.warning {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.hub-topology-verdict.danger {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.hub-topology-readings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
 }
 
-.hub-topology-column {
+.hub-topology-reading {
   display: grid;
-  align-content: center;
-  gap: 8px;
+  gap: 2px;
   min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
 }
 
-.hub-topology-column-title {
+.hub-topology-reading > span {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.hub-topology-reading > strong {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-topology-reading > small {
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+}
+
+.hub-topology-reading.success > small {
+  color: var(--green);
+}
+
+.hub-topology-reading.warning > small,
+.hub-topology-reading.warning > strong {
+  color: var(--amber);
+}
+
+.hub-topology-reading.danger > small {
+  color: var(--red);
+}
+
+/* The picture: machines on top, then the relay where there is one, then one
+   card per host with the arrows between them. */
+.hub-topology-map {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.hub-topology-clients {
+  display: grid;
+  gap: 8px;
+}
+
+.hub-topology-title {
   color: var(--muted);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -2457,34 +2536,97 @@
   font-size: var(--fs-xs);
 }
 
-.hub-topology-box {
+.hub-topology-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.hub-topology-drop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.hub-topology-drop > svg {
+  color: var(--accent);
+}
+
+.hub-topology-relay {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  background: var(--surface);
-  min-width: 0;
+  background: var(--surface-subtle);
 }
 
-.hub-topology-box > svg {
+.hub-topology-relay > svg {
   flex: 0 0 auto;
   margin-top: 2px;
   color: var(--text-soft);
 }
 
-.hub-topology-box > div {
+.hub-topology-relay > div {
   display: grid;
-  gap: 6px;
+  gap: 2px;
+}
+
+.hub-topology-relay span {
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+}
+
+.hub-topology-hosts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.hub-topology-stack {
+  display: grid;
+  gap: 10px;
   min-width: 0;
 }
 
-.hub-topology-box strong {
+.hub-topology-host {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.hub-topology-host.placeholder {
+  border-style: dashed;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  background: transparent;
+}
+
+.hub-topology-host-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-topology-host-head > svg {
+  flex: 0 0 auto;
+  color: var(--text-soft);
+}
+
+.hub-topology-host-head strong {
   overflow-wrap: anywhere;
 }
 
-.hub-topology-box strong em,
+.hub-topology-host-head em,
 .hub-topology-node em {
   margin-left: 6px;
   white-space: nowrap;
@@ -2494,49 +2636,66 @@
   font-weight: 400;
 }
 
-.hub-topology-box .status-badge {
+/* A role the host plays: the address everyone uses, or one of the Hubs. */
+.hub-topology-role {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.hub-topology-role.primary {
+  border-color: color-mix(in srgb, var(--green) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+.hub-topology-role-name {
+  font-size: var(--fs-sm);
+}
+
+.hub-topology-role .status-badge,
+.hub-topology-role .ghost-action {
   justify-self: start;
 }
 
-.hub-topology-box.primary {
-  border-color: var(--border-strong);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 14%, transparent);
-}
-
-.hub-topology-box.placeholder {
-  border-style: dashed;
-  color: var(--muted);
+.hub-topology-role .ghost-action,
+.hub-topology-node-action .ghost-action {
+  min-height: 0;
+  padding: 3px 8px;
   font-size: var(--fs-xs);
-  background: transparent;
 }
 
-.hub-topology-box.relay {
-  grid-column: 3 / 6;
-  justify-self: center;
-  max-width: 420px;
-  background: var(--surface-subtle);
-}
-
-.hub-topology-relay-wire.to-primary {
-  grid-column: 3;
-  justify-self: center;
-}
-
-.hub-topology-relay-wire.to-standby {
-  grid-column: 5;
-  justify-self: center;
-}
-
-.hub-topology-box.relay span,
 .hub-topology-facts {
   color: var(--text-soft);
   font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
 }
 
 .hub-topology-error {
   color: var(--red);
   font-size: var(--fs-xs);
   overflow-wrap: anywhere;
+}
+
+.hub-topology-link {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  min-width: 96px;
+}
+
+.hub-topology-arrow {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.hub-topology-arrow > svg {
+  color: var(--accent);
 }
 
 .hub-topology-node {
@@ -2581,144 +2740,65 @@
   opacity: 0.75;
 }
 
-.hub-topology-lane {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
+.hub-topology-node-action {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 6px;
 }
 
-.hub-topology-lane-note {
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  line-height: 1.45;
+/* How the data moves, folded away. */
+.hub-topology-details {
+  display: grid;
+  gap: 12px;
 }
 
-/* One labelled arrow: a line with a head, and a dot running along it. */
-.hub-flow {
-  --flow-color: var(--accent);
-  display: grid;
+.hub-topology-details > summary {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
+  width: fit-content;
   color: var(--text-soft);
-  font-size: var(--fs-xs);
-  line-height: 1.4;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  list-style: none;
 }
 
-.hub-flow-line {
-  position: relative;
-  display: block;
-  height: 2px;
-  margin-inline: 2px 8px;
-  background: var(--flow-color);
-  border-radius: 1px;
-}
-
-.hub-flow.dashed .hub-flow-line {
-  background: repeating-linear-gradient(90deg, var(--flow-color) 0 6px, transparent 6px 10px);
-}
-
-.hub-flow-line::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: -8px;
-  border-block: 5px solid transparent;
-  border-left: 8px solid var(--flow-color);
-  transform: translateY(-50%);
-}
-
-.hub-flow.left .hub-flow-line {
-  margin-inline: 8px 2px;
-}
-
-.hub-flow.left .hub-flow-line::after {
-  right: auto;
-  left: -8px;
-  border-left: 0;
-  border-right: 8px solid var(--flow-color);
-}
-
-.hub-flow-pulse {
-  position: absolute;
-  top: 50%;
-  left: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--green);
-  transform: translate(-50%, -50%);
-  animation: hub-flow-right 2.4s linear infinite;
-}
-
-.hub-flow.left .hub-flow-pulse {
-  animation-name: hub-flow-left;
-}
-
-.hub-flow.dashed .hub-flow-pulse {
+.hub-topology-details > summary::-webkit-details-marker {
   display: none;
 }
 
-/* The relay's wires run down, label beside the line. */
-.hub-flow.down {
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  column-gap: 10px;
+.hub-topology-details > summary > svg {
+  transition: transform 0.15s ease;
 }
 
-.hub-flow.down .hub-flow-label {
-  order: 2;
+.hub-topology-details[open] > summary > svg {
+  transform: rotate(90deg);
 }
 
-.hub-flow.down .hub-flow-line {
-  width: 2px;
-  height: 34px;
-  margin: 0 0 8px;
+.hub-topology-flows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
 }
 
-.hub-flow.down.dashed .hub-flow-line {
-  background: repeating-linear-gradient(180deg, var(--flow-color) 0 6px, transparent 6px 10px);
+.hub-topology-flow-group strong {
+  font-size: var(--fs-sm);
 }
 
-.hub-flow.down .hub-flow-line::after {
-  top: auto;
-  right: auto;
-  bottom: -8px;
-  left: 50%;
-  border-inline: 5px solid transparent;
-  border-block: 0;
-  border-top: 8px solid var(--flow-color);
-  transform: translateX(-50%);
-}
-
-.hub-flow.down .hub-flow-pulse {
-  left: 50%;
-  animation-name: hub-flow-down;
-}
-
-@keyframes hub-flow-right {
-  from { left: 0; }
-  to { left: 100%; }
-}
-
-@keyframes hub-flow-left {
-  from { left: 100%; }
-  to { left: 0; }
-}
-
-@keyframes hub-flow-down {
-  from { top: 0; }
-  to { top: 100%; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hub-flow-pulse {
-    display: none;
-  }
+.hub-topology-flow-group ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--text-soft);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
 }
 
 .hub-topology-notes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
+  margin-top: 12px;
 }
 
 .hub-topology-note {
@@ -2738,30 +2818,28 @@
   line-height: 1.55;
 }
 
-/* A pane too narrow for five columns stacks them. The page's width, not the
+/* A pane too narrow for the hosts side by side stacks them, and the arrows
+   between them turn to point down (or up). The page's width, not the
    window's, decides: the settings sidebar takes part of the window. */
-@container (max-width: 900px) {
-  .hub-topology-grid {
-    grid-template-columns: 1fr;
+@container (max-width: 640px) {
+  .hub-topology-hosts {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .hub-topology-box.relay,
-  .hub-topology-relay-wire.to-primary,
-  .hub-topology-relay-wire.to-standby {
-    grid-column: 1;
+  .hub-topology-link {
+    grid-auto-flow: column;
+    justify-content: start;
+    gap: 18px;
+    padding-left: 12px;
   }
-}
 
-.hub-topology-node-action {
-  grid-column: 1 / -1;
-  justify-self: start;
-  margin-top: 6px;
-}
+  .hub-topology-arrow {
+    grid-auto-flow: column;
+    align-items: center;
+    gap: 6px;
+  }
 
-.hub-topology-node-action .ghost-action,
-.hub-topology-box .ghost-action {
-  justify-self: start;
-  min-height: 0;
-  padding: 3px 8px;
-  font-size: var(--fs-xs);
+  .hub-topology-arrow > svg {
+    transform: rotate(90deg);
+  }
 }

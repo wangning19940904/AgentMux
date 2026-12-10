@@ -583,10 +583,13 @@ describe("machines that connect to the hub themselves", () => {
     const diagram = container.querySelector<HTMLElement>(".hub-topology")!;
     expect(diagram.textContent).toContain("主备 Hub，经中继切换");
     expect(diagram.textContent).toContain("任期 6");
-    const [, primaryColumn, standbyColumn] = Array.from(diagram.querySelectorAll(".hub-topology-column"));
-    expect(primaryColumn.textContent).toContain("this-mac");
-    expect(standbyColumn.textContent).toContain("standby-mac");
-    expect(standbyColumn.textContent).toContain("落后 2 条变更");
+    // It leads with whether a standby could take over now.
+    expect(diagram.querySelector(".hub-topology-verdict")?.textContent).toContain("已受保护：this-mac 掉线时由 standby-mac 接管");
+    const primaryHost = diagram.querySelector(".hub-topology-host.has-primary")!;
+    const standbyHost = diagram.querySelector(".hub-topology-host.has-standby")!;
+    expect(primaryHost.textContent).toContain("this-mac");
+    expect(standbyHost.textContent).toContain("standby-mac");
+    expect(standbyHost.textContent).toContain("落后 2 条变更");
     expect(diagram.textContent).toContain("amux hub standby");
     expect(container.querySelector<HTMLElement>(".remote-host-list")!.hidden).toBe(true);
     await click(button(container, "列表"));
@@ -806,10 +809,15 @@ describe("a machine as the primary Hub behind the server", () => {
     const diagram = container.querySelector<HTMLElement>(".hub-topology")!;
     expect(diagram.textContent).toContain("机器担任主 Hub，服务器作入口");
     expect(diagram.textContent).toContain("agentmux.example.test");
-    const [nodes, primary, standby] = Array.from(diagram.querySelectorAll(".hub-topology-column"));
+    const nodes = diagram.querySelector(".hub-topology-clients")!;
+    const primary = diagram.querySelector(".hub-topology-host.has-primary")!;
+    const standby = diagram.querySelector(".hub-topology-host.has-standby")!;
     expect(primary.textContent).toContain("bytedance-macmini");
+    // The server is drawn once: the entry and the standby Hub on one card.
     expect(standby.textContent).toContain("AgentMux Hub");
+    expect(standby.textContent).toContain("服务器（访问入口）");
     expect(standby.textContent).toContain("落后 2 条变更");
+    expect(diagram.querySelectorAll(".hub-topology-host")).toHaveLength(2);
     expect(nodes.textContent).not.toContain("bytedance-macmini");
     await click(button(standby as HTMLElement, "设为主 Hub"));
     expect(api.setHubPrimary).toHaveBeenCalledWith("server");
