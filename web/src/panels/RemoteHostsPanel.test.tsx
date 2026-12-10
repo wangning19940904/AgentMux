@@ -322,6 +322,25 @@ describe("setting a host up from this computer when the hub runs on a server", (
     expect(container.querySelector(".remote-feedback.error")?.textContent).toContain("install failed");
   });
 
+  it("says when this computer cannot reach the machine, and clears it once it can", async () => {
+    const row = await openOnThisComputer();
+    vi.mocked(setUpSSHHostFromThisComputer).mockResolvedValueOnce({
+      name: "build-box", host_key_fingerprint: "", installed: false, hub_url: "", unreachable: "[2001:db8::7]:22",
+    });
+    await click(button(row, "设置并配对"));
+    const box = row.querySelector(".remote-unreachable");
+    expect(box?.textContent).toContain("这台电脑连不上");
+    expect(box?.textContent).toContain("[2001:db8::7]:22");
+    expect(box?.textContent).toContain("ProxyJump");
+    expect(container.querySelector(".remote-feedback.error")).toBeNull();
+    vi.mocked(setUpSSHHostFromThisComputer).mockResolvedValueOnce({
+      name: "build-box", host_key_fingerprint: "SHA256:build-key", installed: false, hub_url: "", confirm_host_key: true,
+    });
+    await click(button(row, "设置并配对"));
+    expect(row.querySelector(".remote-unreachable")).toBeNull();
+    expect(row.textContent).toContain("SHA256:build-key");
+  });
+
   it("is not offered outside the desktop app", async () => {
     document.documentElement.dataset.hosted = "true";
     vi.mocked(api.discoveredRemoteHosts).mockResolvedValue([]);

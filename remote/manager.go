@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -94,6 +95,31 @@ type UnknownHostKeyError struct {
 
 func (e *UnknownHostKeyError) Error() string {
 	return "SSH host key is not trusted; confirm fingerprint " + e.Fingerprint
+}
+
+// UnreachableError says this computer could not open a connection to the
+// host's SSH address at all, with no ProxyJump or ProxyCommand in between:
+// the dial timed out or found no route. The network here does not reach the
+// address, so no key or setting on the host can help; a jump host can.
+type UnreachableError struct {
+	Address string
+	Err     error
+}
+
+func (e *UnreachableError) Error() string {
+	return fmt.Sprintf("connect SSH %s: %v", e.Address, e.Err)
+}
+
+func (e *UnreachableError) Unwrap() error { return e.Err }
+
+// isUnreachable tells a dial that never reached the host (a timeout, no
+// route) from one the host answered, such as a refused connection.
+func isUnreachable(err error) bool {
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	return errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH)
 }
 
 func NewManager(hostsFile string, timeout time.Duration, log *slog.Logger) (*Manager, error) {
@@ -872,6 +898,9 @@ func (m *Manager) dialSSH(ctx context.Context, host Host, trustOnFirstUse, verif
 		raw, err = dialer.DialContext(ctx, "tcp", address)
 	}
 	if err != nil {
+		if proxy == nil && isUnreachable(err) {
+			return nil, "", &UnreachableError{Address: address, Err: err}
+		}
 		return nil, "", fmt.Errorf("connect SSH %s: %w", address, err)
 	}
 	deadline := time.Now().Add(m.timeout)
@@ -883,8 +912,18 @@ func (m *Manager) dialSSH(ctx context.Context, host Host, trustOnFirstUse, verif
 	conn, chans, reqs, err := ssh.NewClientConn(raw, address, &ssh.ClientConfig{
 		User: host.User, Auth: auth, HostKeyCallback: callback, Timeout: m.timeout,
 	})
+	// A connection that opened but never got as far as the host's key: a
+	// network proxy (a VPN or TUN client) accepts every connection itself
+	// and then has nowhere to send it, so this is the same as a dial that
+	// timed out.
+	silent := func(cause error) bool {
+		return proxy == nil && observedKey == nil && (errors.Is(cause, context.DeadlineExceeded) || isUnreachable(cause))
+	}
 	if !stopCancellation() || ctx.Err() != nil {
 		_ = raw.Close()
+		if silent(ctx.Err()) {
+			return nil, "", &UnreachableError{Address: address, Err: fmt.Errorf("no SSH answer before the timeout: %w", ctx.Err())}
+		}
 		return nil, observedFingerprint, ctx.Err()
 	}
 	_ = raw.SetDeadline(time.Time{})
@@ -892,6 +931,9 @@ func (m *Manager) dialSSH(ctx context.Context, host Host, trustOnFirstUse, verif
 		return &nativeSSHClient{client: ssh.NewClient(conn, chans, reqs), verifiedKey: observedKey}, observedFingerprint, nil
 	}
 	_ = raw.Close()
+	if silent(err) {
+		return nil, "", &UnreachableError{Address: address, Err: fmt.Errorf("no SSH answer before the timeout: %w", err)}
+	}
 
 	// OpenSSH can provide non-interactive authentication methods that the Go
 	// client cannot, notably GSSAPI on enterprise SSH hosts and credentials

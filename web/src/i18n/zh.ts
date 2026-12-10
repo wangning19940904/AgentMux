@@ -1594,6 +1594,8 @@ export const zh: Record<keyof typeof en, string> = {
     "remote.trustAndSetUp": "信任并设置",
     "remote.setUpJoined": "{name} 已与 Hub 配对，之后会主动连接 Hub。",
     "remote.setUpInstalled": "已在 {name} 上安装 AgentMux 并与 Hub 配对，之后它会主动连接 Hub。",
+    "remote.unreachable": "这台电脑连不上 {name}",
+    "remote.unreachableHint": "在 SSH 应答之前连接就超时了，所以在这台电脑的终端里运行 ssh {alias} 也会一样失败：这台电脑所在的网络到不了这个地址。可以在 ~/.ssh/config 的 {alias} 条目里加上 ProxyJump，指向一台连得上它的机器后再试；或改为读取 Hub 服务器的 SSH Config；或在那台机器上安装 AgentMux 并使用“配对一台机器”。",
     "remote.otherHub": "{name} 已属于另一个 Hub",
     "remote.otherHubHint": "没有做任何更改。改为加入这个 Hub 后，它会离开原 Hub；原 Hub 的设备列表里会显示它离线，直到在那里删除。",
     "remote.moveHub": "改为加入这个 Hub",

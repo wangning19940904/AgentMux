@@ -1592,6 +1592,8 @@ export const en = {
     "remote.trustAndSetUp": "Trust and set up",
     "remote.setUpJoined": "{name} is paired with the hub and now connects to it by itself.",
     "remote.setUpInstalled": "AgentMux was installed on {name} and it is paired with the hub; it now connects to it by itself.",
+    "remote.unreachable": "This computer can't reach {name}",
+    "remote.unreachableHint": "The connection timed out before SSH answered, so ssh {alias} in a terminal here fails the same way: this computer's network doesn't reach that address. Add ProxyJump with a machine that does reach it to the {alias} entry in ~/.ssh/config and try again, read the Hub server's SSH config instead, or install AgentMux there and use Pair a machine.",
     "remote.otherHub": "{name} already belongs to another hub",
     "remote.otherHubHint": "Nothing was changed. If you move it here it leaves that hub, which lists it as offline until it is removed there.",
     "remote.moveHub": "Move it to this hub",

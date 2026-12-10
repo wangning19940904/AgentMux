@@ -137,6 +137,8 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
   const [pendingLocalFingerprints, setPendingLocalFingerprints] = useState<Record<string, string>>({});
   // Machines that belong to another hub, by alias: that hub's address.
   const [localOtherHubs, setLocalOtherHubs] = useState<Record<string, string>>({});
+  // Hosts this computer could not reach, by alias: the address it tried.
+  const [localUnreachable, setLocalUnreachable] = useState<Record<string, string>>({});
   // A pairing code per alias, kept while the person confirms its host key
   // or whether to move it from another hub.
   const localPairings = useRef<Record<string, DevicePairingCode>>({});
@@ -346,6 +348,14 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
         name: host.name,
         replace: replace || undefined,
       });
+      forget(setLocalUnreachable);
+      if (result.unreachable) {
+        finished = false;
+        forget(setLocalOtherHubs);
+        const address = result.unreachable;
+        setLocalUnreachable((current) => ({ ...current, [alias]: address }));
+        return;
+      }
       if (result.confirm_host_key) {
         finished = false;
         delete confirmedLocalKeys.current[alias];
@@ -377,6 +387,7 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
       // Whatever was being confirmed on the row no longer applies.
       forget(setPendingLocalFingerprints);
       forget(setLocalOtherHubs);
+      forget(setLocalUnreachable);
       setError(t("remote.importFailed", {
         name: host.name,
         error: cause instanceof Error ? cause.message : String(cause),
@@ -999,6 +1010,7 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
                 busy={importingName}
                 pendingFingerprints={pendingLocalFingerprints}
                 otherHubs={localOtherHubs}
+                unreachable={localUnreachable}
                 onSetUp={(host, fingerprint) => void setUpFromHere(host, fingerprint)}
                 onMove={(host) => void moveFromOtherHub(host)}
               />
@@ -1559,7 +1571,7 @@ export function RemoteHostsPanel({ addRequest = 0 }: { addRequest?: number }) {
 // desktop app sets up for a hub on a server: once, from here, ending in a
 // pairing after which the host connects to the hub by itself.
 function LocalSetupList({
-  hosts, loading, loadError, message, error, busy, pendingFingerprints, otherHubs, onSetUp, onMove,
+  hosts, loading, loadError, message, error, busy, pendingFingerprints, otherHubs, unreachable, onSetUp, onMove,
 }: {
   hosts: DiscoveredRemoteHost[];
   loading: boolean;
@@ -1569,6 +1581,7 @@ function LocalSetupList({
   busy: string;
   pendingFingerprints: Record<string, string>;
   otherHubs: Record<string, string>;
+  unreachable: Record<string, string>;
   onSetUp: (host: DiscoveredRemoteHost, fingerprint?: string) => void;
   onMove: (host: DiscoveredRemoteHost) => void;
 }) {
@@ -1606,6 +1619,7 @@ function LocalSetupList({
           const settingUp = busy === `local:${host.ssh_alias}`;
           const fingerprint = pendingFingerprints[host.ssh_alias];
           const otherHub = otherHubs[host.ssh_alias];
+          const unreachableAddress = unreachable[host.ssh_alias];
           return (
             <article key={host.ssh_alias} className="remote-host-card remote-discovered-card remote-local-card">
               <div className="remote-host-icon">
@@ -1639,6 +1653,16 @@ function LocalSetupList({
                     <button className="action" type="button" disabled={Boolean(busy)} onClick={() => onSetUp(host, fingerprint)}>
                       {t("remote.trustAndSetUp")}
                     </button>
+                  </div>
+                )}
+                {unreachableAddress && (
+                  <div className="host-key-confirmation remote-unreachable" role="alert">
+                    <ShieldAlert size={18} />
+                    <div>
+                      <strong>{t("remote.unreachable", { name: host.name })}</strong>
+                      <code>{unreachableAddress}</code>
+                      <span>{t("remote.unreachableHint", { alias: host.ssh_alias })}</span>
+                    </div>
                   </div>
                 )}
                 {otherHub && (

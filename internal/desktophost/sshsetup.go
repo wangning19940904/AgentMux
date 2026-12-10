@@ -40,6 +40,10 @@ type SSHSetupResult struct {
 	// OtherHubURL says nothing was changed: the machine belongs to the hub
 	// at this address. Asking again with Replace moves it here.
 	OtherHubURL string `json:"other_hub_url,omitempty"`
+	// Unreachable says nothing was done: this computer could not reach the
+	// machine's SSH address (host:port) directly. A ProxyJump in its SSH
+	// config entry, the hub's SSH config or pairing it are the ways on.
+	Unreachable string `json:"unreachable,omitempty"`
 }
 
 // SSHSetup runs a setup with this computer's SSH config.
@@ -94,6 +98,13 @@ func (s SSHSetup) Run(ctx context.Context, request SSHSetupRequest) (SSHSetupRes
 		return SSHSetupResult{
 			BootstrapResult: remote.BootstrapResult{Name: found.Name, HostKeyFingerprint: result.HostKeyFingerprint},
 			OtherHubURL:     other.HubURL,
+		}, nil
+	}
+	var unreachable *remote.UnreachableError
+	if errors.As(err, &unreachable) {
+		return SSHSetupResult{
+			BootstrapResult: remote.BootstrapResult{Name: found.Name},
+			Unreachable:     unreachable.Address,
 		}, nil
 	}
 	if err != nil {

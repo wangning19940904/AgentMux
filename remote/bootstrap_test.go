@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -296,5 +297,69 @@ func TestForwardingProhibitedNamesTheSSHServerPolicy(t *testing.T) {
 		errors.New("ssh: rejected: administratively prohibited (open failed)"))}).Error()
 	if !strings.Contains(err, "AllowTcpForwarding") {
 		t.Fatalf("message = %q", err)
+	}
+}
+
+func TestBootstrapSaysWhenThisComputerCannotReachTheMachine(t *testing.T) {
+	// A network proxy that accepts the connection and never answers, as a
+	// VPN or TUN client does for an address it has no route to.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+	}()
+	fixture := newBootstrapFixture(t)
+	host := fixture.host
+	address := listener.Addr().(*net.TCPAddr)
+	host.Host, host.Port = address.IP.String(), address.Port
+	manager := fixture.manager(noInstall(t))
+	manager.timeout = 300 * time.Millisecond
+	_, err = manager.bootstrap(context.Background(), BootstrapRequest{
+		Host: host, HostKeyFingerprint: fixture.fingerprint, JoinToken: fixture.token(fixture.hubURL), Name: "intranet-box",
+	})
+	var unreachable *UnreachableError
+	if !errors.As(err, &unreachable) || unreachable.Address != listener.Addr().String() {
+		t.Fatalf("err = %v, want an UnreachableError for %s", err, listener.Addr())
+	}
+}
+
+func TestADialThatTimesOutIsUnreachable(t *testing.T) {
+	if !isUnreachable(&net.OpError{Op: "dial", Net: "tcp", Err: timeoutError{}}) {
+		t.Fatal("a timed-out dial is unreachable")
+	}
+}
+
+type timeoutError struct{}
+
+func (timeoutError) Error() string   { return "i/o timeout" }
+func (timeoutError) Timeout() bool   { return true }
+func (timeoutError) Temporary() bool { return true }
+
+func TestARefusedConnectionIsNotUnreachable(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	_ = listener.Close()
+	_, err = (&net.Dialer{Timeout: time.Second}).Dial("tcp", address)
+	if err == nil || isUnreachable(err) {
+		t.Fatalf("err = %v: a refused connection reached the host", err)
+	}
+}
+
+func TestAnUnreachableMachineIsTriedAgain(t *testing.T) {
+	err := &UnreachableError{Address: "192.0.2.1:22", Err: fmt.Errorf("no SSH answer before the timeout: %w", context.DeadlineExceeded)}
+	if !retryableSSHError(err) {
+		t.Fatal("an unreachable machine may answer on the next attempt")
 	}
 }

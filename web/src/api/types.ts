@@ -438,6 +438,9 @@ export interface LocalSSHSetupResult {
   // other_hub_url: nothing was changed; the machine belongs to this other
   // hub. Asking again with replace moves it here.
   other_hub_url?: string;
+  // unreachable: nothing was done; this computer could not reach the
+  // machine's SSH address (host:port), which this is.
+  unreachable?: string;
 }
 
 export interface RemoteSSHConfigSyncResult {

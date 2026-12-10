@@ -97,3 +97,13 @@ func TestSSHSetupReportsAnotherHubAndMovesTheMachineWhenAsked(t *testing.T) {
 		t.Fatalf("moved = %+v, err = %v, calls = %+v", moved, err, *calls)
 	}
 }
+
+func TestSSHSetupReportsAMachineThisComputerCannotReach(t *testing.T) {
+	setup, _ := setupWith([]remote.DiscoveredHost{intranetHost}, func(remote.BootstrapRequest) (remote.BootstrapResult, error) {
+		return remote.BootstrapResult{}, &remote.UnreachableError{Address: "[2001:db8::7]:22", Err: errors.New("i/o timeout")}
+	})
+	result, err := setup.Run(context.Background(), SSHSetupRequest{SSHAlias: "build-box", JoinToken: "amxj_token"})
+	if err != nil || result.Unreachable != "[2001:db8::7]:22" || result.Name != "build-box" || result.DeviceID != "" {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+}
