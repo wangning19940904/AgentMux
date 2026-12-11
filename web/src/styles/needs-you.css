@@ -1,0 +1,234 @@
+/* The "Needs you" page (NeedsYouPanel.tsx): filter chips, a recent group and
+   a folded stale group of cards. Each card reads top to bottom: what it is
+   and how old, the detail, the task it belongs to, then what to do. */
+
+.needs-you-page .needs-you-failure { white-space: pre-line; }
+
+.needs-you-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.needs-you-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 11px;
+  color: var(--text-soft);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.needs-you-chip > span {
+  min-width: 18px;
+  padding: 0 6px;
+  color: var(--muted);
+  background: var(--bg-subtle);
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.needs-you-chip:hover { border-color: var(--border-strong); }
+
+.needs-you-chip.active {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+
+.needs-you-chip.active > span { color: var(--accent-strong); background: var(--bg-elevated); }
+.needs-you-chip.stale { color: var(--amber); }
+.needs-you-chip.stale.active { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 35%, var(--border)); }
+
+.needs-you-group { margin-top: 6px; }
+.needs-you-group + .needs-you-group { margin-top: 26px; }
+
+.needs-you-group h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--text-soft);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.needs-you-group h3 > span { color: var(--muted); font-weight: 600; }
+
+.needs-you-stale > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.needs-you-stale > summary::-webkit-details-marker { display: none; }
+.needs-you-stale > summary h3 { margin: 0; color: var(--amber); }
+.needs-you-chevron { color: var(--amber); transform: rotate(-90deg); transition: transform 0.15s ease; }
+.needs-you-stale[open] .needs-you-chevron { transform: none; }
+
+.needs-you-stale-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  background: var(--amber-soft);
+  border-radius: var(--radius);
+}
+
+.needs-you-stale-bar p { margin: 0; color: var(--text-soft); font-size: var(--fs-sm); }
+.needs-you-stale-bar button { flex: none; }
+
+.needs-you-list { display: grid; gap: 12px; }
+
+.needs-you-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.needs-you-card.needs-you-decision { border-left-color: var(--amber); }
+.needs-you-card.needs-you-plan { border-left-color: var(--accent); }
+.needs-you-card.needs-you-questions,
+.needs-you-card.needs-you-ask { border-left-color: #6d7cf2; }
+.needs-you-card.is-stale { border-left-color: var(--border-strong); }
+.needs-you-card.is-stale > header strong { color: var(--text-soft); }
+
+.needs-you-card > header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.needs-you-card > header strong {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-md, 15px);
+  line-height: 1.4;
+}
+
+.needs-you-kind {
+  flex: none;
+  padding: 1px 8px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.needs-you-kind.kind-decision { color: var(--amber); background: var(--amber-soft); }
+.needs-you-kind.kind-questions,
+.needs-you-kind.kind-ask { color: #4f5bd5; background: color-mix(in srgb, #6d7cf2 14%, transparent); }
+
+.needs-you-age {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.needs-you-age .status-badge { min-height: 20px; padding: 1px 7px; font-size: var(--fs-xs); }
+
+.needs-you-detail p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.needs-you-card .clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.needs-you-card .needs-you-detail button.link-button {
+  min-height: 0;
+  box-shadow: none;
+  margin-top: 2px;
+  padding: 0;
+  color: var(--accent-strong);
+  background: none;
+  border: 0;
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.needs-you-task {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px 18px;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius);
+}
+
+.needs-you-task-head {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.needs-you-task > div:not(.needs-you-task-head) { display: grid; gap: 2px; min-width: 0; }
+.needs-you-task > div.wide { grid-column: 1 / -1; }
+.needs-you-task dt { color: var(--muted); font-size: var(--fs-xs); }
+.needs-you-task dd { margin: 0; color: var(--text-soft); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.needs-you-task dd.clamped { -webkit-line-clamp: 2; }
+.needs-you-task code { color: var(--muted); font-size: var(--fs-xs); }
+
+.needs-you-meta { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+
+.needs-you-card > footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.needs-you-how { display: grid; gap: 3px; min-width: 0; font-size: var(--fs-sm); line-height: 1.55; }
+.needs-you-how strong { color: var(--text); font-size: var(--fs-xs); }
+.needs-you-how span { color: var(--text-soft); }
+
+.needs-you-actions {
+  display: grid;
+  flex: none;
+  justify-items: end;
+  gap: 6px;
+}
+
+.needs-you-actions .control-row { flex-wrap: nowrap; }
+
+@media (max-width: 760px) {
+  .needs-you-card > header { flex-wrap: wrap; }
+  .needs-you-card > footer { flex-direction: column; align-items: stretch; }
+  .needs-you-actions { justify-items: start; }
+  .needs-you-stale-bar { flex-direction: column; align-items: flex-start; }
+}

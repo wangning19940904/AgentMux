@@ -2557,6 +2557,15 @@ export interface NeedsYouItem {
   agent_id?: string;
   agent_name?: string;
   ticket_id?: string;
+  // The Ticket a decision belongs to: its state, what its worker was asked
+  // and which worker did it.
+  ticket_status?: string;
+  ticket_ask?: string;
+  worker?: string;
+  // Where it waits, as a kind (feishu, slack, chat, github, email, console)
+  // and a name, for wording it in the viewer's language.
+  place_kind?: string;
+  place_name?: string;
 }
 
 // One question the brain put to people, with options; answer and choice
