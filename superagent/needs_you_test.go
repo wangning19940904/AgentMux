@@ -71,3 +71,37 @@ func TestNeedsYouGathersWhatWaitsOnPeople(t *testing.T) {
 		t.Fatalf("questions = %+v", items[3])
 	}
 }
+
+func TestNeedsYouReadsAsPeopleWriteIt(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	names := needsYouNames{chats: map[string]string{"oc_team": "Pricing"}, people: map[string]string{"ou_0123456789abcdef0123": "Wang"}}
+	if got := names.plain(`<at user_id="ou_0123456789abcdef0123">王宁</at>, check <at id=ou_0123456789abcdef0123></at>`); got != "@王宁, check @Wang" {
+		t.Fatalf("plain = %q", got)
+	}
+	for threadKey, want := range map[string]string{
+		"feishu:ch1:oc_team:om_1": "feishu|Pricing", "slack:ch2:C1:1.2": "slack|", "chat:ch1:oc_team": "chat|Pricing",
+		"github:o/r#4": "github|o/r#4", "email:x": "email|", "other": "|",
+	} {
+		if kind, name := names.place(threadKey); kind+"|"+name != want {
+			t.Errorf("place(%q) = %q, want %q", threadKey, kind+"|"+name, want)
+		}
+	}
+
+	if err := h.store.UpsertSuperAgentTicket(ctx, core.SuperAgentTicket{
+		ID: "tkt_1", SuperAgentID: h.agent.ID, Title: "Schema", Status: core.SuperAgentTicketFailed, ThreadKey: "github:o/r#9",
+		Actor: "ou_93469a4e0789095b71d715d844366774", Instructions: "Create the table.", Worker: core.SuperAgentWorker{ID: "w1", Label: "Builder"},
+		Reviews: []core.SuperAgentTicketReview{{Verdict: core.SuperAgentReviewNeedsUser, Note: `<at user_id="ou_x">Wang</at>, approve the DDL?`, At: h.service.now()}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := h.service.NeedsYou(ctx)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("items = %+v, %v", items, err)
+	}
+	item := items[0]
+	if item.Detail != "@Wang, approve the DDL?" || item.TicketStatus != "failed" || item.TicketAsk != "Create the table." || item.Worker != "Builder" ||
+		item.PlaceKind != "github" || item.PlaceName != "o/r#9" || item.Waiting != "sa" {
+		t.Fatalf("decision = %+v", item)
+	}
+}

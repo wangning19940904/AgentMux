@@ -25,6 +25,17 @@ type NeedsYouItem struct {
 	AgentID   string `json:"agent_id,omitempty"`
 	AgentName string `json:"agent_name,omitempty"`
 	TicketID  string `json:"ticket_id,omitempty"`
+	// TicketStatus, TicketAsk and Worker describe the Ticket a decision
+	// belongs to: its state, what its worker was asked to do and which
+	// worker did it, so the person can tell which work waits on them.
+	TicketStatus string `json:"ticket_status,omitempty"`
+	TicketAsk    string `json:"ticket_ask,omitempty"`
+	Worker       string `json:"worker,omitempty"`
+	// PlaceKind (feishu, slack, github, email or console) and PlaceName
+	// (a group's or channel's name, a repository) say where Where is, for a
+	// view that words it in the person's language.
+	PlaceKind string `json:"place_kind,omitempty"`
+	PlaceName string `json:"place_name,omitempty"`
 }
 
 // Kinds of NeedsYouItem.
